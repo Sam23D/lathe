@@ -1,7 +1,5 @@
 namespace lathe
 
-priv fn relp(got: f64, want: f64) -> f64 { std.f64.abs(got - want) / std.f64.abs(want) }
-
 /// Plain straight tube, radius 20, height `h`, sampled finely.
 priv fn ptube(h: f64, move pat: Pattern) -> Profile {
     Profile {
@@ -20,13 +18,6 @@ priv fn rings_of(p: Profile) -> (Vec<math.DVec2>, u64) {
 }
 
 priv fn height_at(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64) -> f64 { p.height_of(tile, p.distance(lay, tile, u, s), 0.0) }
-
-priv fn pmesh(p: Profile) -> Mesh {
-    match solid(p) {
-        .Ok(m) => m
-        .Err(_) => Mesh {}
-    }
-}
 
 /// The profile seen in one mesh column: (radius, z) of every ring vertex at column `j`, for
 /// `rings` (the points of its plan).
@@ -49,7 +40,7 @@ priv fn column(m: Mesh, rings: [math.DVec2], n: u64, j: u64) -> Vec<math.DVec2> 
 /// Every column of the mesh is itself a valid, non-self-intersecting profile: the pattern
 /// moved points without folding the surface.
 priv fn columns_valid(p: Profile) -> bool {
-    let m = pmesh(p)
+    let m = mesh_of(p)
     if m.tris.is_empty() { return false }
     let (rings, n) = rings_of(p)
     let step = std.num.max(n / 16, 1)
@@ -63,9 +54,9 @@ priv fn columns_valid(p: Profile) -> bool {
 }
 
 test "a disabled or zero-depth pattern leaves the solid unchanged" {
-    let plain = pmesh(Profile.sample())
-    let off = pmesh(Profile { pattern: Pattern { enabled: false }, ..Profile.sample() })
-    let flat = pmesh(Profile { pattern: Pattern { enabled: true, depth_mm: 0.0 }, ..Profile.sample() })
+    let plain = mesh_of(Profile.sample())
+    let off = mesh_of(Profile { pattern: Pattern { enabled: false }, ..Profile.sample() })
+    let flat = mesh_of(Profile { pattern: Pattern { enabled: true, depth_mm: 0.0 }, ..Profile.sample() })
     assert plain.signed_volume() == off.signed_volume()
     assert plain.tris.len() == off.tris.len()
     assert plain.signed_volume() == flat.signed_volume()
@@ -154,30 +145,30 @@ test "outset volume matches the diamond coverage formula on a cylinder" {
     let rho = inr - 0.5
     let b = 0.9 * lay.w_ref / 24.0
     let cover = (rho / (3.0 * b)) * (1.0 - std.f64.pow(1.0 - b / rho, 3.0)) * (rho / inr) * (rho / inr)
-    let plain = pmesh(ptube(h, Pattern {})).signed_volume()
-    let tiled = pmesh(ptube(h, pat)).signed_volume()
+    let plain = mesh_of(ptube(h, Pattern {})).signed_volume()
+    let tiled = mesh_of(ptube(h, pat)).signed_volume()
     // The plain tube's 64 steps vs the patterned 384 also differ in facet loss; compare
     // against a plain tube with the same step count.
-    let plain_fine = pmesh(Profile { steps: 384, ..ptube(h, Pattern {}) }).signed_volume()
+    let plain_fine = mesh_of(Profile { steps: 384, ..ptube(h, Pattern {}) }).signed_volume()
     let _ = plain
     let want = 0.5 * (20.0 + 0.25) * 2.0 * std.f64.PI * h * cover
-    assert relp(tiled - plain_fine, want) < 0.05
+    assert rel_err(tiled - plain_fine, want) < 0.05
 }
 
 test "inset and outset change the volume by about the same amount, opposite ways" {
     for shape in [PatternShape.Diamonds, PatternShape.Hexagons] {
         let base = Pattern { enabled: true, shape, depth_mm: 0.4 }
-        let plain = pmesh(Profile { steps: 192, ..ptube(40.0, Pattern {}) }).signed_volume()
-        let out = pmesh(ptube(40.0, base.clone())).signed_volume()
-        let inn = pmesh(ptube(40.0, Pattern { relief: .Inset, ..base })).signed_volume()
+        let plain = mesh_of(Profile { steps: 192, ..ptube(40.0, Pattern {}) }).signed_volume()
+        let out = mesh_of(ptube(40.0, base.clone())).signed_volume()
+        let inn = mesh_of(ptube(40.0, Pattern { relief: .Inset, ..base })).signed_volume()
         assert out > plain && inn < plain
-        assert relp(out - plain, plain - inn) < 0.05
+        assert rel_err(out - plain, plain - inn) < 0.05
     }
 }
 
 test "rounder corners remove material from outset tiles" {
-    let sharp = pmesh(ptube(40.0, Pattern { enabled: true, corner: 0.0, edge: .Sharp })).signed_volume()
-    let round = pmesh(ptube(40.0, Pattern { enabled: true, corner: 0.4, edge: .Sharp })).signed_volume()
+    let sharp = mesh_of(ptube(40.0, Pattern { enabled: true, corner: 0.0, edge: .Sharp })).signed_volume()
+    let round = mesh_of(ptube(40.0, Pattern { enabled: true, corner: 0.4, edge: .Sharp })).signed_volume()
     assert round < sharp
 }
 
@@ -198,7 +189,7 @@ test "every shape, edge and relief gives a closed, outward, unfolded solid" {
         for edge in [EdgeProfile.Sharp, EdgeProfile.Bevel, EdgeProfile.Round, EdgeProfile.Pillow] {
             for relief in [Relief.Outset, Relief.Inset] {
                 let p = Profile { pattern: Pattern { enabled: true, shape, edge, relief, depth_mm: 2.0, samples: 6 }, ..Profile.sample() }
-                let m = pmesh(p)
+                let m = mesh_of(p)
                 assert m.is_closed()
                 assert m.signed_volume() > 0.0
                 assert columns_valid(p)
@@ -214,7 +205,7 @@ test "deep inset near the axis never pushes the surface past it" {
         samples: 1
         pattern: Pattern { enabled: true, relief: .Inset, depth_mm: 5.0, gap_mm: 0.2, samples: 6 }
     }
-    let m = pmesh(p)
+    let m = mesh_of(p)
     assert m.is_closed()
     assert columns_valid(p)
 }
@@ -234,7 +225,7 @@ test "a pattern too deep for a folded wall is refused, a shallow one is fine" {
     assert measure(deep).problem is .Some(.PatternTooDeep { .. })
     let shallow = Profile { pattern: Pattern { enabled: true, depth_mm: 0.6, samples: 6 }, ..cup.clone() }
     assert measure(shallow).problem.is_none()
-    assert pmesh(shallow).is_closed()
+    assert mesh_of(shallow).is_closed()
     assert columns_valid(shallow)
 }
 
@@ -245,7 +236,7 @@ test "pattern with a swirl stays closed, with or without following the twist" {
             pattern: Pattern { enabled: true, follow_swirl: follow, samples: 6 }
             ..Profile.sample()
         }
-        let m = pmesh(p)
+        let m = mesh_of(p)
         assert m.is_closed()
         assert m.signed_volume() > 0.0
     }
@@ -253,7 +244,7 @@ test "pattern with a swirl stays closed, with or without following the twist" {
 
 test "the sidebar triangle count matches the exported patterned mesh" {
     let p = Profile { pattern: Pattern { enabled: true }, swirl: Swirl { enabled: true, twist_deg: 60.0 }, ..Profile.sample() }
-    assert measure(p).triangles == pmesh(p).tris.len()
+    assert measure(p).triangles == mesh_of(p).tris.len()
 }
 
 test "the patterned preview stays within its budget and is closed" {
@@ -311,7 +302,7 @@ test "rings beside the axis never get tighter than the minimum vertex gap" {
         for q in rings {
             if !on_axis(q) { assert 2.0 * std.f64.PI * q.x / n.to_f64() >= MIN_RING_GAP_MM }
         }
-        assert measure(p).triangles == pmesh(p).tris.len()
+        assert measure(p).triangles == mesh_of(p).tris.len()
     }
 }
 

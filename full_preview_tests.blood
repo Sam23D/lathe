@@ -7,17 +7,17 @@ priv fn patterned(samples: u64) -> Editor {
 test "opening the 3D tab shows the light preview and asks for the full one" {
     let e = patterned(12)
     e.apply(Msg.ShowTab { preview: true })
-    assert e.refine_due
-    assert e.full.is_none()
-    assert !e.shot_full
-    assert e.shot.len() > 0
+    assert e.view.refine_due
+    assert e.view.full.is_none()
+    assert !e.view.shot_full
+    assert e.view.shot.len() > 0
 }
 
 test "the full preview is exactly the exported mesh" {
     let e = patterned(12)
     e.apply(Msg.ShowTab { preview: true })
-    e.apply(Msg.Refine { gen: e.gen })
-    let f = e.full ?? Preview {}
+    e.apply(Msg.Refine { gen: e.view.gen })
+    let f = e.view.full ?? Preview {}
     assert f.mesh.tris.len() == e.info.triangles
     let exported = match solid(e.profile) {
         .Ok(m) => m
@@ -25,46 +25,46 @@ test "the full preview is exactly the exported mesh" {
     }
     assert f.mesh.tris.len() == exported.tris.len()
     assert f.mesh.verts == exported.verts
-    assert e.shot_full
-    assert e.shot.len() > 0
+    assert e.view.shot_full
+    assert e.view.shot.len() > 0
 }
 
 test "an edit drops the full preview; a Refine for an older edit is ignored" {
     let e = patterned(12)
     e.apply(Msg.ShowTab { preview: true })
-    e.apply(Msg.Refine { gen: e.gen })
-    let old = e.gen
+    e.apply(Msg.Refine { gen: e.view.gen })
+    let old = e.view.gen
     e.apply(Msg.SetNum { num: .PatternDepth, value: 1.5 })
-    assert e.full.is_none()
-    assert !e.shot_full
-    assert e.refine_due
+    assert e.view.full.is_none()
+    assert !e.view.shot_full
+    assert e.view.refine_due
     e.apply(Msg.Refine { gen: old })
-    assert e.full.is_none()
-    e.apply(Msg.Refine { gen: e.gen })
-    assert e.shot_full
+    assert e.view.full.is_none()
+    e.apply(Msg.Refine { gen: e.view.gen })
+    assert e.view.shot_full
 }
 
 test "heavy meshes rotate with the light preview and come back in full on release" {
-    let e = patterned(48)
+    let e = patterned(24)
     e.apply(Msg.ShowTab { preview: true })
-    e.apply(Msg.Refine { gen: e.gen })
+    e.apply(Msg.Refine { gen: e.view.gen })
     assert e.info.triangles > FULL_DRAG_TRIS
-    assert e.shot_full
+    assert e.view.shot_full
     e.apply(Msg.Orbit { dx: 0.0, dy: 0.0, start: true })
     e.apply(Msg.Orbit { dx: 30.0, dy: 5.0, start: false })
-    assert !e.shot_full
+    assert !e.view.shot_full
     e.apply(Msg.OrbitEnd)
-    assert e.shot_full
+    assert e.view.shot_full
 }
 
 test "light full meshes are used while rotating too" {
     let e = Editor.new(Profile.sample())
     e.apply(Msg.ShowTab { preview: true })
-    e.apply(Msg.Refine { gen: e.gen })
+    e.apply(Msg.Refine { gen: e.view.gen })
     assert e.info.triangles <= FULL_DRAG_TRIS
     e.apply(Msg.Orbit { dx: 0.0, dy: 0.0, start: true })
     e.apply(Msg.Orbit { dx: 30.0, dy: 5.0, start: false })
-    assert e.shot_full
+    assert e.view.shot_full
 }
 
 test "on the Profile tab, sizes are estimated while editing and exact once edits settle" {
@@ -72,8 +72,8 @@ test "on the Profile tab, sizes are estimated while editing and exact once edits
     e.apply(Msg.SetNum { num: .Gap, value: 1.2 })
     assert !e.info.exact
     let rough = e.info.volume_mm3
-    assert e.refine_due
-    e.apply(Msg.Refine { gen: e.gen })
+    assert e.view.refine_due
+    e.apply(Msg.Refine { gen: e.view.gen })
     let exact = match solid(e.profile) {
         .Ok(m) => m.signed_volume()
         .Err(_) => 0.0
@@ -92,5 +92,5 @@ test "a mesh too large to export is refused before it is built" {
     // The shape still previews.
     let e = Editor.new(p.clone())
     e.apply(Msg.ShowTab { preview: true })
-    assert e.preview.is_some()
+    assert e.view.light.is_some()
 }

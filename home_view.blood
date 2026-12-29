@@ -51,7 +51,7 @@ pub fn home_column(e: Editor, mut v: ui.View<Msg>) {
             for i in 0..e.home.exports.len() { export_row(e, i, mut v) }
         }
     }
-    status_line(mut v, e.status, e.status_error)
+    status_line(mut v, e.status.text, e.status.error)
 }
 
 priv fn home_toolbar(e: Editor, mut v: ui.View<Msg>) {

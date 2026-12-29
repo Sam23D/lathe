@@ -5,9 +5,7 @@ priv fn planter_editor() -> Editor { Editor.new(Profile { drainage: Drainage {},
 test "the drainage switch turns holes on and opens the section; the planter starts with them" {
     let s = planter_editor()
     assert !s.sections.drainage
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = scene_for(s)
     w.input_with(mut s, .Activate { id: side_id().child("drain").child("switch").child("on").child("action") }, draw, on)
     assert s.profile.drainage.enabled
     assert s.sections.drainage
@@ -21,14 +19,12 @@ test "layout, chamfer and sliders change the holes; ring controls only show for 
     let s = planter_editor()
     s.apply(Msg.EffectOn { section: .Drainage, on: true })
     s.apply(Msg.SetHoleLayout { layout: .Centre })
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = scene_for(s)
     let body = side_id().child("drain_body")
     assert w.rect_of(body.child("hcount")).is_none()
     w.input_with(mut s, .Activate { id: body.child("layout").child("both") }, draw, on)
     assert s.profile.drainage.layout == .CentreRing
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    redraw(mut w, s)
     assert w.rect_of(body.child("hcount")).is_some()
     s.apply(Msg.SetNum { num: .HoleCount, value: 8.4 })
     s.apply(Msg.SetNum { num: .HoleDiameter, value: 4.3 })
@@ -49,9 +45,7 @@ test "holes that don't fit are explained in the section and block export" {
     s.apply(Msg.EffectOn { section: .Drainage, on: true })
     s.apply(Msg.SetNum { num: .RingPos, value: 95.0 })
     assert s.info.problem == .Some(.Drainage { issue: .NearWall { room_mm: 36.0 } })
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = scene_for(s)
     assert w.rect_of(side_id().child("drain_body").child("issue")).is_some()
     assert export_stl(s.profile).is_err()
     let vase = Editor.new(Profile.sample())
@@ -83,11 +77,9 @@ test "View from below looks up at the base and toggles back" {
     s.apply(Msg.ShowTab { preview: true })
     s.apply(Msg.ViewBelow)
     assert s.from_below()
-    assert s.orbit.pitch == BELOW_PITCH
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.view.orbit.pitch == BELOW_PITCH
+    let w = scene_for(s)
     w.input_with(mut s, .Activate { id: side_id().child("view_btns").child("below") }, draw, on)
     assert !s.from_below()
-    assert s.orbit.pitch == Orbit {}.pitch
+    assert s.view.orbit.pitch == Orbit {}.pitch
 }

@@ -38,7 +38,7 @@ test "turning the pattern on changes the solid and marks the preview stale" {
     e.apply(Msg.ShowTab { preview: true })
     e.apply(Msg.ShowTab { preview: false })
     e.apply(Msg.EffectOn { section: .Pattern, on: true })
-    assert e.preview_dirty
+    assert e.view.light_stale
     assert e.info.problem.is_none()
     // Default is outset: material is added.
     assert e.info.volume_mm3 > plain
@@ -47,21 +47,17 @@ test "turning the pattern on changes the solid and marks the preview stale" {
 test "the editor draws both tabs with each pattern shape" {
     for shape in [PatternShape.Diamonds, PatternShape.Hexagons] {
         let s = Editor.new(Profile { pattern: Pattern { enabled: true, shape, relief: .Inset }, swirl: Swirl { enabled: true }, ..Profile.sample() })
-        let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-        let sh = ui.FakeShell {}
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let w = scene_for(s)
         assert w.node_count() > 0
         s.apply(Msg.ShowTab { preview: true })
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert s.preview.is_some()
+        redraw(mut w, s)
+        assert s.view.light.is_some()
     }
 }
 
 test "the pattern switch in the sidebar turns the pattern on" {
     let s = Editor.new(Profile.sample())
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = scene_for(s)
     let id = side_id().child("pattern").child("switch").child("on").child("action")
     w.input_with(mut s, .Activate { id }, draw, on)
     assert s.profile.pattern.enabled

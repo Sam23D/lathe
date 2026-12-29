@@ -77,17 +77,15 @@ test "doing something else applies the typed value first" {
 
 test "clicking a value opens a focused box; typing and Enter apply it" {
     let s = fx_editor()
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = scene_for(s)
     let row = side_id().child("swirl_body").child("l_twist")
     w.input_with(mut s, .Activate { id: row.child("edit") }, draw, on)
     assert s.editing is .Some(t) && t.field == .Num { num: .Twist }
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    redraw(mut w, s)
     // `on` asked for focus: the box is the focused control.
     assert w.control(row.child("edit")).is_some()
     s.apply(Msg.EditText { text: "-45" })
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    redraw(mut w, s)
     w.input_with(mut s, .Key { key: .Enter }, draw, on)
     assert s.editing.is_none()
     assert s.profile.swirl.twist_deg == -45.0

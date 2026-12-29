@@ -279,7 +279,7 @@ pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
     e.menu = .None
     e.editing = .None
     e.dialog = .None
-    e.preview_tab = false
+    e.view.tab = false
     e.profile_changed()
     e.fit_view()
     e.screen = .Editor
@@ -322,7 +322,7 @@ pub fn Editor.go(mut e: Editor, next: Next) {
     match next {
         Next.Home => {
             e.screen = .Home
-            e.preview_tab = false
+            e.view.tab = false
             e.home.menu = .None
             e.pending = .LoadHome
         }

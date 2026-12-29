@@ -100,7 +100,7 @@ priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } 
     if shot.open {
         if ed.home.entries.get_view(0) is .Some(first) { ed.open(first.file, first.profile) } else { ed.start_new() }
     }
-    if shot.yaw is .Some(yaw) { ed.orbit.yaw = yaw }
+    if shot.yaw is .Some(yaw) { ed.view.orbit.yaw = yaw }
     if shot.tab_3d { ed.apply(Msg.ShowTab { preview: true }) }
     let sh = ui.Window.open(WIN_W, WIN_H, "Lathe", .Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: WIN_W, min_h_pt: WIN_H })
     if !sh.is_open() { return 2u8 }

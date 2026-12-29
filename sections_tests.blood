@@ -1,17 +1,5 @@
 namespace lathe
 
-priv fn scene_for(s: Editor) -> ui.Scene<Msg> {
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w
-}
-
-priv fn redraw(mut w: ui.Scene<Msg>, s: Editor) {
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-}
-
 test "clicking an effect's name shows and hides its controls without turning it on or off" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)

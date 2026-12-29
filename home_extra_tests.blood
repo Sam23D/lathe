@@ -29,10 +29,8 @@ test "search and sort combine, and clicking a filtered card opens the right prof
     s.apply(Msg.SearchText { text: "vase" })
     s.apply(Msg.SetSort { sort: .Name })
     assert s.home.visible() == [2u64, 0]
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let row = ui.key("root").child("main").child("home_scroll").child("home").child("cards_0")
+    let w = scene_for(s)
+    let row = home_page_id().child("cards_0")
     assert w.rect_of(row.child("card_1")).is_none()
     w.input_with(mut s, .Activate { id: row.child("card_2") }, draw, on)
     assert s.file == "Small vase"
@@ -86,7 +84,7 @@ test "Export again rewrites a missing STL from the settings it was made with" {
         assert e.home.exports[0].missing
         e.pending = .Reexport { index: 0 }
         let _ = do_pending(mut e, dir)
-        assert !e.status_error
+        assert !e.status.error
         assert !e.home.exports[0].missing
         let want = match export_stl(settings) {
             .Ok(b) => b.len()
@@ -110,8 +108,8 @@ test "Export again into a folder that is gone says so" {
         let _ = do_pending(mut e, dir)
         e.pending = .Reexport { index: 0 }
         let _ = do_pending(mut e, dir)
-        assert e.status_error
-        assert e.status.contains("no longer exists")
+        assert e.status.error
+        assert e.status.text.contains("no longer exists")
         cleanup(dir)
     }
 }

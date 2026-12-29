@@ -21,3 +21,49 @@ priv fn schedules(mut c: ui.Cmds<Msg>, want: Msg) -> bool {
 /// The text being typed, and whether its last attempt to apply failed.
 priv fn typed_text(e: Editor) -> str { if e.editing is .Some(t) { t.text.clone() } else { "" } }
 priv fn edit_failed(e: Editor) -> bool { if e.editing is .Some(t) { t.error } else { false } }
+
+/// The app's window drawn once, without animations.
+priv fn scene_for(s: Editor) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
+    w.prefer(.Instant)
+    redraw(mut w, s)
+    w
+}
+
+priv fn redraw(mut w: ui.Scene<Msg>, s: Editor) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+/// Window position of the drawing area: below the toolbar, inside the body padding.
+priv fn stage_origin() -> (f32, f32) { (16.0, 52.0 + 16.0) }
+
+priv fn toolbar_id() -> ui.Id { ui.key("root").child("main").child("toolbar") }
+priv fn home_page_id() -> ui.Id { ui.key("root").child("main").child("home_scroll").child("home") }
+priv fn home_id(name: str) -> ui.Id { home_page_id().child(name) }
+
+/// The exported solid; empty when the profile isn't one.
+priv fn mesh_of(p: Profile) -> Mesh {
+    match solid(p) {
+        .Ok(m) => m
+        .Err(_) => Mesh {}
+    }
+}
+
+priv fn rel_err(got: f64, want: f64) -> f64 { std.f64.abs(got - want) / std.f64.abs(want) }
+
+/// An empty folder under /tmp for one test. `cleanup` removes it; when a test fails before
+/// that, its next run starts by clearing what was left.
+priv fn scratch(tag: str) -> str needs { Files } {
+    let dir = "/tmp/lathe-tests-$tag"
+    cleanup(dir)
+    let _ = make_dirs(dir)
+    dir
+}
+
+priv fn cleanup(dir: str) needs { Files } {
+    for folder in [profiles_dir(dir), dir.clone()] {
+        for f in list_files(folder) { let _ = Files.remove(std.bytes.of_str(std.path.join(folder, f))) }
+        let _ = Files.remove(std.bytes.of_str(folder))
+    }
+}

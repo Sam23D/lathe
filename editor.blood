@@ -187,53 +187,40 @@ pub enum Pending {
 
 pub struct Editor {
     pub profile: Profile
-    pub sel: Option<Grab> = .None
-    pub drag: Option<Grab> = .None
-    /// Points per millimetre.
-    pub scale: f64 = DEFAULT_SCALE
-    pub info: Build = Build {}
-    pub pending: Pending = .Nothing
-    pub status: str = ""
-    pub status_error: bool = false
-    /// True while the 3D preview tab is showing.
-    pub preview_tab: bool = false
-    pub orbit: Orbit = Orbit {}
-    /// Orbit when the current rotate-drag started.
-    pub orbit_start: Orbit = Orbit {}
-    /// The 3D mesh, rebuilt lazily when the profile changed and the tab is visible.
-    pub preview: Option<Preview> = .None
-    pub preview_dirty: bool = true
-    /// The 3D tab's export-detail mesh (exactly what Export STL writes), built shortly after
-    /// edits settle; `.None` while stale or too large.
-    pub full: Option<Preview> = .None
-    /// Bumped on every profile change; `full_gen` is the generation `full` was built for.
-    pub gen: u64 = 0
-    pub full_gen: u64 = std.u64.MAX
-    /// True while a rotate-drag is in progress.
-    pub orbiting: bool = false
-    /// Set by `apply` when `on` should schedule a `Refine`.
-    pub refine_due: bool = false
-    /// The rendered 3D frame, redrawn only when the view or mesh changes.
-    pub shot: Vec<ui.engine.TriInst> = []
-    pub shot_full: bool = false
-    pub shot_key: Option<ShotKey> = .None
-    /// Folder the Save dialog opens in; empty until the first export (then the project dir).
-    pub export_dir: str = ""
-    /// The canvas context menu, when open.
-    pub menu: Option<ContextMenu> = .None
-    /// Whether each effect's controls are showing in the sidebar.
-    pub sections: Sections = Sections {}
     /// The profile's file in the collection (its stem; "" until first saved) and the profile
     /// as last saved or opened, to tell whether it has unsaved edits.
     pub file: str = ""
     pub saved: Profile = Profile {}
-    pub dialog: Dialog = .None
+    /// What the sidebar shows about the profile.
+    pub info: Build = Build {}
     pub screen: Screen = .Editor
     pub home: Home = Home {}
-    /// Where to go once the save started from the unsaved-changes prompt succeeds.
-    pub after_save: Option<Next> = .None
+    pub view: View3D = View3D {}
+    pub sel: Option<Grab> = .None
+    pub drag: Option<Grab> = .None
+    /// Points per millimetre on the canvas.
+    pub scale: f64 = DEFAULT_SCALE
+    /// The canvas context menu, when open.
+    pub menu: Option<ContextMenu> = .None
+    /// Whether each effect's controls are showing in the sidebar.
+    pub sections: Sections = Sections {}
     /// The value being typed, if any.
     pub editing: Option<TypedEdit> = .None
+    pub dialog: Dialog = .None
+    pub status: Status = Status {}
+    /// File work for `jobs.blood`.
+    pub pending: Pending = .Nothing
+    /// Where to go once the save started from the unsaved-changes prompt succeeds.
+    pub after_save: Option<Next> = .None
+    /// Folder the Save dialog opens in; empty until the first export (then the project dir).
+    pub export_dir: str = ""
+}
+
+/// The line at the bottom of the window.
+@derive(Eq, Show)
+pub struct Status {
+    pub text: str = ""
+    pub error: bool = false
 }
 
 pub fn Editor.new(move profile: Profile) -> Editor {
@@ -297,7 +284,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         e.editing = .None
     }
     let before = e.profile.clone()
-    let gen_before = e.gen
+    let gen_before = e.view.gen
     match msg {
         Msg.Press { x, y } => {
             e.menu = .None
@@ -349,28 +336,28 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.DialogCancel => e.dialog = .None
         Msg.Export => e.request_export()
         Msg.ShowTab { preview } => {
-            e.preview_tab = preview
+            e.view.tab = preview
             e.drag = .None
             e.menu = .None
         }
         Msg.Orbit { dx, dy, start } => {
             if start {
-                e.orbit_start = e.orbit
-                e.orbiting = true
+                e.view.orbit_start = e.view.orbit
+                e.view.orbiting = true
             }
             // 0.01 rad per point; pitch stays short of straight up/down.
-            e.orbit.yaw = e.orbit_start.yaw + dx.to_f64() * 0.01
-            e.orbit.pitch = std.f64.max(std.f64.min(e.orbit_start.pitch + dy.to_f64() * 0.01, 1.45), -1.45)
+            e.view.orbit.yaw = e.view.orbit_start.yaw + dx.to_f64() * 0.01
+            e.view.orbit.pitch = std.f64.max(std.f64.min(e.view.orbit_start.pitch + dy.to_f64() * 0.01, 1.45), -1.45)
         }
-        Msg.OrbitEnd => e.orbiting = false
+        Msg.OrbitEnd => e.view.orbiting = false
         Msg.Refine { gen } => {
-            if gen == e.gen && e.wants_full() {
-                e.full = build_full(e.profile)
-                e.full_gen = e.gen
-                if e.full is .Some(f) { e.info.refine(f.mesh) }
+            if gen == e.view.gen && e.wants_full() {
+                e.view.full = build_full(e.profile)
+                e.view.full_gen = e.view.gen
+                if e.view.full is .Some(f) { e.info.refine(f.mesh) }
             }
         }
-        Msg.ResetView => e.orbit = Orbit {}
+        Msg.ResetView => e.view.orbit = Orbit {}
         Msg.EffectOn { section, on } => {
             e.profile.set_effect(section, on)
             // Turning an effect on shows its controls; turning it off leaves them as they are.
@@ -406,40 +393,40 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetFollowSwirl { on } => e.profile.pattern.follow_swirl = on
         Msg.SetHoleLayout { layout } => e.profile.drainage.layout = layout
         Msg.SetChamfer { on } => e.profile.drainage.chamfer = on
-        Msg.ViewBelow => e.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
+        Msg.ViewBelow => e.view.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
         Msg.Quit => {}
         Msg.ExportPoll => e.pending = .ExportPoll
         Msg.WriteExport { path } => e.pending = .WriteExport { path: path.clone() }
     }
     // Opening a profile has already done this for the new one.
-    if e.gen == gen_before && e.profile != before {
+    if e.view.gen == gen_before && e.profile != before {
         e.profile = e.profile.clamped()
         e.profile_changed()
     }
-    if e.preview_tab && e.preview_dirty {
+    if e.view.tab && e.view.light_stale {
         let shapeless = if e.info.problem is .Some(p) { p.spoils_shape() } else { false }
-        e.preview = if shapeless { .None } else { build_preview(e.profile) }
-        e.preview_dirty = false
+        e.view.light = if shapeless { .None } else { build_preview(e.profile) }
+        e.view.light_stale = false
     }
     // Schedule the full build after any change that left it stale (not after a Refine
     // itself: a stale Refine is followed by the Refine its own change scheduled).
-    if e.wants_full() && !is_refine { e.refine_due = true }
-    if e.preview_tab { e.redraw() }
+    if e.wants_full() && !is_refine { e.view.refine_due = true }
+    if e.view.tab { e.redraw() }
 }
 
 /// Everything derived from the profile is out of date: measure it now, rebuild meshes later.
 pub fn Editor.profile_changed(mut e: Editor) {
     e.info = measure(e.profile)
-    e.preview_dirty = true
-    e.gen += 1
-    e.full = .None
+    e.view.light_stale = true
+    e.view.gen += 1
+    e.view.full = .None
 }
 
 /// Whether the export-detail mesh should be built (once edits settle): to show in the 3D tab,
 /// or, for meshes that build quickly, to replace estimated sizes in the sidebar.
 pub fn Editor.wants_full(e: Editor) -> bool {
-    if e.screen != .Editor || e.full_gen == e.gen || e.info.problem.is_some() { return false }
-    let most = if e.preview_tab { FULL_PREVIEW_MAX_TRIS } else if !e.info.exact { QUIET_BUILD_MAX_TRIS } else { 0 }
+    if e.screen != .Editor || e.view.full_gen == e.view.gen || e.info.problem.is_some() { return false }
+    let most = if e.view.tab { FULL_PREVIEW_MAX_TRIS } else if !e.info.exact { QUIET_BUILD_MAX_TRIS } else { 0 }
     e.info.triangles <= most
 }
 
@@ -523,12 +510,12 @@ priv fn Editor.commit_edit(mut e: Editor) -> bool {
 }
 
 /// The 3D camera is looking up at the base.
-pub fn Editor.from_below(e: Editor) -> bool { e.orbit.pitch < -0.5 }
+pub fn Editor.from_below(e: Editor) -> bool { e.view.orbit.pitch < -0.5 }
 
 /// Sets the status line.
 pub fn Editor.say(mut e: Editor, text: str, error: bool) {
-    e.status = text.clone()
-    e.status_error = error
+    e.status.text = text.clone()
+    e.status.error = error
 }
 
 /// Primary press: grab the point or handle under the pointer, or deselect on empty space.
@@ -787,10 +774,10 @@ pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     // Put the caret in a text box as soon as it appears.
     if !had_name_box && e.dialog.has_name_box() { c.focus(dialog_name_id()) }
     if edited is .Some(f) { c.focus(field_id(f)) }
-    if e.refine_due {
-        e.refine_due = false
+    if e.view.refine_due {
+        e.view.refine_due = false
         // Wait for edits (slider drags) to settle before the expensive full build.
-        c.after(std.time.millis(REFINE_DELAY_MS), Msg.Refine { gen: e.gen })
+        c.after(std.time.millis(REFINE_DELAY_MS), Msg.Refine { gen: e.view.gen })
     }
     move c
 }

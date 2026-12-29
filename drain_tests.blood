@@ -4,13 +4,6 @@ priv fn drain_planter() -> Profile { Profile { drainage: Drainage {}, ..default_
 
 priv fn drained(d: Drainage) -> Profile { Profile { drainage: d, ..drain_planter() } }
 
-priv fn drain_mesh(p: Profile) -> Mesh {
-    match solid(p) {
-        .Ok(m) => m
-        .Err(_) => Mesh {}
-    }
-}
-
 /// Area of a regular `sides`-gon of circumradius r.
 priv fn ngon(r: f64, sides: u64) -> f64 { sides.to_f64() / 2.0 * r * r * std.f64.sin(2.0 * std.f64.PI / sides.to_f64()) }
 
@@ -53,9 +46,9 @@ priv fn floor_faces_ok(m: Mesh) -> bool {
 }
 
 priv fn check_layout(d: Drainage) {
-    let plain = drain_mesh(drain_planter())
+    let plain = mesh_of(drain_planter())
     let p = drained(d)
-    let m = drain_mesh(p)
+    let m = mesh_of(p)
     assert m.tris.len() > 0
     assert m.is_closed()
     assert floor_faces_ok(m)
@@ -89,12 +82,12 @@ test "drainage works with a swirl and a pattern on the walls" {
         pattern: Pattern { enabled: true, depth_mm: 0.8 }
         ..drain_planter()
     }
-    let m = drain_mesh(base)
+    let m = mesh_of(base)
     assert m.tris.len() > 0
     assert m.is_closed()
     assert floor_faces_ok(m)
     assert planned_tris(base) == m.tris.len()
-    let plain = drain_mesh(Profile { drainage: Drainage {}, ..base.clone() })
+    let plain = mesh_of(Profile { drainage: Drainage {}, ..base.clone() })
     let want = plain.signed_volume() - removed(plan_of(base), 9.0)
     assert std.f64.abs(m.signed_volume() - want) < 0.000001 * want
 }
@@ -107,10 +100,10 @@ test "a planter drawn the other way round gets the same holes" {
         rev.push(Anchor { x: a.x, y: a.y, in_dx: a.out_dx, in_dy: a.out_dy, out_dx: a.in_dx, out_dy: a.in_dy, smooth: a.smooth })
     }
     let back = Profile { anchors: rev, drainage: Drainage { enabled: true, chamfer: true }, ..p.clone() }
-    let m = drain_mesh(back)
+    let m = mesh_of(back)
     assert m.is_closed()
     assert floor_faces_ok(m)
-    let fwd = drain_mesh(drained(Drainage { enabled: true, chamfer: true }))
+    let fwd = mesh_of(drained(Drainage { enabled: true, chamfer: true }))
     assert std.f64.abs(m.signed_volume() - fwd.signed_volume()) < 0.000001 * fwd.signed_volume()
 }
 

@@ -71,12 +71,10 @@ test "New starts an unsaved Untitled profile when nothing is unsaved" {
 
 test "clicking Save as in the toolbar opens the dialog with its name box" {
     let s = Editor.new(Profile.sample())
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("toolbar").child("save_as") }, draw, on)
+    let w = scene_for(s)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("save_as") }, draw, on)
     assert s.dialog is .SaveAs { .. }
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    redraw(mut w, s)
     let panel = ui.key("root").child("dialog").child("center").child("panel")
     assert w.control(panel.child("buttons").child("confirm")).is_some()
     w.input_with(mut s, .Activate { id: panel.child("buttons").child("cancel") }, draw, on)

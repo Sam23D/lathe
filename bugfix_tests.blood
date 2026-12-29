@@ -26,17 +26,17 @@ test "removing an export from the list keeps the rest of library.json" {
 test "going Home stops drawing the hidden 3D view" {
     let e = Editor.new(Profile { steps: 24, samples: 4, ..Profile.sample() })
     e.apply(Msg.ShowTab { preview: true })
-    assert e.shot.len() > 0
+    assert e.view.shot.len() > 0
     e.saved = e.profile.clone()
     e.file = "x"
     e.apply(Msg.GoHome)
     assert e.screen == .Home
-    assert !e.preview_tab
+    assert !e.view.tab
     // Nothing on Home may repaint it.
-    e.shot = []
+    e.view.shot = []
     e.apply(Msg.SearchText { text: "v" })
     e.apply(Msg.Spin)
-    assert e.shot.is_empty()
+    assert e.view.shot.is_empty()
 }
 
 test "holes keep clear of the deepest groove for every crease count" {
@@ -97,12 +97,12 @@ test "an export writes the mesh on screen, and it is exactly the exported file" 
         let dir = scratch("export")
         let e = Editor.new(default_profiles()[1].clone())
         e.apply(Msg.ShowTab { preview: true })
-        e.apply(Msg.Refine { gen: e.gen })
-        assert e.full.is_some()
+        e.apply(Msg.Refine { gen: e.view.gen })
+        assert e.view.full.is_some()
         let path = std.path.join(dir, "Pot 1.stl")
         e.apply(Msg.WriteExport { path: path.clone() })
         assert do_pending(mut e, dir).is_none()
-        assert !e.status_error
+        assert !e.status.error
         let want = match export_stl(e.profile) {
             .Ok(b) => b
             .Err(_) => std.bytes.Bytes.with_capacity(0)

@@ -131,9 +131,7 @@ test "a real right-click opens the menu and clicking an item adds the point" {
     provide { ui.WindowHost } {
         let s = ed()
         let sh = ui.Window.headless(.Dark)
-        let w = ui.Scene.open<Msg>(1024, 1060.0, 740.0)
-        w.prefer(.Instant)
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let w = scene_for(s)
         // Canvas origin in the window: below the toolbar, inside the body padding.
         let p = s.to_screen(40.0, 100.0)
         let wx = 16.0 + p.x.to_f32()
@@ -141,9 +139,9 @@ test "a real right-click opens the menu and clicking an item adds the point" {
         let right = 1u32 << ui.engine.BUTTON_SHIFT
         w.input_with(mut s, .Move { x: wx, y: wy }, draw, on)
         assert sh.route_event_with(host(ui.engine.EV_DOWN, right, wx, wy), mut w, mut s, draw, on)
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        redraw(mut w, s)
         assert sh.route_event_with(host(ui.engine.EV_UP, right, wx, wy), mut w, mut s, draw, on)
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        redraw(mut w, s)
         assert s.menu.is_some()
         assert s.profile.anchors.len() == 5
         // A right-click must not start a drag or add anything by itself.
@@ -159,13 +157,12 @@ test "a real left press on empty canvas does not add a point" {
     provide { ui.WindowHost } {
         let s = ed()
         let sh = ui.Window.headless(.Dark)
-        let w = ui.Scene.open<Msg>(1024, 1060.0, 740.0)
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let w = scene_for(s)
         let p = s.to_screen(-40.0, 150.0)
         let wx = 16.0 + p.x.to_f32()
         let wy = 68.0 + p.y.to_f32()
         assert sh.route_event_with(host(ui.engine.EV_DOWN, 0u32, wx, wy), mut w, mut s, draw, on)
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        redraw(mut w, s)
         assert sh.route_event_with(host(ui.engine.EV_UP, 0u32, wx, wy), mut w, mut s, draw, on)
         assert s.profile.anchors.len() == 5
         assert s.menu.is_none()

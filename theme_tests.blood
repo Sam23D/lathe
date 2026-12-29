@@ -1,13 +1,5 @@
 namespace lathe
 
-priv fn swirl_scene(s: Editor) -> ui.Scene<Msg> {
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w
-}
-
 priv fn slider_id(name: str) -> ui.Id {
     side_id().child("swirl_body").child(name).child("action")
 }
@@ -22,22 +14,21 @@ test "the palette is Hufflepuff: gold accent on brown and black" {
 
 test "the app's slider steps with clicks and arrow keys" {
     let s = Editor.new(Profile { swirl: Swirl { enabled: true, creases: 8 }, ..Profile.sample() })
-    let w = swirl_scene(s)
+    let w = scene_for(s)
     w.input_with(mut s, .Activate { id: slider_id("creases") }, draw, on)
     assert s.profile.swirl.creases == 9
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    redraw(mut w, s)
     w.input_with(mut s, .Focus { id: slider_id("creases") }, draw, on)
     w.input_with(mut s, .Key { key: .Left }, draw, on)
     assert s.profile.swirl.creases == 8
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    redraw(mut w, s)
     w.input_with(mut s, .Key { key: .End }, draw, on)
     assert s.profile.swirl.creases == 64
 }
 
 test "dragging the app's slider sets the value under the pointer" {
     let s = Editor.new(Profile { swirl: Swirl { enabled: true, depth: 0.1 }, ..Profile.sample() })
-    let w = swirl_scene(s)
+    let w = scene_for(s)
     let r = w.rect_of(slider_id("depth")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     assert r.w > 0.0
     // Drag to the far right: 50%, the top of the depth range.

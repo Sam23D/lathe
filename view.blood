@@ -39,7 +39,7 @@ priv fn main_column(e: Editor, mut v: ui.View<Msg>) {
     toolbar(e, mut v)
     let body = v.style(ui.Style { pad: ui.Insets.all(16.0) })
     v.row("body", ui.Box { h: .Fill, gap: 16.0, style: body }) { mut v =>
-        if e.preview_tab { stage_3d(e, mut v) } else { stage(e, mut v) }
+        if e.view.tab { stage_3d(e, mut v) } else { stage(e, mut v) }
         sidebar(e, mut v)
     }
     status_bar(e, mut v)
@@ -103,8 +103,8 @@ priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
         title(e, mut v)
         v.spacer("gap", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
         v.row("tabs", chip_track(mut v)) { mut v =>
-            chip(mut v, "profile", "Profile", !e.preview_tab, Msg.ShowTab { preview: false })
-            chip(mut v, "preview", "3D Preview", e.preview_tab, Msg.ShowTab { preview: true })
+            chip(mut v, "profile", "Profile", !e.view.tab, Msg.ShowTab { preview: false })
+            chip(mut v, "preview", "3D Preview", e.view.tab, Msg.ShowTab { preview: true })
         }
         v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
         v.button_styled("reset", "New", btn(mut v, false), Msg.Reset)
@@ -119,10 +119,10 @@ priv fn stage_3d(e: Editor, mut v: ui.View<Msg>) {
     let t = palette()
     let frame = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, border_w: 1.0, border: .Some(t.border), clip_children: true })
     v.stack("stage3d", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: frame }) { mut v =>
-        if e.preview is .Some(pv) {
+        if e.view.light is .Some(pv) {
             v.col("mesh", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H } }) { mut v =>
                 let _ = pv
-                v.tris(e.shot.view_of())
+                v.tris(e.view.shot.view_of())
             }
             v.col("detail_note", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(10.0) }) }) { mut v =>
                 v.text("detail", detail_note(e), text_st(mut v, 11.0, false, HP_MUTED))
@@ -147,9 +147,9 @@ priv fn stage_3d(e: Editor, mut v: ui.View<Msg>) {
 priv fn detail_note(e: Editor) -> str {
     let n = std.text.show(e.info.triangles)
     let size = human_size(stl_size(e.info.triangles))
-    if e.shot_full { return "Full detail: $n triangles (≈ $size STL), exactly as exported" }
+    if e.view.shot_full { return "Full detail: $n triangles (≈ $size STL), exactly as exported" }
     if e.info.triangles > FULL_PREVIEW_MAX_TRIS { return "Simplified preview: the export ($n triangles, ≈ $size) is too large to show in full" }
-    if e.full.is_some() { return "Simplified while rotating; full detail when you let go" }
+    if e.view.full.is_some() { return "Simplified while rotating; full detail when you let go" }
     "Simplified preview; full detail in a moment"
 }
 
@@ -386,7 +386,7 @@ priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
         effects(e, mut v)
         divider(mut v, "rule2")
         v.text("h_help", "How to", heading_st(mut v))
-        if e.preview_tab {
+        if e.view.tab {
             v.text("help1", "Drag the model to rotate it.", label)
             v.text("help2", "When edits settle, the preview shows the exact export mesh (up to 1.5M triangles).", label)
             v.row("view_btns", ui.Box { gap: 6.0 }) { mut v =>
@@ -545,5 +545,5 @@ priv fn stat(mut v: ui.View<Msg>, key: str, name: str, val: str) {
 
 /// The curve's problem while it has one, otherwise the last status message.
 priv fn status_bar(e: Editor, mut v: ui.View<Msg>) {
-    if e.info.problem is .Some(p) { status_line(mut v, p.message(), true) } else { status_line(mut v, e.status, e.status_error) }
+    if e.info.problem is .Some(p) { status_line(mut v, p.message(), true) } else { status_line(mut v, e.status.text, e.status.error) }
 }

@@ -155,19 +155,9 @@ test "Save in the prompt saves first, then leaves" {
     assert e.profile.name == "Untitled"
 }
 
-priv fn home_scene(s: Editor) -> ui.Scene<Msg> {
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w
-}
-
-priv fn home_id(name: str) -> ui.Id { ui.key("root").child("main").child("home_scroll").child("home").child(name) }
-
 test "Home shows a card per profile and a row per export; clicking a card opens it" {
     let s = on_home()
-    let w = home_scene(s)
+    let w = scene_for(s)
     assert w.rect_of(home_id("cards_0").child("card_0")).is_some()
     assert w.rect_of(home_id("cards_0").child("card_1")).is_some()
     assert w.rect_of(home_id("export_1").child("missing")).is_some()
@@ -181,9 +171,7 @@ test "a real right-click on a card opens its menu at the pointer" {
     provide { ui.WindowHost } {
         let s = on_home()
         let sh = ui.Window.headless(.Dark)
-        let w = ui.Scene.open<Msg>(1024, 1060.0, 740.0)
-        w.prefer(.Instant)
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let w = scene_for(s)
         let r = w.rect_of(home_id("cards_0").child("card_1")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
         let x = r.x + 40.0
         let y = r.y + 30.0
@@ -193,7 +181,7 @@ test "a real right-click on a card opens its menu at the pointer" {
         let m = s.home.menu ?? HomeMenu { target: .Profile { index: 99 }, x: 0.0, y: 0.0 }
         assert m.target == .Profile { index: 1 }
         assert std.f32.abs(m.x - x) < 1.0 && std.f32.abs(m.y - y) < 1.0
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        redraw(mut w, s)
         // The menu is drawn and its first item opens the profile.
         w.input_with(mut s, .Activate { id: ui.key("root").child("home_menu").child("place").child("menu").child("item_0") }, draw, on)
         assert s.screen == .Editor
@@ -204,8 +192,8 @@ test "a real right-click on a card opens its menu at the pointer" {
 test "the Home button in the editor goes back" {
     let s = on_home()
     s.apply(Msg.OpenProfile { index: 0 })
-    let w = home_scene(s)
-    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("toolbar").child("home") }, draw, on)
+    let w = scene_for(s)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("home") }, draw, on)
     assert s.screen == .Home
 }
 

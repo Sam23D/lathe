@@ -32,7 +32,7 @@ test "turning the swirl on changes the measured solid and marks the preview stal
     e.apply(Msg.ShowTab { preview: true })
     e.apply(Msg.ShowTab { preview: false })
     e.apply(Msg.EffectOn { section: .Swirl, on: true })
-    assert e.preview_dirty
+    assert e.view.light_stale
     // Grooves only cut inward from the drawn curve, so volume drops.
     assert e.info.volume_mm3 < plain
     assert e.info.problem.is_none()
@@ -41,13 +41,11 @@ test "turning the swirl on changes the measured solid and marks the preview stal
 test "the editor draws both tabs with every swirl shape" {
     for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
         let s = Editor.new(Profile { swirl: Swirl { enabled: true, shape, twist_deg: 270.0, depth: 0.3, fade_top: 0.2 }, ..Profile.sample() })
-        let w = ui.Scene.open<Msg>(1024, 1060.0, 740.0)
-        let sh = ui.FakeShell {}
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let w = scene_for(s)
         assert w.node_count() > 0
         s.apply(Msg.ShowTab { preview: true })
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert s.preview.is_some()
+        redraw(mut w, s)
+        assert s.view.light.is_some()
     }
 }
 

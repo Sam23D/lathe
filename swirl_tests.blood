@@ -1,7 +1,5 @@
 namespace lathe
 
-priv fn rel(got: f64, want: f64) -> f64 { std.f64.abs(got - want) / std.f64.abs(want) }
-
 /// A straight-walled cylinder profile (radius 20, height 40), finely sampled so the
 /// twist has rings to work with.
 priv fn tube(swirl: Swirl) -> Profile {
@@ -13,13 +11,6 @@ priv fn tube(swirl: Swirl) -> Profile {
         samples: 40
         steps: 128
         swirl
-    }
-}
-
-priv fn mesh_of(p: Profile) -> Mesh {
-    match solid(p) {
-        .Ok(m) => m
-        .Err(_) => Mesh {}
     }
 }
 
@@ -82,7 +73,7 @@ test "twisting does not change the volume (each slice is the same shape, rotated
     for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
         let straight = mesh_of(tube(Swirl { enabled: true, shape, twist_deg: 0.0, depth: 0.2 })).signed_volume()
         let twisted = mesh_of(tube(Swirl { enabled: true, shape, twist_deg: 180.0, depth: 0.2 })).signed_volume()
-        assert rel(twisted, straight) < 0.002
+        assert rel_err(twisted, straight) < 0.002
     }
 }
 
@@ -103,7 +94,7 @@ test "untwisted volumes match the slice-area formula" {
             area += 0.5 * r0 * r1 * std.f64.sin(a1 - a0)
         }
         let m = mesh_of(p)
-        assert rel(m.signed_volume(), area * 40.0) < 0.000001
+        assert rel_err(m.signed_volume(), area * 40.0) < 0.000001
     }
 }
 
@@ -112,9 +103,9 @@ test "flutes approach the analytic area factor as steps grow" {
     // m = 1 - d/2 + (d/2) cos u  =>  mean m^2 = (1 - d/2)^2 + d^2/8.
     let d = 0.3
     let want = (1.0 - d / 2.0) * (1.0 - d / 2.0) + d * d / 8.0
-    assert rel(mean_sq(s, d), want) < 0.00001
+    assert rel_err(mean_sq(s, d), want) < 0.00001
     let fine = mesh_of(Profile { steps: 512, ..tube(s) })
-    assert rel(fine.signed_volume(), std.f64.PI * 400.0 * 40.0 * want) < 0.001
+    assert rel_err(fine.signed_volume(), std.f64.PI * 400.0 * 40.0 * want) < 0.001
 }
 
 test "facets put every polygon corner exactly on a mesh column" {

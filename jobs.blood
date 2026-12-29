@@ -125,7 +125,7 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
 /// The STL of the profile being edited: from the full-detail mesh when it is already built
 /// (it is exactly the export's), otherwise built now.
 pub fn Editor.stl(e: Editor) -> Result<std.bytes.Bytes, Problem> {
-    if e.full_gen == e.gen && e.full is .Some(f) { return stl_of(f.mesh, e.profile.name) }
+    if e.view.full_gen == e.view.gen && e.view.full is .Some(f) { return stl_of(f.mesh, e.profile.name) }
     export_stl(e.profile)
 }
 

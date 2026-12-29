@@ -63,20 +63,6 @@ priv fn stem_of(move r: Result<str, str>) -> str {
     }
 }
 
-/// A fresh folder under /tmp for one test; removed by `cleanup`.
-priv fn scratch(tag: str) -> str needs { Files } {
-    let dir = "/tmp/lathe-tests-$tag-${Files.now()}"
-    let _ = Files.make_dirs(std.bytes.of_str(dir))
-    dir
-}
-
-priv fn cleanup(dir: str) needs { Files } {
-    for f in list_files(profiles_dir(dir)) { let _ = Files.remove(std.bytes.of_str(std.path.join(profiles_dir(dir), f))) }
-    let _ = Files.remove(std.bytes.of_str(profiles_dir(dir)))
-    for f in list_files(dir) { let _ = Files.remove(std.bytes.of_str(std.path.join(dir, f))) }
-    let _ = Files.remove(std.bytes.of_str(dir))
-}
-
 test "saving, renaming and loading profiles on disk" {
     provide { Files } {
         let dir = scratch("save")

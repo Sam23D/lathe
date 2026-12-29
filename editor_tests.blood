@@ -102,7 +102,7 @@ test "export asks main for file work only when the profile is valid" {
     let bad = Editor.new(Profile { anchors: [Anchor { x: 10.0, y: 0.0 }] })
     bad.apply(Msg.Export)
     assert bad.pending == .Nothing
-    assert bad.status_error
+    assert bad.status.error
 }
 
 test "profile JSON round-trips" {

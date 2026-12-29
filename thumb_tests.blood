@@ -82,11 +82,8 @@ test "hovering a card spins its thumbnail; leaving puts it back" {
 test "cards show the 3D thumbnail once built, and the pointer moving over one hovers it" {
     let s = examples_home(4)
     for _ in 0..2u64 { s.apply(Msg.BuildThumbs) }
-    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let card = ui.key("root").child("main").child("home_scroll").child("home").child("cards_0").child("card_2")
+    let w = scene_for(s)
+    let card = home_page_id().child("cards_0").child("card_2")
     assert w.rect_of(card.child("thumb").child("mesh")).is_some()
     let r = w.rect_of(card) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     w.input_with(mut s, .Move { x: r.x + 50.0, y: r.y + 50.0 }, draw, on)

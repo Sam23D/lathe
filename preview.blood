@@ -115,6 +115,31 @@ pub fn build_full(p: Profile) -> Option<Preview> {
     }
 }
 
+/// The 3D tab: its camera, meshes and drawn frame.
+pub struct View3D {
+    /// True while the tab is showing.
+    pub tab: bool = false
+    pub orbit: Orbit = Orbit {}
+    /// Orbit when the current rotate-drag started, and whether one is in progress.
+    pub orbit_start: Orbit = Orbit {}
+    pub orbiting: bool = false
+    /// The light mesh, rebuilt when the profile changed and the tab is showing.
+    pub light: Option<Preview> = .None
+    pub light_stale: bool = true
+    /// The export-detail mesh (exactly what Export STL writes), built shortly after edits
+    /// settle; `.None` while stale or too large.
+    pub full: Option<Preview> = .None
+    /// Bumped on every profile change; `full_gen` is the generation `full` was built for.
+    pub gen: u64 = 0
+    pub full_gen: u64 = std.u64.MAX
+    /// Set by `apply` when `on` should schedule a `Refine`.
+    pub refine_due: bool = false
+    /// The drawn frame, whether it shows the full mesh, and what it was made from.
+    pub shot: Vec<ui.engine.TriInst> = []
+    pub shot_full: bool = false
+    pub shot_key: Option<ShotKey> = .None
+}
+
 /// What a rendered 3D frame was made from.
 @derive(Copy, Eq, Show)
 pub struct ShotKey {
@@ -127,15 +152,15 @@ pub struct ShotKey {
 /// is over or the mesh is light enough to orbit), otherwise from the light preview.
 /// Does nothing when neither the mesh nor the camera changed since the last frame.
 pub fn Editor.redraw(mut e: Editor) {
-    let use_full = if e.full is .Some(f) { !e.orbiting || f.mesh.tris.len() <= FULL_DRAG_TRIS } else { false }
-    let key = ShotKey { gen: e.gen, full: use_full, orbit: e.orbit }
-    if e.shot_key == .Some(key) { return }
-    e.shot_key = .Some(key)
-    e.shot_full = use_full
-    e.shot = if use_full && e.full is .Some(f) {
-        render_preview(f, e.orbit, CANVAS_W, CANVAS_H)
-    } else if e.preview is .Some(pv) {
-        render_preview(pv, e.orbit, CANVAS_W, CANVAS_H)
+    let use_full = if e.view.full is .Some(f) { !e.view.orbiting || f.mesh.tris.len() <= FULL_DRAG_TRIS } else { false }
+    let key = ShotKey { gen: e.view.gen, full: use_full, orbit: e.view.orbit }
+    if e.view.shot_key == .Some(key) { return }
+    e.view.shot_key = .Some(key)
+    e.view.shot_full = use_full
+    e.view.shot = if use_full && e.view.full is .Some(f) {
+        render_preview(f, e.view.orbit, CANVAS_W, CANVAS_H)
+    } else if e.view.light is .Some(pv) {
+        render_preview(pv, e.view.orbit, CANVAS_W, CANVAS_H)
     } else {
         []
     }

@@ -27,8 +27,6 @@ priv fn faceted_volume(exact: f64, steps: u64) -> f64 {
 
 priv fn pt(x: f64, y: f64) -> math.DVec2 { math.DVec2.new(x, y) }
 
-priv fn rel_err(got: f64, want: f64) -> f64 { std.f64.abs(got - want) / std.f64.abs(want) }
-
 /// A straight segment from (r, 0) to (r, h): a cylinder once revolved and capped.
 priv fn cylinder(r: f64, h: f64) -> Profile {
     Profile {
