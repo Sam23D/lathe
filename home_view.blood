@@ -3,36 +3,34 @@ namespace lathe
 priv const CARD_W: f32 = 232.0
 priv const GRID_GAP: f32 = 16.0
 priv const HOME_PAD: f32 = 24.0
-priv const HOME_MENU_W: f32 = 230.0
 
-/// Cards per row in the window.
-priv fn columns_per_row() -> u64 {
-    let room = 1060.0f32 - 2.0 * HOME_PAD
+/// Cards per row in a window `width` wide.
+priv fn columns_per_row(width: f32) -> u64 {
+    let room = width - 2.0 * HOME_PAD
     std.num.max(((room + GRID_GAP) / (CARD_W + GRID_GAP)).to_u64(), 1)
 }
 
 /// Home: the collection's profiles as cards, and the recent exports.
 pub fn home_column(e: Editor, mut v: ui.View<Msg>) {
     home_toolbar(e, mut v)
-    let t = palette()
+    let per = columns_per_row(v.width())
+    let shown = e.home.visible()
     v.scroll("home_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         let pad = v.style(ui.Style { pad: ui.Insets.all(HOME_PAD) })
         v.col("home", ui.Box { w: .Fill, gap: 14.0, style: pad }) { mut v =>
-            let h = v.style(ui.Style { font: ui.Font.sized(15.0, 1u8), color: .Some(t.text) })
-            let count = v.style(ui.Style { font: ui.Font.sized(12.0, 0u8), color: .Some(t.muted) })
+            let h = text_st(mut v, 15.0, true, HP_TEXT)
+            let count = label_st(mut v)
             v.row("profiles_h", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                 v.text("t", "Profiles", h)
-                let n = e.home.visible().len()
+                let n = shown.len()
                 v.text("n", if n == e.home.entries.len() { "${e.home.entries.len()}" } else { "$n of ${e.home.entries.len()}" }, count)
             }
             if e.home.entries.is_empty() {
                 v.text("empty", "No saved profiles yet. Click + New profile to draw one, then Save.", count)
             }
-            let shown = e.home.visible()
             if shown.is_empty() && !e.home.entries.is_empty() {
                 v.text("no_match", "No profiles match \"${e.home.search.trim()}\".", count)
             }
-            let per = columns_per_row()
             let rows = (shown.len() + per - 1) / per
             for r in 0..rows {
                 v.row("cards_$r", ui.Box { w: .Fill, gap: GRID_GAP }) { mut v =>
@@ -53,51 +51,25 @@ pub fn home_column(e: Editor, mut v: ui.View<Msg>) {
             for i in 0..e.home.exports.len() { export_row(e, i, mut v) }
         }
     }
-    home_status(e, mut v)
+    status_line(mut v, e.status, e.status_error)
 }
 
 priv fn home_toolbar(e: Editor, mut v: ui.View<Msg>) {
-    let t = palette()
-    let bar = v.style(ui.Style {
-        bg: .Some(t.surface)
-        border_w: 1.0
-        border: .Some(t.border)
-        pad: ui.Insets { left: TRAFFIC_LIGHTS_W, top: 0.0, right: 12.0, bottom: 0.0, specified: true }
-    })
-    v.row("toolbar", ui.Box { h: .Fixed { pt: TOOLBAR_H }, align: .Center, gap: 6.0, style: bar }) { mut v =>
-        let title = v.style(ui.Style { font: ui.Font.sized(15.0, 1u8), color: .Some(t.text) })
-        v.text("title", "Lathe", title)
+    v.row("toolbar", toolbar_box(mut v)) { mut v =>
+        v.text("title", "Lathe", text_st(mut v, 15.0, true, HP_TEXT))
         v.spacer("gap", .Fixed { pt: 16.0 }, .Fixed { pt: 0.0 })
-        let field = v.style(ui.Style {
-            bg: .Some(rgb(HP_CANVAS))
-            border_w: 1.0
-            border: .Some(t.border)
-            radius: 6.0
-            pad: ui.Insets.xy(8.0, 2.0)
-            color: .Some(t.text)
-            font: ui.Font.sized(12.0, 0u8)
-        })
+        let field = field_st(mut v, 12.0, false, HP_TAUPE, .Left)
         v.stack("searchbox", ui.Box { w: .Fixed { pt: 220.0 }, h: .Fixed { pt: 26.0 } }) { mut v =>
             v.field("search", "Search profiles", e.home.search, ui.FieldSpec { w: .Fill, h: .Fill, style: field }) { move s => Msg.SearchText { text: s } }
             v.on_key(.Escape, ui.Mods {}, Msg.SearchText { text: "" })
         }
         v.spacer("gap2", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
-        let track = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, pad: ui.Insets.all(2.0) })
-        v.row("sort", ui.Box { w: .Hug, gap: 2.0, style: track }) { mut v =>
-            v.button_styled("recent", "Recent", tab_style(mut v, e.home.sort == .Recent), Msg.SetSort { sort: .Recent })
-            v.button_styled("name", "Name", tab_style(mut v, e.home.sort == .Name), Msg.SetSort { sort: .Name })
+        v.row("sort", chip_track(mut v)) { mut v =>
+            chip(mut v, "recent", "Recent", e.home.sort == .Recent, Msg.SetSort { sort: .Recent })
+            chip(mut v, "name", "Name", e.home.sort == .Name, Msg.SetSort { sort: .Name })
         }
         v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
         v.button_styled("new", "+ New profile", btn(mut v, true), Msg.NewProfile)
-    }
-}
-
-priv fn home_status(e: Editor, mut v: ui.View<Msg>) {
-    let t = palette()
-    let bar = v.style(ui.Style { bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), pad: ui.Insets.xy(16.0, 0.0) })
-    v.row("status", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, style: bar }) { mut v =>
-        let st = v.style(ui.Style { color: .Some(if e.status_error { rgb(HP_ERROR) } else { t.muted }), font: ui.Font.sized(12.0, 0u8) })
-        v.text("msg", if e.status.is_empty() { "Ready" } else { e.status }, st)
     }
 }
 
@@ -152,19 +124,13 @@ priv fn card(e: Editor, i: u64, mut v: ui.View<Msg>) {
                 }
             }
         }
-        let name = v.style(ui.Style { font: ui.Font.sized(13.0, 1u8), color: .Some(t.text) })
-        v.text("name", entry.profile.name, name)
-        let meta = v.style(ui.Style { font: ui.Font.sized(11.0, 0u8), color: .Some(t.muted) })
-        let effects = if entry.profile.swirl.enabled && entry.profile.pattern.enabled {
-            " · Swirl · Pattern"
-        } else if entry.profile.swirl.enabled {
-            " · Swirl"
-        } else if entry.profile.pattern.enabled {
-            " · Pattern"
-        } else {
-            ""
+        v.text("name", entry.profile.name, text_st(mut v, 13.0, true, HP_TEXT))
+        let effects = ""
+        for fx in [(Section.Swirl, "Swirl"), (Section.Pattern, "Pattern"), (Section.Drainage, "Drainage")] {
+            let (section, label) = fx
+            if entry.profile.effect_on(section) { effects = "$effects · $label" }
         }
-        v.text("meta", "${ago(e.home.now, entry.modified)}$effects", meta)
+        v.text("meta", "${ago(e.home.now, entry.modified)}$effects", text_st(mut v, 11.0, false, HP_MUTED))
     }
     v.on_click(Msg.OpenProfile { index: i })
     let hovered = e.home.hover == .Some(i)
@@ -194,8 +160,8 @@ priv fn export_row(e: Editor, i: u64, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(12.0, 8.0)
     })
     v.row("export_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, style: st }) { mut v =>
-        let name = v.style(ui.Style { font: ui.Font.sized(13.0, 1u8), color: .Some(if row.missing { t.muted } else { t.text }) })
-        let meta = v.style(ui.Style { font: ui.Font.sized(12.0, 0u8), color: .Some(t.muted) })
+        let name = text_st(mut v, 13.0, true, if row.missing { HP_MUTED } else { HP_TEXT })
+        let meta = label_st(mut v)
         let (folder, file) = export_target(row.rec.path)
         v.text("file", "$file.stl", name)
         v.text("folder", short_folder(folder), meta)
@@ -227,47 +193,11 @@ priv fn short_folder(dir: str) -> str {
 
 /// The Home right-click menu, over everything, at the pointer.
 pub fn home_menu(e: Editor, m: HomeMenu, mut v: ui.View<Msg>) {
-    let t = palette()
-    let items = e.home.items(m.target)
-    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.clear()) })
-    v.stack("home_menu", ui.Box { w: .Fill, h: .Fill, style: scrim }) { mut v =>
-        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-        v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: clear })
-        v.on_click(Msg.CloseHomeMenu)
-        let h = 8.0 + 28.0 * items.len().to_f32()
-        let x = std.f32.min(m.x + 2.0, 1060.0 - HOME_MENU_W - 8.0)
-        let y = std.f32.min(m.y + 2.0, 740.0 - h - 8.0)
-        let place = v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } })
-        v.col("place", ui.Box { w: .Fill, h: .Fill, style: place }) { mut v =>
-            let panel = v.style(ui.Style {
-                overlay: true
-                blocks_input: true
-                bg: .Some(rgb(HP_BROWN))
-                border_w: 1.0
-                border: .Some(t.border)
-                radius: 8.0
-                pad: ui.Insets.all(4.0)
-                shadow_blur: 16.0
-                shadow_dy: 6.0
-                shadow_alpha: 0.45
-            })
-            v.col("menu", ui.Box { w: .Fixed { pt: HOME_MENU_W }, style: panel }) { mut v =>
-                v.key(.Escape, ui.Mods {}, Msg.CloseHomeMenu)
-                for i in 0..items.len() {
-                    let (item, label) = items[i]
-                    let danger = item == HomeItem.Delete
-                    let st = v.style(ui.Style {
-                        pad: ui.Insets.xy(10.0, 6.0)
-                        radius: 5.0
-                        bg: .Some(ui.Color.clear())
-                        hover_bg: .Some(if danger { rgba(HP_ERROR, 0.20) } else { rgba(HP_GOLD, 0.22) })
-                        color: .Some(if danger { rgb(HP_ERROR) } else { t.text })
-                        font: ui.Font.sized(13.0, 0u8)
-                    })
-                    v.button_box("item_$i", label, .Fill, .Fixed { pt: 28.0 }, st, Msg.HomePick { item })
-                }
-            }
-        }
+    let lines: Vec<MenuLine> = []
+    for entry in e.home.items(m.target) {
+        let (item, label) = entry
+        lines.push(MenuLine { label: label.clone(), msg: Msg.HomePick { item }, danger: item == HomeItem.Delete })
     }
-    let _ = e
+    let window = ui.Size { w: v.width(), h: v.height() }
+    popup_menu(mut v, "home_menu", m.x, m.y, window, 230.0, lines, Msg.CloseHomeMenu)
 }

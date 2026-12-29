@@ -46,17 +46,17 @@ test "Save as with an empty name stays open; Cancel closes it untouched" {
 test "the title renames the profile and marks it Edited" {
     let e = Editor.new(Profile.sample())
     e.saved_as("part")
-    e.apply(Msg.BeginEdit { field: .Name, id: ui.key("x") })
-    assert e.edit_text == "part"
+    e.apply(Msg.BeginEdit { field: .Name })
+    assert typed_text(e) == "part"
     e.apply(Msg.EditText { text: "Tall vase" })
     e.apply(Msg.CommitEdit)
     assert e.profile.name == "Tall vase"
     assert e.dirty()
     // An empty name isn't accepted.
-    e.apply(Msg.BeginEdit { field: .Name, id: ui.key("x") })
+    e.apply(Msg.BeginEdit { field: .Name })
     e.apply(Msg.EditText { text: "" })
     e.apply(Msg.CommitEdit)
-    assert e.edit_error
+    assert edit_failed(e)
     assert e.profile.name == "Tall vase"
 }
 

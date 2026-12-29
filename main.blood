@@ -115,7 +115,7 @@ priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } 
         let ms = ed.to_screen(mx, my)
         let first = if action == "export" { Msg.Export } else if action == "save" { Msg.Save } else if action == "saveas" { Msg.SaveAs } else if action == "menu" { Msg.Context { x: ms.x.to_f32(), y: ms.y.to_f32() } } else if action == "edit" {
             // Opens the Twist value box (needs the swirl on).
-            Msg.BeginEdit { field: .Twist, id: ui.key("root").child("main").child("body").child("side_scroll").child("side").child("swirl_body").child("l_tw").child("edit") }
+            Msg.BeginEdit { field: .Num { num: .Twist } }
         } else if action == "below" {
             Msg.ViewBelow
         } else if action == "search" {

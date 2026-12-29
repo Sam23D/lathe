@@ -208,16 +208,22 @@ pub fn Home.items(h: Home, t: HomeTarget) -> Vec<(HomeItem, str)> {
 /// order (newest first, or by name A–Z).
 pub fn Home.visible(h: Home) -> Vec<u64> {
     let q = std.text.ascii_lower_str(h.search.trim())
-    let out: Vec<u64> = []
+    let named: Vec<(str, u64)> = []
     for i in 0..h.entries.len() {
-        if q.is_empty() || std.text.ascii_lower_str(h.entries[i].profile.name).contains(q) { out.push(i) }
+        let name = std.text.ascii_lower_str(h.entries[i].profile.name)
+        if q.is_empty() || name.contains(q) { named.push((name, i)) }
     }
     if h.sort == .Name {
-        out.sort_by { a, b =>
-            let x = std.text.ascii_lower_str(h.entries[a].profile.name)
-            let y = std.text.ascii_lower_str(h.entries[b].profile.name)
+        named.sort_by { a, b =>
+            let (x, _) = a
+            let (y, _) = b
             if x < y { Ordering.Less } else if x > y { Ordering.Greater } else { Ordering.Equal }
         }
+    }
+    let out: Vec<u64> = []
+    for entry in named {
+        let (_, i) = entry
+        out.push(i)
     }
     out
 }
@@ -270,10 +276,7 @@ pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
     e.fit_view()
     e.screen = .Editor
     e.home.hover = .None
-    // Effects that are on start expanded.
-    e.swirl_open = p.swirl.enabled
-    e.pattern_open = p.pattern.enabled
-    e.drain_open = p.drainage.enabled
+    e.sections = Sections.of(e.profile)
     e.say("Opened ${p.name}", false)
 }
 
@@ -351,7 +354,7 @@ pub fn Editor.home_pick(mut e: Editor, item: HomeItem) {
                 HomeItem.Duplicate => e.pending = .Duplicate { file }
                 HomeItem.ExportStl => {
                     e.open(file, entry.profile)
-                    e.apply(Msg.Export)
+                    e.request_export()
                 }
                 HomeItem.Delete => e.dialog = .ConfirmDelete { file, name }
                 HomeItem.RevealProfile => e.pending = .Reveal { profile: file, path: "" }

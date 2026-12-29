@@ -17,3 +17,7 @@ priv fn schedules(mut c: ui.Cmds<Msg>, want: Msg) -> bool {
         if effect is .After { msg, .. } && msg == want { return true }
     }
 }
+
+/// The text being typed, and whether its last attempt to apply failed.
+priv fn typed_text(e: Editor) -> str { if e.editing is .Some(t) { t.text.clone() } else { "" } }
+priv fn edit_failed(e: Editor) -> bool { if e.editing is .Some(t) { t.error } else { false } }

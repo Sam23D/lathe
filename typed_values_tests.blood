@@ -4,8 +4,8 @@ priv fn fx_editor() -> Editor {
     Editor.new(Profile { swirl: Swirl { enabled: true }, pattern: Pattern { enabled: true }, ..Profile.sample() })
 }
 
-priv fn type_into(mut e: Editor, f: Field, text: str) {
-    e.apply(Msg.BeginEdit { field: f, id: ui.key("x") })
+priv fn type_into(mut e: Editor, f: Num, text: str) {
+    e.apply(Msg.BeginEdit { field: .Num { num: f } })
     e.apply(Msg.EditText { text: text.clone() })
     e.apply(Msg.CommitEdit)
 }
@@ -23,12 +23,12 @@ test "typed text reads numbers with units, signs and decimal commas" {
 
 test "the box starts with the current value, without units" {
     let e = fx_editor()
-    e.apply(Msg.BeginEdit { field: .Twist, id: ui.key("x") })
-    assert e.edit_text == "90"
-    e.apply(Msg.BeginEdit { field: .Ratio, id: ui.key("x") })
-    assert e.edit_text == "1.5"
-    e.apply(Msg.BeginEdit { field: .Corner, id: ui.key("x") })
-    assert e.edit_text == "10"
+    e.apply(Msg.BeginEdit { field: .Num { num: .Twist } })
+    assert typed_text(e) == "90"
+    e.apply(Msg.BeginEdit { field: .Num { num: .Ratio } })
+    assert typed_text(e) == "1.5"
+    e.apply(Msg.BeginEdit { field: .Num { num: .Corner } })
+    assert typed_text(e) == "10"
 }
 
 test "typed values apply with finer precision than the sliders, and are clamped" {
@@ -52,8 +52,8 @@ test "text that isn't a number keeps the box open and marked; Escape drops it" {
     let e = fx_editor()
     let before = e.profile.clone()
     type_into(mut e, .Creases, "lots")
-    assert e.editing == .Some(Field.Creases)
-    assert e.edit_error
+    assert e.editing is .Some(t) && t.field == .Num { num: .Creases }
+    assert edit_failed(e)
     assert e.profile == before
     e.apply(Msg.CancelEdit)
     assert e.editing.is_none()
@@ -62,17 +62,17 @@ test "text that isn't a number keeps the box open and marked; Escape drops it" {
 
 test "doing something else applies the typed value first" {
     let e = fx_editor()
-    e.apply(Msg.BeginEdit { field: .Twist, id: ui.key("x") })
+    e.apply(Msg.BeginEdit { field: .Num { num: .Twist } })
     e.apply(Msg.EditText { text: "120" })
     e.apply(Msg.ShowTab { preview: true })
     assert e.editing.is_none()
     assert e.profile.swirl.twist_deg == 120.0
     // Starting another field also applies the first.
-    e.apply(Msg.BeginEdit { field: .Gap, id: ui.key("x") })
+    e.apply(Msg.BeginEdit { field: .Num { num: .Gap } })
     e.apply(Msg.EditText { text: "2" })
-    e.apply(Msg.BeginEdit { field: .Cells, id: ui.key("x") })
+    e.apply(Msg.BeginEdit { field: .Num { num: .Cells } })
     assert e.profile.pattern.gap_mm == 2.0
-    assert e.editing == .Some(Field.Cells)
+    assert e.editing is .Some(t) && t.field == .Num { num: .Cells }
 }
 
 test "clicking a value opens a focused box; typing and Enter apply it" {
@@ -80,9 +80,9 @@ test "clicking a value opens a focused box; typing and Enter apply it" {
     let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let row = ui.key("root").child("main").child("body").child("side_scroll").child("side").child("swirl_body").child("l_tw")
+    let row = side_id().child("swirl_body").child("l_twist")
     w.input_with(mut s, .Activate { id: row.child("edit") }, draw, on)
-    assert s.editing == .Some(Field.Twist)
+    assert s.editing is .Some(t) && t.field == .Num { num: .Twist }
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     // `on` asked for focus: the box is the focused control.
     assert w.control(row.child("edit")).is_some()
@@ -95,6 +95,6 @@ test "clicking a value opens a focused box; typing and Enter apply it" {
 
 test "on asks for focus when an edit starts" {
     let e = fx_editor()
-    let c = on(mut e, Msg.BeginEdit { field: .Gap, id: ui.key("x") }, ui.Cmds.new<Msg>())
+    let c = on(mut e, Msg.BeginEdit { field: .Num { num: .Gap } }, ui.Cmds.new<Msg>())
     assert asks_focus(mut c)
 }

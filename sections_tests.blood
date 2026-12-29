@@ -1,7 +1,5 @@
 namespace lathe
 
-priv fn side() -> ui.Id { ui.key("root").child("main").child("body").child("side_scroll").child("side") }
-
 priv fn scene_for(s: Editor) -> ui.Scene<Msg> {
     let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
     let sh = ui.FakeShell {}
@@ -17,47 +15,47 @@ priv fn redraw(mut w: ui.Scene<Msg>, s: Editor) {
 test "clicking an effect's name shows and hides its controls without turning it on or off" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    let title = side().child("pattern").child("title")
+    let title = side_id().child("pattern").child("title")
     w.input_with(mut s, .Activate { id: title }, draw, on)
-    assert s.pattern_open
+    assert s.sections.pattern
     assert !s.profile.pattern.enabled
     redraw(mut w, s)
-    assert w.control(side().child("pattern_body").child("pshape").child("diamonds")).is_some()
+    assert w.control(side_id().child("pattern_body").child("pshape").child("diamonds")).is_some()
     w.input_with(mut s, .Activate { id: title }, draw, on)
-    assert !s.pattern_open
+    assert !s.sections.pattern
     assert !s.profile.pattern.enabled
     redraw(mut w, s)
-    assert w.control(side().child("pattern_body").child("pshape").child("diamonds")).is_none()
+    assert w.control(side_id().child("pattern_body").child("pshape").child("diamonds")).is_none()
 }
 
 test "only the switch turns an effect on or off" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    let sw = side().child("swirl").child("switch").child("on").child("action")
+    let sw = side_id().child("swirl").child("switch").child("on").child("action")
     w.input_with(mut s, .Activate { id: sw }, draw, on)
     assert s.profile.swirl.enabled
     // Turning it on shows the controls.
-    assert s.swirl_open
+    assert s.sections.swirl
     redraw(mut w, s)
     // Hiding the controls leaves the effect on.
-    w.input_with(mut s, .Activate { id: side().child("swirl").child("title") }, draw, on)
-    assert !s.swirl_open
+    w.input_with(mut s, .Activate { id: side_id().child("swirl").child("title") }, draw, on)
+    assert !s.sections.swirl
     assert s.profile.swirl.enabled
     redraw(mut w, s)
     w.input_with(mut s, .Activate { id: sw }, draw, on)
     assert !s.profile.swirl.enabled
-    assert !s.swirl_open
+    assert !s.sections.swirl
 }
 
 test "effects that are on start expanded, others collapsed" {
     let s = Editor.new(Profile { swirl: Swirl { enabled: true }, ..Profile.sample() })
-    assert s.swirl_open && !s.pattern_open
+    assert s.sections.swirl && !s.sections.pattern
 }
 
 test "controls of an effect that is off can still be set while open" {
     let e = Editor.new(Profile.sample())
     e.apply(Msg.ToggleSection { section: .Pattern })
-    e.apply(Msg.SetPattern { field: .Cells, value: 24.0 })
+    e.apply(Msg.SetNum { num: .Cells, value: 24.0 })
     assert e.profile.pattern.cells == 24
     assert !e.profile.pattern.enabled
 }

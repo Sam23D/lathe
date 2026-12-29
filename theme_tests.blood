@@ -9,7 +9,7 @@ priv fn swirl_scene(s: Editor) -> ui.Scene<Msg> {
 }
 
 priv fn slider_id(name: str) -> ui.Id {
-    ui.key("root").child("main").child("body").child("side_scroll").child("side").child("swirl_body").child(name).child("action")
+    side_id().child("swirl_body").child(name).child("action")
 }
 
 test "the palette is Hufflepuff: gold accent on brown and black" {
@@ -23,11 +23,11 @@ test "the palette is Hufflepuff: gold accent on brown and black" {
 test "the app's slider steps with clicks and arrow keys" {
     let s = Editor.new(Profile { swirl: Swirl { enabled: true, creases: 8 }, ..Profile.sample() })
     let w = swirl_scene(s)
-    w.input_with(mut s, .Activate { id: slider_id("creases_n") }, draw, on)
+    w.input_with(mut s, .Activate { id: slider_id("creases") }, draw, on)
     assert s.profile.swirl.creases == 9
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut s, .Focus { id: slider_id("creases_n") }, draw, on)
+    w.input_with(mut s, .Focus { id: slider_id("creases") }, draw, on)
     w.input_with(mut s, .Key { key: .Left }, draw, on)
     assert s.profile.swirl.creases == 8
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)

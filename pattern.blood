@@ -55,6 +55,7 @@ pub const MAX_CELLS: u64 = 96
 pub const MIN_RATIO: f64 = 0.25
 pub const MAX_RATIO: f64 = 4.0
 pub const MAX_PATTERN_MM: f64 = 5.0
+pub const MAX_CORNER: f64 = 0.5
 pub const MIN_SAMPLES: u64 = 6
 pub const MAX_SAMPLES: u64 = 48
 /// Inset never removes more than this fraction of the local radius.
@@ -70,9 +71,9 @@ pub fn Pattern.clamped(p: Pattern) -> Pattern {
         gap_mm: clampf(p.gap_mm, 0.0, MAX_PATTERN_MM)
         depth_mm: clampf(p.depth_mm, 0.0, MAX_PATTERN_MM)
         edge_mm: clampf(p.edge_mm, 0.0, MAX_PATTERN_MM)
-        corner: clampf(p.corner, 0.0, 0.5)
-        fade_bottom: clampf(p.fade_bottom, 0.0, 0.5)
-        fade_top: clampf(p.fade_top, 0.0, 0.5)
+        corner: clampf(p.corner, 0.0, MAX_CORNER)
+        fade_bottom: clampf(p.fade_bottom, 0.0, MAX_FADE)
+        fade_top: clampf(p.fade_top, 0.0, MAX_FADE)
         samples: std.num.clamp(p.samples, MIN_SAMPLES, MAX_SAMPLES)
         ..p
     }

@@ -29,14 +29,22 @@ pub struct CurveHit {
     pub t: f64
 }
 
-/// Slider values that can also be typed: click the value next to a slider to edit it.
+/// A value that can be typed: click it to edit.
 @derive(Copy, Eq, Show)
 pub enum Field {
-    Creases, Twist, SwirlDepth, SwirlFadeBottom, SwirlFadeTop,
-    Cells, Ratio, Gap, PatternDepth, EdgeWidth, Corner, PatternFadeBottom, PatternFadeTop, Samples,
-    HoleCount, HoleDiameter, RingPos, HoleRotation, ChamferSize,
     /// The profile's name (the title in the toolbar).
-    Name,
+    Name
+    /// An effect setting, next to its slider.
+    Num { num: Num }
+}
+
+/// A value being typed: its field, the text so far, and whether the last attempt to apply it
+/// failed (the box stays open, marked red).
+@derive(Eq, Show)
+pub struct TypedEdit {
+    pub field: Field
+    pub text: str
+    pub error: bool = false
 }
 
 /// An in-app dialog over the window.
@@ -56,20 +64,8 @@ pub enum Dialog {
 /// Points per millimetre on the Profile tab at the standard zoom.
 pub const DEFAULT_SCALE: f64 = 4.5
 
-/// Collapsible sections in the Effects sidebar.
-@derive(Copy, Eq, Show)
-pub enum Section { Swirl, Pattern, Drainage }
-
-/// Numeric drainage settings driven by sliders.
-@derive(Copy, Eq, Show)
-pub enum DrainField { Count, Diameter, Ring, Rotation, Chamfer }
-
 /// Camera pitch for "View from below" (looking up at the base).
 pub const BELOW_PITCH: f64 = -1.2
-
-/// Numeric pattern settings driven by sliders.
-@derive(Copy, Eq, Show)
-pub enum PatternField { Cells, Ratio, Gap, Depth, EdgeWidth, Corner, FadeBottom, FadeTop, Samples }
 
 /// Which part of an anchor is grabbed.
 @derive(Copy, Eq, Show)
@@ -110,18 +106,20 @@ pub enum Msg {
     /// Debounced: build the full-detail preview if the profile is still generation `gen`.
     Refine { gen: u64 }
     ResetView
-    /// Swirl effect settings (sliders send continuous values; they are clamped and rounded).
-    SwirlOn { on: bool }
-    SetCreases { n: f32 }
-    SetTwist { deg: f32 }
-    SetDepth { pct: f32 }
-    SetFadeBottom { pct: f32 }
-    SetFadeTop { pct: f32 }
+    /// Effects: on/off, show or hide the controls (doesn't turn it on or off), and a slider
+    /// moved (it sends continuous values; they are rounded to its step and clamped).
+    EffectOn { section: Section, on: bool }
+    ToggleSection { section: Section }
+    SetNum { num: Num, value: f32 }
+    /// Swirl settings.
     SetShape { shape: CreaseShape }
     SetEasing { easing: Easing }
-    /// Typed values: start editing `field` (its text box has id `id`, focused by `on`),
-    /// the box's text changed, Enter/Tab, Escape.
-    BeginEdit { field: Field, id: ui.Id }
+    /// Typed values: start editing (`on` puts the caret in the box), the text changed,
+    /// Enter/Tab, Escape.
+    BeginEdit { field: Field }
+    EditText { text: str }
+    CommitEdit
+    CancelEdit
     /// "Save as…" opens a dialog asking for a name; typing, confirming and cancelling it.
     SaveAs
     DialogText { text: str }
@@ -146,24 +144,15 @@ pub enum Msg {
     Spin
     HomePick { item: HomeItem }
     CloseHomeMenu
-    EditText { text: str }
-    CommitEdit
-    CancelEdit
-    /// Show or hide an effect's controls (doesn't turn it on or off).
-    ToggleSection { section: Section }
     /// Surface pattern settings.
-    PatternOn { on: bool }
     SetPatternShape { shape: PatternShape }
     SetRelief { relief: Relief }
     SetInvert { on: bool }
     SetEdge { edge: EdgeProfile }
     SetFollowSwirl { on: bool }
-    SetPattern { field: PatternField, value: f32 }
-    /// Drainage: on/off, layout, chamfer on/off, sliders.
-    DrainOn { on: bool }
+    /// Drainage settings.
     SetHoleLayout { layout: HoleLayout }
     SetChamfer { on: bool }
-    SetDrain { field: DrainField, value: f32 }
     /// 3D tab: look up at the base, or back to the standard angle.
     ViewBelow
     /// Check whether the export Save sheet has been answered.
@@ -230,11 +219,7 @@ pub struct Editor {
     /// The canvas context menu, when open.
     pub menu: Option<ContextMenu> = .None
     /// Whether each effect's controls are showing in the sidebar.
-    pub swirl_open: bool = false
-    pub pattern_open: bool = false
-    pub drain_open: bool = false
-    /// The value being typed, if any: which field, its text, and whether the last commit
-    /// attempt couldn't be read as a number (the box stays open, marked red).
+    pub sections: Sections = Sections {}
     /// The profile's file in the collection (its stem; "" until first saved) and the profile
     /// as last saved or opened, to tell whether it has unsaved edits.
     pub file: str = ""
@@ -244,19 +229,13 @@ pub struct Editor {
     pub home: Home = Home {}
     /// Where to go once the save started from the unsaved-changes prompt succeeds.
     pub after_save: Option<Next> = .None
-    pub editing: Option<Field> = .None
-    pub edit_text: str = ""
-    pub edit_error: bool = false
+    /// The value being typed, if any.
+    pub editing: Option<TypedEdit> = .None
 }
 
 pub fn Editor.new(move profile: Profile) -> Editor {
-    let e = Editor { saved: profile.clamped(), profile: profile.clamped() }
-    e.info = measure(e.profile)
-    // Effects that are on start expanded.
-    e.swirl_open = e.profile.swirl.enabled
-    e.pattern_open = e.profile.pattern.enabled
-    e.drain_open = e.profile.drainage.enabled
-    e
+    let p = profile.clamped()
+    Editor { info: measure(p), sections: Sections.of(p), saved: p.clone(), profile: p }
 }
 
 // --- view transform -------------------------------------------------------------------
@@ -278,6 +257,22 @@ pub fn Editor.to_world(e: Editor, sx: f64, sy: f64) -> math.DVec2 {
 
 /// Applies one message to the editor.
 pub fn Editor.apply(mut e: Editor, msg: Msg) {
+    // Home's thumbnails run on timers, up to 30 times a second: they never touch the profile.
+    match msg {
+        Msg.BuildThumbs => {
+            e.home.build_thumbs()
+            return
+        }
+        Msg.HoverCard { card } => {
+            e.home.set_hover(card)
+            return
+        }
+        Msg.Spin => {
+            e.home.spin()
+            return
+        }
+        _ => {}
+    }
     let is_refine = match msg {
         Msg.Refine { .. } => true
         _ => false
@@ -292,13 +287,10 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.ExportPoll => true
         Msg.OrbitEnd => true
         Msg.DialogText { .. } => true
-        Msg.BuildThumbs => true
-        Msg.Spin => true
-        Msg.HoverCard { .. } => true
         _ => false
     }
     if e.editing.is_some() && !keeps_edit {
-        e.commit_edit()
+        let _ = e.commit_edit()
         e.editing = .None
     }
     let before = e.profile.clone()
@@ -331,16 +323,17 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.CloseHomeMenu => e.home.menu = .None
         Msg.SearchText { text } => e.home.search = text.clone()
         Msg.SetSort { sort } => e.home.sort = sort
-        Msg.BuildThumbs => e.home.build_thumbs()
-        Msg.HoverCard { card } => e.home.set_hover(card)
-        Msg.Spin => e.home.spin()
+        // Handled above.
+        Msg.BuildThumbs => {}
+        Msg.HoverCard { .. } => {}
+        Msg.Spin => {}
         Msg.DialogDiscard => {
             if e.dialog is .Unsaved { next } {
                 e.dialog = .None
                 e.go(next)
             }
         }
-        Msg.Save => e.pending = .Save { as_new: e.file.is_empty() }
+        Msg.Save => e.request_save()
         Msg.SaveAs => e.dialog = .SaveAs { text: "${e.profile.name} copy" }
         Msg.DialogText { text } => {
             match e.dialog {
@@ -351,13 +344,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         }
         Msg.DialogConfirm => e.confirm_dialog()
         Msg.DialogCancel => e.dialog = .None
-        Msg.Export => {
-            if e.info.problem is .Some(p) {
-                e.say(p.message(), true)
-            } else {
-                e.pending = .Export
-            }
-        }
+        Msg.Export => e.request_export()
         Msg.ShowTab { preview } => {
             e.preview_tab = preview
             e.drag = .None
@@ -381,44 +368,27 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
             }
         }
         Msg.ResetView => e.orbit = Orbit {}
-        Msg.SwirlOn { on } => {
-            e.profile.swirl.enabled = on
+        Msg.EffectOn { section, on } => {
+            e.profile.set_effect(section, on)
             // Turning an effect on shows its controls; turning it off leaves them as they are.
-            if on { e.swirl_open = true }
+            if on { e.sections.set(section, true) }
         }
-        Msg.BeginEdit { field, id } => {
-            let _ = id
-            e.editing = .Some(field)
-            e.edit_text = e.field_text(field)
-            e.edit_error = false
-        }
+        Msg.ToggleSection { section } => e.sections.set(section, !e.sections.shows(section))
+        Msg.SetNum { num, value } => num.put(mut e.profile, round_to(value.to_f64(), num.spec().step))
+        Msg.BeginEdit { field } => e.editing = .Some(TypedEdit { field, text: e.field_text(field) })
         Msg.EditText { text } => {
-            e.edit_text = text.clone()
-            e.edit_error = false
+            if e.editing is .Some(t) { e.editing = .Some(TypedEdit { field: t.field, text: text.clone() }) }
         }
         Msg.CommitEdit => {
-            if e.commit_edit() { e.editing = .None } else { e.edit_error = true }
+            if e.commit_edit() {
+                e.editing = .None
+            } else if e.editing is .Some(t) {
+                e.editing = .Some(TypedEdit { field: t.field, text: t.text.clone(), error: true })
+            }
         }
-        Msg.CancelEdit => {
-            e.editing = .None
-            e.edit_error = false
-        }
-        Msg.ToggleSection { section } => match section {
-            Section.Swirl => e.swirl_open = !e.swirl_open
-            Section.Pattern => e.pattern_open = !e.pattern_open
-            Section.Drainage => e.drain_open = !e.drain_open
-        }
-        Msg.SetCreases { n } => e.profile.swirl.creases = std.f64.round(n.to_f64()).to_u64()
-        Msg.SetTwist { deg } => e.profile.swirl.twist_deg = std.f64.round(deg.to_f64() / 5.0) * 5.0
-        Msg.SetDepth { pct } => e.profile.swirl.depth = std.f64.round(pct.to_f64()) / 100.0
-        Msg.SetFadeBottom { pct } => e.profile.swirl.fade_bottom = std.f64.round(pct.to_f64()) / 100.0
-        Msg.SetFadeTop { pct } => e.profile.swirl.fade_top = std.f64.round(pct.to_f64()) / 100.0
+        Msg.CancelEdit => e.editing = .None
         Msg.SetShape { shape } => e.profile.swirl.shape = shape
         Msg.SetEasing { easing } => e.profile.swirl.easing = easing
-        Msg.PatternOn { on } => {
-            e.profile.pattern.enabled = on
-            if on { e.pattern_open = true }
-        }
         Msg.SetPatternShape { shape } => {
             e.profile.pattern.shape = shape
             // Each shape's natural proportion: tall diamonds, regular hexagons.
@@ -431,14 +401,8 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetInvert { on } => e.profile.pattern.invert = on
         Msg.SetEdge { edge } => e.profile.pattern.edge = edge
         Msg.SetFollowSwirl { on } => e.profile.pattern.follow_swirl = on
-        Msg.SetPattern { field, value } => e.set_pattern(field, value.to_f64())
-        Msg.DrainOn { on } => {
-            e.profile.drainage.enabled = on
-            if on { e.drain_open = true }
-        }
         Msg.SetHoleLayout { layout } => e.profile.drainage.layout = layout
         Msg.SetChamfer { on } => e.profile.drainage.chamfer = on
-        Msg.SetDrain { field, value } => e.set_drain(field, value.to_f64())
         Msg.ViewBelow => e.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
         Msg.Quit => {}
         Msg.ExportPoll => e.pending = .ExportPoll
@@ -475,12 +439,20 @@ pub fn Editor.wants_full(e: Editor) -> bool {
     e.info.triangles <= most
 }
 
-priv fn dialog_has_field(d: Dialog) -> bool {
+priv fn Dialog.has_name_box(d: Dialog) -> bool {
     match d {
         Dialog.SaveAs { .. } => true
         Dialog.Rename { .. } => true
         _ => false
     }
+}
+
+/// Asks for the profile to be saved to its file (a new one if it has none).
+priv fn Editor.request_save(mut e: Editor) { e.pending = .Save { as_new: e.file.is_empty() } }
+
+/// Asks for the export sheet, or says why the profile can't be exported.
+pub fn Editor.request_export(mut e: Editor) {
+    if e.info.problem is .Some(p) { e.say(p.message(), true) } else { e.pending = .Export }
 }
 
 /// The dialog's primary button (or Enter).
@@ -499,7 +471,7 @@ priv fn Editor.confirm_dialog(mut e: Editor) {
         }
         Dialog.ConfirmDelete { file, .. } => e.pending = .Trash { file: file.clone() }
         Dialog.Unsaved { next } => {
-            e.pending = .Save { as_new: e.file.is_empty() }
+            e.request_save()
             e.after_save = .Some(next)
         }
         Dialog.None => return
@@ -522,131 +494,28 @@ pub fn Editor.saved_as(mut e: Editor, stem: str) {
 
 /// A field's current value as typed text, in the units the sidebar shows (no unit suffix).
 pub fn Editor.field_text(e: Editor, f: Field) -> str {
-    let s = e.profile.swirl
-    let p = e.profile.pattern
     match f {
-        Field.Creases => "${s.creases}"
-        Field.Twist => num_text(s.twist_deg)
-        Field.SwirlDepth => num_text(s.depth * 100.0)
-        Field.SwirlFadeBottom => num_text(s.fade_bottom * 100.0)
-        Field.SwirlFadeTop => num_text(s.fade_top * 100.0)
-        Field.Cells => "${p.cells}"
-        Field.Ratio => num_text(p.ratio)
-        Field.Gap => num_text(p.gap_mm)
-        Field.PatternDepth => num_text(p.depth_mm)
-        Field.EdgeWidth => num_text(p.edge_mm)
-        Field.Corner => num_text(p.corner * 100.0)
-        Field.PatternFadeBottom => num_text(p.fade_bottom * 100.0)
-        Field.PatternFadeTop => num_text(p.fade_top * 100.0)
-        Field.Samples => "${p.samples}"
-        Field.HoleCount => "${e.profile.drainage.count}"
-        Field.HoleDiameter => num_text(e.profile.drainage.diameter_mm)
-        Field.RingPos => num_text(e.profile.drainage.ring * 100.0)
-        Field.HoleRotation => num_text(e.profile.drainage.rotation_deg)
-        Field.ChamferSize => num_text(e.profile.drainage.chamfer_mm)
         Field.Name => e.profile.name.clone()
+        Field.Num { num } => num_text(num.get(e.profile))
     }
 }
 
-/// Up to two decimals, trailing zeros dropped ("90", "1.5", "1.15", "-30").
-pub fn num_text(x: f64) -> str {
-    let neg = x < 0.0
-    let hundredths = std.f64.round(std.f64.abs(x) * 100.0).to_u64()
-    let whole = hundredths / 100
-    let frac = hundredths % 100
-    let sign = if neg && hundredths > 0 { "-" } else { "" }
-    if frac == 0 { return "$sign$whole" }
-    if frac % 10 == 0 { return "$sign$whole.${frac / 10}" }
-    "$sign$whole.${if frac < 10 { "0" } else { "" }}$frac"
-}
-
-/// Reads typed text as a number: spaces, a unit ("mm", "%", "°", "deg") and a decimal comma
-/// are allowed ("12", "-37.5", "1,5 mm", "12 %").
-pub fn parse_typed(text: str) -> Option<f64> {
-    let t = std.text.ascii_lower_str(text.trim()).replace(",", ".")
-    for unit in ["mm", "%", "°", "deg"] {
-        if t.ends_with(unit) { t = t[0..t.len() - unit.len()].trim() }
-    }
-    (try std.num.parse_f64(t)).ok()
-}
-
-/// Applies the typed text to the field being edited. Typed values keep finer precision than
-/// the sliders (1° twist, 0.01 mm, 0.01 ratio, 1% percentages); `clamped` keeps them in range.
-/// False when the text isn't a number.
+/// Applies the typed text to its field: numbers with their unit's typed precision (`clamped`
+/// keeps them in range). False when the text isn't a number, or the name is empty.
 priv fn Editor.commit_edit(mut e: Editor) -> bool {
-    let .Some(f) = e.editing else { return true }
-    if f == .Name {
-        let name = e.edit_text.trim()
-        if name.is_empty() { return false }
-        e.profile.name = name
-        e.edit_error = false
-        return true
+    let .Some(t) = e.editing else { return true }
+    match t.field {
+        Field.Name => {
+            let name = t.text.trim()
+            if name.is_empty() { return false }
+            e.profile.name = name
+        }
+        Field.Num { num } => {
+            let .Some(x) = parse_typed(t.text) else { return false }
+            num.put(mut e.profile, round_to(x, num.spec().unit.typed_step()))
+        }
     }
-    let .Some(v) = parse_typed(e.edit_text) else { return false }
-    let s = e.profile.swirl
-    let p = e.profile.pattern.clone()
-    let d = e.profile.drainage
-    match f {
-        Field.Creases => s.creases = typed_count(v)
-        Field.Twist => s.twist_deg = std.f64.round(v)
-        Field.SwirlDepth => s.depth = typed_pct(v)
-        Field.SwirlFadeBottom => s.fade_bottom = typed_pct(v)
-        Field.SwirlFadeTop => s.fade_top = typed_pct(v)
-        Field.Cells => p.cells = typed_count(v)
-        Field.Ratio => p.ratio = typed_mm(v)
-        Field.Gap => p.gap_mm = typed_mm(v)
-        Field.PatternDepth => p.depth_mm = typed_mm(v)
-        Field.EdgeWidth => p.edge_mm = typed_mm(v)
-        Field.Corner => p.corner = typed_pct(v)
-        Field.PatternFadeBottom => p.fade_bottom = typed_pct(v)
-        Field.PatternFadeTop => p.fade_top = typed_pct(v)
-        Field.Samples => p.samples = typed_count(v)
-        Field.HoleCount => d.count = typed_count(v)
-        Field.HoleDiameter => d.diameter_mm = typed_mm(v)
-        Field.RingPos => d.ring = typed_pct(v)
-        Field.HoleRotation => d.rotation_deg = std.f64.round(v)
-        Field.ChamferSize => d.chamfer_mm = typed_mm(v)
-        Field.Name => {}
-    }
-    e.profile.swirl = s
-    e.profile.pattern = p
-    e.profile.drainage = d
-    e.edit_error = false
     true
-}
-
-priv fn typed_count(x: f64) -> u64 { std.f64.round(std.f64.max(x, 0.0)).to_u64() }
-priv fn typed_pct(x: f64) -> f64 { std.f64.round(x) / 100.0 }
-priv fn typed_mm(x: f64) -> f64 { std.f64.round(x * 100.0) / 100.0 }
-
-/// Applies a slider value (rounded to the slider's step); `clamped` keeps it in range.
-priv fn Editor.set_pattern(mut e: Editor, field: PatternField, v: f64) {
-    let p = e.profile.pattern
-    match field {
-        PatternField.Cells => p.cells = std.f64.round(v).to_u64()
-        PatternField.Ratio => p.ratio = std.f64.round(v * 20.0) / 20.0
-        PatternField.Gap => p.gap_mm = std.f64.round(v * 10.0) / 10.0
-        PatternField.Depth => p.depth_mm = std.f64.round(v * 10.0) / 10.0
-        PatternField.EdgeWidth => p.edge_mm = std.f64.round(v * 10.0) / 10.0
-        PatternField.Corner => p.corner = std.f64.round(v) / 100.0
-        PatternField.FadeBottom => p.fade_bottom = std.f64.round(v) / 100.0
-        PatternField.FadeTop => p.fade_top = std.f64.round(v) / 100.0
-        PatternField.Samples => p.samples = std.f64.round(v).to_u64()
-    }
-    e.profile.pattern = p
-}
-
-/// Applies a drainage slider value (rounded to the slider's step).
-priv fn Editor.set_drain(mut e: Editor, field: DrainField, v: f64) {
-    let d = e.profile.drainage
-    match field {
-        DrainField.Count => d.count = std.f64.round(v).to_u64()
-        DrainField.Diameter => d.diameter_mm = std.f64.round(v * 2.0) / 2.0
-        DrainField.Ring => d.ring = std.f64.round(v) / 100.0
-        DrainField.Rotation => d.rotation_deg = std.f64.round(v)
-        DrainField.Chamfer => d.chamfer_mm = std.f64.round(v * 10.0) / 10.0
-    }
-    e.profile.drainage = d
 }
 
 /// The 3D camera is looking up at the base.
@@ -906,19 +775,14 @@ priv fn Editor.toggle_smooth(mut e: Editor) {
 
 /// Update for `ui`: apply the message. File work is left in `pending` for `main`.
 pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    // Put the caret in the value box as soon as it appears.
-    let focus: Option<ui.Id> = if msg is .BeginEdit { id, .. } {
-        .Some(id)
-    } else {
-        .None
-    }
-    let had_field = dialog_has_field(e.dialog)
+    let had_name_box = e.dialog.has_name_box()
+    let edited: Option<Field> = if msg is .BeginEdit { field } { .Some(field) } else { .None }
     e.apply(msg)
     let c = cmds
     e.home.schedule(mut c)
-    // A dialog with a name box just opened: put the caret in it.
-    if !had_field && dialog_has_field(e.dialog) { c.focus(ui.key("root").child("dialog").child("center").child("panel").child("name")) }
-    if focus is .Some(id) { c.focus(id) }
+    // Put the caret in a text box as soon as it appears.
+    if !had_name_box && e.dialog.has_name_box() { c.focus(dialog_name_id()) }
+    if edited is .Some(f) { c.focus(field_id(f)) }
     if e.refine_due {
         e.refine_due = false
         // Wait for edits (slider drags) to settle before the expensive full build.

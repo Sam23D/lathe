@@ -34,7 +34,7 @@ test "an edit drops the full preview; a Refine for an older edit is ignored" {
     e.apply(Msg.ShowTab { preview: true })
     e.apply(Msg.Refine { gen: e.gen })
     let old = e.gen
-    e.apply(Msg.SetPattern { field: .Depth, value: 1.5 })
+    e.apply(Msg.SetNum { num: .PatternDepth, value: 1.5 })
     assert e.full.is_none()
     assert !e.shot_full
     assert e.refine_due
@@ -69,7 +69,7 @@ test "light full meshes are used while rotating too" {
 
 test "on the Profile tab, sizes are estimated while editing and exact once edits settle" {
     let e = patterned(20)
-    e.apply(Msg.SetPattern { field: .Gap, value: 1.2 })
+    e.apply(Msg.SetNum { num: .Gap, value: 1.2 })
     assert !e.info.exact
     let rough = e.info.volume_mm3
     assert e.refine_due

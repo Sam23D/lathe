@@ -1,0 +1,238 @@
+namespace lathe
+
+// Every numeric effect setting in one table: how it is labelled, its range and slider step,
+// and where it lives in the profile. The sidebar, typed values and slider messages all work
+// from it, so adding a setting means adding it to `Num`, `spec`, `get` and `put`.
+
+@derive(Copy, Eq, Show)
+pub enum Num {
+    Creases, Twist, SwirlDepth, SwirlFadeBottom, SwirlFadeTop,
+    Cells, Ratio, Gap, PatternDepth, EdgeWidth, Corner, PatternFadeBottom, PatternFadeTop, Samples,
+    HoleDiameter, HoleCount, RingPos, HoleRotation, ChamferSize,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Unit { Count, Mm, Percent, Degrees, Ratio }
+
+/// A setting's range and slider step, in the units the sidebar shows (percentages as 0–100).
+pub struct NumSpec {
+    /// The control's key in the view.
+    pub key: str
+    pub label: str
+    pub unit: Unit
+    pub min: f64
+    pub max: f64
+    pub step: f64
+}
+
+priv fn spec(key: str, label: str, unit: Unit, min: f64, max: f64, step: f64) -> NumSpec {
+    NumSpec { key: key.clone(), label: label.clone(), unit, min, max, step }
+}
+
+/// Ranges come from the same constants `clamped` uses, so sliders and limits can't disagree.
+pub fn Num.spec(n: Num) -> NumSpec {
+    match n {
+        Num.Creases => spec("creases", "Creases", .Count, MIN_CREASES.to_f64(), MAX_CREASES.to_f64(), 1.0)
+        Num.Twist => spec("twist", "Twist", .Degrees, -MAX_TWIST_DEG, MAX_TWIST_DEG, 5.0)
+        Num.SwirlDepth => spec("depth", "Depth", .Percent, 0.0, 100.0 * MAX_DEPTH, 1.0)
+        Num.SwirlFadeBottom => spec("fade_b", "Fade at bottom", .Percent, 0.0, 100.0 * MAX_FADE, 1.0)
+        Num.SwirlFadeTop => spec("fade_t", "Fade at top", .Percent, 0.0, 100.0 * MAX_FADE, 1.0)
+        Num.Cells => spec("cells", "Cells around", .Count, MIN_CELLS.to_f64(), MAX_CELLS.to_f64(), 1.0)
+        Num.Ratio => spec("ratio", "Height ÷ width", .Ratio, MIN_RATIO, MAX_RATIO, 0.05)
+        Num.Gap => spec("gap", "Gap", .Mm, 0.0, MAX_PATTERN_MM, 0.1)
+        Num.PatternDepth => spec("pdepth", "Depth", .Mm, 0.0, MAX_PATTERN_MM, 0.1)
+        Num.EdgeWidth => spec("edge_w", "Edge width", .Mm, 0.0, MAX_PATTERN_MM, 0.1)
+        Num.Corner => spec("corner", "Corner rounding", .Percent, 0.0, 100.0 * MAX_CORNER, 1.0)
+        Num.PatternFadeBottom => spec("pfade_b", "Fade at bottom", .Percent, 0.0, 100.0 * MAX_FADE, 1.0)
+        Num.PatternFadeTop => spec("pfade_t", "Fade at top", .Percent, 0.0, 100.0 * MAX_FADE, 1.0)
+        Num.Samples => spec("samples", "Detail (samples per cell)", .Count, MIN_SAMPLES.to_f64(), MAX_SAMPLES.to_f64(), 1.0)
+        Num.HoleDiameter => spec("hdia", "Hole diameter", .Mm, MIN_HOLE_MM, MAX_HOLE_MM, 0.5)
+        Num.HoleCount => spec("hcount", "Holes in the ring", .Count, MIN_HOLES.to_f64(), MAX_HOLES.to_f64(), 1.0)
+        Num.RingPos => spec("hring", "Ring position", .Percent, 100.0 * MIN_RING, 100.0 * MAX_RING, 1.0)
+        Num.HoleRotation => spec("hrot", "Rotation", .Degrees, 0.0, 360.0, 1.0)
+        Num.ChamferSize => spec("hch", "Chamfer", .Mm, MIN_CHAMFER_MM, MAX_CHAMFER_MM, 0.1)
+    }
+}
+
+/// The setting's value in the profile, in sidebar units.
+pub fn Num.get(n: Num, p: Profile) -> f64 {
+    match n {
+        Num.Creases => p.swirl.creases.to_f64()
+        Num.Twist => p.swirl.twist_deg
+        Num.SwirlDepth => p.swirl.depth * 100.0
+        Num.SwirlFadeBottom => p.swirl.fade_bottom * 100.0
+        Num.SwirlFadeTop => p.swirl.fade_top * 100.0
+        Num.Cells => p.pattern.cells.to_f64()
+        Num.Ratio => p.pattern.ratio
+        Num.Gap => p.pattern.gap_mm
+        Num.PatternDepth => p.pattern.depth_mm
+        Num.EdgeWidth => p.pattern.edge_mm
+        Num.Corner => p.pattern.corner * 100.0
+        Num.PatternFadeBottom => p.pattern.fade_bottom * 100.0
+        Num.PatternFadeTop => p.pattern.fade_top * 100.0
+        Num.Samples => p.pattern.samples.to_f64()
+        Num.HoleDiameter => p.drainage.diameter_mm
+        Num.HoleCount => p.drainage.count.to_f64()
+        Num.RingPos => p.drainage.ring * 100.0
+        Num.HoleRotation => p.drainage.rotation_deg
+        Num.ChamferSize => p.drainage.chamfer_mm
+    }
+}
+
+/// Stores a value given in sidebar units. Out-of-range values are left to `Profile.clamped`.
+pub fn Num.put(n: Num, mut p: Profile, v: f64) {
+    match n {
+        Num.Creases => p.swirl.creases = whole(v)
+        Num.Twist => p.swirl.twist_deg = v
+        Num.SwirlDepth => p.swirl.depth = v / 100.0
+        Num.SwirlFadeBottom => p.swirl.fade_bottom = v / 100.0
+        Num.SwirlFadeTop => p.swirl.fade_top = v / 100.0
+        Num.Cells => p.pattern.cells = whole(v)
+        Num.Ratio => p.pattern.ratio = v
+        Num.Gap => p.pattern.gap_mm = v
+        Num.PatternDepth => p.pattern.depth_mm = v
+        Num.EdgeWidth => p.pattern.edge_mm = v
+        Num.Corner => p.pattern.corner = v / 100.0
+        Num.PatternFadeBottom => p.pattern.fade_bottom = v / 100.0
+        Num.PatternFadeTop => p.pattern.fade_top = v / 100.0
+        Num.Samples => p.pattern.samples = whole(v)
+        Num.HoleDiameter => p.drainage.diameter_mm = v
+        Num.HoleCount => p.drainage.count = whole(v)
+        Num.RingPos => p.drainage.ring = v / 100.0
+        Num.HoleRotation => p.drainage.rotation_deg = v
+        Num.ChamferSize => p.drainage.chamfer_mm = v
+    }
+}
+
+priv fn whole(v: f64) -> u64 { std.f64.round(std.f64.max(v, 0.0)).to_u64() }
+
+/// `v` rounded to a multiple of `step`.
+pub fn round_to(v: f64, step: f64) -> f64 {
+    // Dividing by a whole number of steps per unit keeps decimals exact (0.3, not 0.30000000004).
+    if step < 1.0 {
+        let per_unit = std.f64.round(1.0 / step)
+        return std.f64.round(v * per_unit) / per_unit
+    }
+    std.f64.round(v / step) * step
+}
+
+/// How finely typed values are kept: finer than the sliders for lengths and ratios.
+pub fn Unit.typed_step(u: Unit) -> f64 {
+    match u {
+        Unit.Mm => 0.01
+        Unit.Ratio => 0.01
+        _ => 1.0
+    }
+}
+
+/// A value with its unit, as the sidebar shows it: "8", "1.0 mm", "0.75 mm", "10%", "90°", "1.15".
+pub fn Unit.show(u: Unit, v: f64) -> str {
+    match u {
+        Unit.Count => num_text(v)
+        Unit.Mm => if std.f64.abs(round_to(v, 0.1) - round_to(v, 0.01)) < 0.001 { "${fmt_mm(v)} mm" } else { "${num_text(v)} mm" }
+        Unit.Percent => "${num_text(std.f64.round(v))}%"
+        Unit.Degrees => "${num_text(v)}°"
+        Unit.Ratio => two_decimals(v)
+    }
+}
+
+/// Up to two decimals, trailing zeros dropped ("90", "1.5", "1.15", "-30").
+pub fn num_text(x: f64) -> str {
+    let s = two_decimals(x)
+    let end = s.len()
+    if s.ends_with(".00") { end -= 3 } else if s.ends_with("0") { end -= 1 }
+    let t = s[0..end].clone()
+    if t == "-0" { "0" } else { t }
+}
+
+/// Exactly two decimals ("1.15", "-0.50").
+priv fn two_decimals(x: f64) -> str {
+    let hundredths = std.f64.round(std.f64.abs(x) * 100.0).to_u64()
+    let frac = hundredths % 100
+    "${if x < 0.0 { "-" } else { "" }}${hundredths / 100}.${if frac < 10 { "0" } else { "" }}$frac"
+}
+
+/// Reads typed text as a number: spaces, a unit ("mm", "%", "°", "deg") and a decimal comma
+/// are allowed ("12", "-37.5", "1,5 mm", "12 %").
+pub fn parse_typed(text: str) -> Option<f64> {
+    let t = std.text.ascii_lower_str(text.trim()).replace(",", ".")
+    for unit in ["mm", "%", "°", "deg"] {
+        if t.ends_with(unit) { t = t[0..t.len() - unit.len()].trim() }
+    }
+    (try std.num.parse_f64(t)).ok()
+}
+
+/// The effects, each a collapsible section of the sidebar.
+@derive(Copy, Eq, Show)
+pub enum Section { Swirl, Pattern, Drainage }
+
+/// The section's key in the view; its controls are under "<key>_body".
+pub fn Section.key(s: Section) -> str {
+    match s {
+        Section.Swirl => "swirl"
+        Section.Pattern => "pattern"
+        Section.Drainage => "drain"
+    }
+}
+
+/// The section a setting's controls are in.
+pub fn Num.section(n: Num) -> Section {
+    match n {
+        Num.Creases => .Swirl
+        Num.Twist => .Swirl
+        Num.SwirlDepth => .Swirl
+        Num.SwirlFadeBottom => .Swirl
+        Num.SwirlFadeTop => .Swirl
+        Num.HoleDiameter => .Drainage
+        Num.HoleCount => .Drainage
+        Num.RingPos => .Drainage
+        Num.HoleRotation => .Drainage
+        Num.ChamferSize => .Drainage
+        _ => .Pattern
+    }
+}
+
+pub fn Profile.effect_on(p: Profile, s: Section) -> bool {
+    match s {
+        Section.Swirl => p.swirl.enabled
+        Section.Pattern => p.pattern.enabled
+        Section.Drainage => p.drainage.enabled
+    }
+}
+
+pub fn Profile.set_effect(mut p: Profile, s: Section, on: bool) {
+    match s {
+        Section.Swirl => p.swirl.enabled = on
+        Section.Pattern => p.pattern.enabled = on
+        Section.Drainage => p.drainage.enabled = on
+    }
+}
+
+/// Which sections are showing their controls.
+@derive(Copy, Eq, Show)
+pub struct Sections {
+    pub swirl: bool = false
+    pub pattern: bool = false
+    pub drainage: bool = false
+}
+
+/// Effects that are on start expanded.
+pub fn Sections.of(p: Profile) -> Sections {
+    Sections { swirl: p.swirl.enabled, pattern: p.pattern.enabled, drainage: p.drainage.enabled }
+}
+
+pub fn Sections.shows(x: Sections, s: Section) -> bool {
+    match s {
+        Section.Swirl => x.swirl
+        Section.Pattern => x.pattern
+        Section.Drainage => x.drainage
+    }
+}
+
+pub fn Sections.set(mut x: Sections, s: Section, open: bool) {
+    match s {
+        Section.Swirl => x.swirl = open
+        Section.Pattern => x.pattern = open
+        Section.Drainage => x.drainage = open
+    }
+}

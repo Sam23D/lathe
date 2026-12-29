@@ -120,8 +120,8 @@ test "opening a profile from Home expands the effects it uses" {
     let e = named(["Plain"])
     e.home.entries.push(Entry { file: "Fx", profile: Profile { name: "Fx", pattern: Pattern { enabled: true }, ..Profile.sample() } })
     e.apply(Msg.OpenProfile { index: 1 })
-    assert e.pattern_open && !e.swirl_open
+    assert e.sections.pattern && !e.sections.swirl
     e.apply(Msg.GoHome)
     e.apply(Msg.OpenProfile { index: 0 })
-    assert !e.pattern_open && !e.swirl_open
+    assert !e.sections.pattern && !e.sections.swirl
 }

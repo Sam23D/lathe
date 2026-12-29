@@ -1,0 +1,65 @@
+namespace lathe
+
+priv fn all_nums() -> Vec<Num> {
+    [
+        Num.Creases, Num.Twist, Num.SwirlDepth, Num.SwirlFadeBottom, Num.SwirlFadeTop,
+        Num.Cells, Num.Ratio, Num.Gap, Num.PatternDepth, Num.EdgeWidth, Num.Corner, Num.PatternFadeBottom, Num.PatternFadeTop, Num.Samples,
+        Num.HoleDiameter, Num.HoleCount, Num.RingPos, Num.HoleRotation, Num.ChamferSize,
+    ]
+}
+
+test "every setting stores what it is given, across its slider's whole range" {
+    for n in all_nums() {
+        let s = n.spec()
+        assert s.min < s.max && s.step > 0.0
+        for x in [s.min, s.max, round_to((s.min + s.max) / 2.0, s.step)] {
+            let p = Profile.sample()
+            n.put(mut p, x)
+            // In range, so clamping changes nothing.
+            assert std.f64.abs(n.get(p.clamped()) - x) < 0.000001
+        }
+    }
+}
+
+test "values past a slider's ends are clamped to them" {
+    for n in all_nums() {
+        // Rotation wraps around instead: any angle is fine.
+        if n == .HoleRotation { continue }
+        let s = n.spec()
+        let p = Profile.sample()
+        n.put(mut p, s.max * 10.0 + 100.0)
+        assert std.f64.abs(n.get(p.clamped()) - s.max) < 0.000001
+        n.put(mut p, s.min - 10000.0)
+        assert std.f64.abs(n.get(p.clamped()) - s.min) < 0.000001
+    }
+}
+
+test "values read with their unit" {
+    assert Unit.Count.show(8.0) == "8"
+    assert Unit.Mm.show(1.0) == "1.0 mm"
+    assert Unit.Mm.show(0.3) == "0.3 mm"
+    // Typed values can be finer than the slider's step: show what is really set.
+    assert Unit.Mm.show(0.75) == "0.75 mm"
+    assert Unit.Percent.show(12.0) == "12%"
+    assert Unit.Degrees.show(-45.0) == "-45°"
+    assert Unit.Ratio.show(1.5) == "1.50"
+    assert num_text(-0.001) == "0"
+    assert num_text(0.29999999999999999) == "0.3"
+}
+
+test "in a bigger window, a Home menu opens at the pointer instead of the old window's edge" {
+    let s = Editor.new(Profile.sample())
+    s.screen = .Home
+    s.home.entries = [Entry { file: "A", profile: Profile.sample() }]
+    s.apply(Msg.HomeContext { target: .Profile { index: 0 }, x: 1200.0, y: 800.0 })
+    let w = ui.Scene.open<Msg>(2048, 1600.0, 1100.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let menu = w.rect_of(ui.key("root").child("home_menu").child("place").child("menu")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert std.f32.abs(menu.x - 1202.0) < 1.0 && std.f32.abs(menu.y - 802.0) < 1.0
+    // Near the corner it moves back inside.
+    s.apply(Msg.HomeContext { target: .Profile { index: 0 }, x: 1590.0, y: 1090.0 })
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let r = w.rect_of(ui.key("root").child("home_menu").child("place").child("menu")) ?? ui.Rect { x: 9999.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert r.x + r.w <= 1600.0 && r.y + r.h <= 1100.0
+}
