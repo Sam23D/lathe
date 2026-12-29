@@ -1,0 +1,13 @@
+#!/bin/sh
+# Homebrew LLVM + Xcode SDK 14.2. The os_sync_* futex APIs (macOS 14.4+) are
+# missing from the 14.2 SDK stubs but exist in the running OS's libSystem,
+# so leave them to be bound at load time.
+LLVM=/opt/homebrew/opt/llvm/bin/clang
+SDK=/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
+case "$*" in
+  -v|"-v "*|-###*|*--version*) exec "$LLVM" -isysroot "$SDK" "$@" ;;
+esac
+exec "$LLVM" -isysroot "$SDK" -L"$SDK/usr/lib" -F"$SDK/System/Library/Frameworks" \
+  -Wno-unused-command-line-argument \
+  -Wl,-U,_os_sync_wait_on_address -Wl,-U,_os_sync_wake_by_address_all \
+  -Wl,-U,_os_sync_wait_on_address_with_timeout -Wl,-U,_os_sync_wake_by_address_any "$@"

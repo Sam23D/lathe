@@ -1,0 +1,161 @@
+namespace lathe
+
+// --- test oracles ---------------------------------------------------------------------
+
+priv fn revolve(pts: [math.DVec2], steps: u64) -> Mesh { revolve_shaped(pts, steps, Swirl {}) }
+
+/// Exact volume of revolving the closed outline 360° around the y axis, via Pappus'
+/// theorem: V = 2π · (area · centroid distance) = 2π · |∬ x dA|.
+priv fn pappus_volume(ring: [math.DVec2]) -> f64 {
+    let n = ring.len()
+    let m: f64 = 0.0
+    for i in 0..n {
+        let p = ring[i]
+        let q = ring[(i + 1) % n]
+        m += (p.x + q.x) * (p.x * q.y - q.x * p.y)
+    }
+    2.0 * std.f64.PI * std.f64.abs(m / 6.0)
+}
+
+/// The volume a mesh with `steps` sides should have for an outline whose exact revolved
+/// volume is `exact`: each ring is a regular polygon inscribed in the true circle, so area
+/// (and volume) shrink by steps·sin(2π/steps) / 2π.
+priv fn faceted_volume(exact: f64, steps: u64) -> f64 {
+    let n = steps.to_f64()
+    exact * n * std.f64.sin(2.0 * std.f64.PI / n) / (2.0 * std.f64.PI)
+}
+
+priv fn pt(x: f64, y: f64) -> math.DVec2 { math.DVec2.new(x, y) }
+
+priv fn rel_err(got: f64, want: f64) -> f64 { std.f64.abs(got - want) / std.f64.abs(want) }
+
+/// A straight segment from (r, 0) to (r, h): a cylinder once revolved and capped.
+priv fn cylinder(r: f64, h: f64) -> Profile {
+    Profile {
+        anchors: [
+            Anchor { x: r, y: 0.0 }
+            Anchor { x: r, y: h }
+        ]
+        samples: 1
+    }
+}
+
+/// A quarter-circle-ish cubic from the bottom pole to the top pole: a sphere-like solid.
+priv fn sphere(r: f64) -> Profile {
+    // Standard cubic arc constant for a quarter circle.
+    let k = 0.5522847498 * r
+    Profile {
+        anchors: [
+            Anchor { x: 0.0, y: -r, out_dx: k, out_dy: 0.0 }
+            Anchor { x: r, y: 0.0, in_dx: 0.0, in_dy: -k, out_dx: 0.0, out_dy: k, smooth: true }
+            Anchor { x: 0.0, y: r, in_dx: k, in_dy: 0.0 }
+        ]
+        samples: 64
+    }
+}
+
+test "cubic_at hits its end points and midpoint" {
+    let p0 = pt(0.0, 0.0)
+    let p1 = pt(3.0, 0.0)
+    let m = cubic_at(p0, pt(1.0, 3.0), pt(2.0, 3.0), p1, 0.5)
+    assert cubic_at(p0, pt(1.0, 3.0), pt(2.0, 3.0), p1, 0.0) == p0
+    assert cubic_at(p0, pt(1.0, 3.0), pt(2.0, 3.0), p1, 1.0) == p1
+    assert std.f64.abs(m.x - 1.5) < 0.000000001
+    assert std.f64.abs(m.y - 2.25) < 0.000000001
+}
+
+test "polyline has samples per segment plus one, without duplicates" {
+    let p = Profile.sample()
+    assert p.polyline().len() == 4 * 32 + 1
+}
+
+test "cylinder volume and mesh" {
+    let p = cylinder(10.0, 20.0)
+    let pts = p.polyline()
+    assert validate(pts).is_none()
+    let exact = pappus_volume(outline(pts))
+    assert rel_err(exact, std.f64.PI * 100.0 * 20.0) < 0.000000001
+    let m = revolve(pts, 128)
+    assert m.is_closed()
+    // 128 side quads (2 tris each) + two caps of 128.
+    assert m.tris.len() == 4 * 128
+    assert rel_err(m.signed_volume(), faceted_volume(exact, 128)) < 0.000000001
+}
+
+test "sphere from poles: closed, outward, volume close to 4/3 pi r^3" {
+    let p = sphere(10.0)
+    let pts = p.polyline()
+    assert validate(pts).is_none()
+    let m = revolve(pts, 256)
+    assert m.is_closed()
+    assert m.signed_volume() > 0.0
+    let exact = pappus_volume(outline(pts))
+    assert rel_err(m.signed_volume(), faceted_volume(exact, 256)) < 0.000000001
+    // The cubic arc is within 0.03% of a circle and 256 steps lose ~0.01%.
+    assert rel_err(m.signed_volume(), 4.0 / 3.0 * std.f64.PI * 1000.0) < 0.002
+}
+
+test "drawing the profile top-down gives the same outward solid" {
+    let up = cylinder(5.0, 8.0).polyline()
+    let down = up.clone()
+    let rev: Vec<math.DVec2> = []
+    for i in 0..down.len() { rev.push(down[down.len() - 1 - i]) }
+    let a = revolve(up, 64)
+    let b = revolve(rev, 64)
+    assert b.is_closed()
+    assert b.signed_volume() > 0.0
+    assert rel_err(a.signed_volume(), b.signed_volume()) < 0.000000001
+}
+
+test "sample vase exports a closed mesh and a correctly sized STL" {
+    let p = Profile.sample()
+    let info = measure(p)
+    assert info.problem.is_none()
+    let m = revolve(p.polyline(), p.steps)
+    assert m.is_closed()
+    assert m.tris.len() == info.triangles
+    assert rel_err(m.signed_volume(), info.volume_mm3) < 0.000000001
+    let .Ok(bytes) = export_stl(p) else {
+        assert false
+        return
+    }
+    let raw = bytes.view_of()
+    assert bytes.len() == 84 + 50 * info.triangles
+    let count = raw[80].to_u64() | (raw[81].to_u64() << 8) | (raw[82].to_u64() << 16) | (raw[83].to_u64() << 24)
+    assert count == info.triangles
+}
+
+test "validation catches bad profiles" {
+    assert validate([pt(1.0, 0.0)]) == .Some(.TooShort)
+    assert validate([pt(1.0, 0.0), pt(-1.0, 5.0)]) == .Some(.NegativeRadius { at_y: 5.0 })
+    assert validate([pt(5.0, 0.0), pt(0.0, 5.0), pt(5.0, 10.0)]) == .Some(.TouchesAxis { at_y: 5.0 })
+    // Z shape whose middle stroke crosses the bottom cap line.
+    let bad = validate([pt(5.0, 0.0), pt(5.0, 4.0), pt(2.0, -2.0), pt(2.0, 6.0)])
+    assert bad is .Some(.SelfIntersects { .. })
+    // Profile lying flat on the axis encloses nothing.
+    assert validate([pt(0.0, 0.0), pt(0.0, 5.0)]) == .Some(.TooShort)
+}
+
+test "fmt_mm rounds to one decimal" {
+    assert fmt_mm(12.34) == "12.3"
+    assert fmt_mm(-0.05) == "-0.1"
+    assert fmt_mm(7.0) == "7.0"
+}
+
+test "file sizes read like Finder's" {
+    assert human_size(0) == "0 B"
+    assert human_size(999) == "999 B"
+    assert human_size(1000) == "1.0 KB"
+    assert human_size(84 + 50 * 12) == "684 B"
+    assert human_size(12345) == "12 KB"
+    assert human_size(999499) == "999 KB"
+    assert human_size(999600) == "1.0 MB"
+    assert human_size(stl_size(88320)) == "4.4 MB"
+    assert human_size(stl_size(943104)) == "47 MB"
+    assert human_size(3_200_000_000) == "3.2 GB"
+}
+
+test "the STL size formula matches the bytes written" {
+    let m = revolve(Profile.sample().polyline(), 24)
+    assert stl_bytes(m, "t").len() == stl_size(m.tris.len())
+}

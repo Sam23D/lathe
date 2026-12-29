@@ -1,0 +1,118 @@
+namespace lathe
+
+priv fn editor() -> Editor { Editor.new(Profile.sample()) }
+
+priv fn screen_of(e: Editor, i: u64) -> math.DVec2 {
+    let a = e.profile.anchors[i]
+    e.to_screen(a.x, a.y)
+}
+
+test "screen and world transforms invert each other" {
+    let e = editor()
+    let s = e.to_screen(12.5, 40.0)
+    let w = e.to_world(s.x, s.y)
+    assert std.f64.abs(w.x - 12.5) < 0.000000001
+    assert std.f64.abs(w.y - 40.0) < 0.000000001
+}
+
+test "a primary click on empty space deselects and adds nothing" {
+    let e = editor()
+    let p = screen_of(e, 2)
+    e.apply(Msg.Press { x: p.x.to_f32(), y: p.y.to_f32() })
+    e.apply(Msg.Release)
+    assert e.sel.is_some()
+    let s = e.to_screen(-40.0, 150.0)
+    e.apply(Msg.Press { x: s.x.to_f32(), y: s.y.to_f32() })
+    assert e.profile.anchors.len() == 5
+    assert e.sel.is_none()
+    assert e.drag.is_none()
+}
+
+test "points dragged near or past the axis snap onto it" {
+    let e = editor()
+    let s = screen_of(e, 4)
+    e.apply(Msg.Press { x: s.x.to_f32(), y: s.y.to_f32() })
+    assert e.sel == .Some(Grab { anchor: 4, part: .Point })
+    let near = e.to_screen(1.0, 100.0)
+    e.apply(Msg.DragTo { x: near.x.to_f32(), y: near.y.to_f32() })
+    assert e.profile.anchors[4].x == 0.0
+    let past = e.to_screen(-20.0, 100.0)
+    e.apply(Msg.DragTo { x: past.x.to_f32(), y: past.y.to_f32() })
+    assert e.profile.anchors[4].x == 0.0
+    // Its incoming handle points left, so the curve now dips below x = 0: rejected.
+    assert e.info.problem is .Some(.NegativeRadius { .. })
+    // Straighten the last segment: the top becomes a closed pole, a valid solid.
+    let a = e.profile.anchors[4]
+    a.in_dx = 0.0
+    a.in_dy = 0.0
+    let _ = e.profile.anchors.replace(4, a) catch { NotFound => a }
+    e.info = measure(e.profile)
+    assert e.info.problem.is_none()
+}
+
+test "dragging a smooth point's handle mirrors the other one" {
+    let e = editor()
+    let s = screen_of(e, 2)
+    e.apply(Msg.Press { x: s.x.to_f32(), y: s.y.to_f32() })
+    e.apply(Msg.Release)
+    let a = e.profile.anchors[2]
+    let h = e.to_screen(a.x + a.out_dx, a.y + a.out_dy)
+    e.apply(Msg.Press { x: h.x.to_f32(), y: h.y.to_f32() })
+    assert e.drag == .Some(Grab { anchor: 2, part: .Out })
+    let to = e.to_screen(a.x + 10.0, a.y)
+    e.apply(Msg.DragTo { x: to.x.to_f32(), y: to.y.to_f32() })
+    let b = e.profile.anchors[2]
+    assert std.f64.abs(b.out_dx - 10.0) < 0.01
+    assert b.in_dx < 0.0
+    assert std.f64.abs(b.in_dy) < 0.01
+}
+
+test "smooth/corner toggle and delete" {
+    let e = editor()
+    let s = screen_of(e, 1)
+    e.apply(Msg.Press { x: s.x.to_f32(), y: s.y.to_f32() })
+    e.apply(Msg.Release)
+    e.apply(Msg.ToggleSmooth)
+    let a = e.profile.anchors[1]
+    assert a.smooth
+    // Handles point along prev -> next and opposite each other.
+    assert a.in_dx * a.out_dx + a.in_dy * a.out_dy < 0.0
+    e.apply(Msg.ToggleSmooth)
+    assert !e.profile.anchors[1].smooth
+    assert e.profile.anchors[1].out_dx == 0.0
+    e.apply(Msg.DeletePoint)
+    assert e.profile.anchors.len() == 4
+    assert e.sel.is_none()
+}
+
+test "steps double and halve within limits" {
+    let e = editor()
+    e.apply(Msg.StepsUp)
+    assert e.profile.steps == 256
+    for _ in 0..5 { e.apply(Msg.StepsUp) }
+    assert e.profile.steps == 512
+    for _ in 0..10 { e.apply(Msg.StepsDown) }
+    assert e.profile.steps == 16
+}
+
+test "export asks main for file work only when the profile is valid" {
+    let e = editor()
+    e.apply(Msg.Export)
+    assert e.pending == .Export
+    let bad = Editor.new(Profile { anchors: [Anchor { x: 10.0, y: 0.0 }] })
+    bad.apply(Msg.Export)
+    assert bad.pending == .Nothing
+    assert bad.status_error
+}
+
+test "profile JSON round-trips" {
+    let p = Profile.sample()
+    let back = std.json.decode<Profile>(std.json.encode(p))?
+    assert back == p
+}
+
+test "grid step keeps lines apart" {
+    assert grid_step(4.5) == 10.0
+    assert grid_step(20.0) == 5.0
+    assert grid_step(1.0) == 50.0
+}

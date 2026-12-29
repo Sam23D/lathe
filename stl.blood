@@ -1,0 +1,106 @@
+namespace lathe
+
+/// Encodes `m` as a binary STL: an 80-byte header, a little-endian u32 triangle count, then
+/// 50 bytes per triangle (normal, three vertices as f32 x/y/z, and a zero u16).
+/// Size in bytes of the binary STL for `tris` triangles: an 80-byte header, a 4-byte count,
+/// then 50 bytes per triangle.
+pub fn stl_size(tris: u64) -> u64 { 84 + 50 * tris }
+
+/// A file size for people: "840 B", "12 KB", "4.4 MB", "1.2 GB" (decimal units, as Finder
+/// shows them); one decimal below 10, whole numbers above.
+pub fn human_size(bytes: u64) -> str {
+    if bytes < 1000 { return "$bytes B" }
+    let units = ["KB", "MB", "GB"]
+    let v = bytes.to_f64() / 1000.0
+    let i: u64 = 0
+    loop {
+        if v < 999.5 || i + 1 >= units.len() { break }
+        v = v / 1000.0
+        i += 1
+    }
+    let unit = units[i]
+    if v < 9.95 {
+        let tenths = std.f64.round(v * 10.0).to_u64()
+        return "${tenths / 10}.${tenths % 10} $unit"
+    }
+    "${std.f64.round(v).to_u64()} $unit"
+}
+
+pub fn stl_bytes(m: Mesh, name: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(84 + 50 * m.tris.len())
+    let header = "lathe binary STL: $name"
+    let hb = std.bytes.of_str(header)
+    for i in 0..80u64 {
+        out.push_byte(if i < hb.len() { hb[i] } else { 0u8 })
+    }
+    out.push_u32_le(m.tris.len().to_u32())
+    for t in m.tris {
+        let (ia, ib, ic) = t
+        let a = m.verts[ia.to_u64()]
+        let b = m.verts[ib.to_u64()]
+        let c = m.verts[ic.to_u64()]
+        let nrm = b.sub(a).cross(c.sub(a)).normalize_or_zero()
+        push_vec(mut out, nrm)
+        push_vec(mut out, a)
+        push_vec(mut out, b)
+        push_vec(mut out, c)
+        out.push_u16_le(0u16)
+    }
+    out
+}
+
+priv fn push_vec(mut out: std.bytes.Bytes, v: math.DVec3) {
+    out.push_u32_le(std.f32.to_bits(v.x.to_f32()))
+    out.push_u32_le(std.f32.to_bits(v.y.to_f32()))
+    out.push_u32_le(std.f32.to_bits(v.z.to_f32()))
+}
+
+/// Everything the editor shows about a profile, computed in one pass.
+@derive(Copy)
+pub struct Build {
+    pub problem: Option<Problem> = .None
+    pub volume_mm3: f64 = 0.0
+    pub triangles: u64 = 0
+    pub height_mm: f64 = 0.0
+    pub diameter_mm: f64 = 0.0
+}
+
+/// Builds and measures the solid for `p` (what the sidebar shows). Uses the live ring
+/// budget, so the volume of very strong twists is a close estimate; the triangle count
+/// is the export's exactly.
+pub fn measure(p: Profile) -> Build {
+    let mesh = match solid_with(p, LIVE_TWIST_RINGS) {
+        .Ok(m) => m
+        .Err(problem) => return Build { problem: .Some(problem) }
+    }
+    let (lo, hi) = bounds_z(mesh)
+    let r: f64 = 0.0
+    for v in mesh.verts { r = std.f64.max(r, std.f64.hypot(v.x, v.y)) }
+    Build {
+        volume_mm3: mesh.signed_volume()
+        triangles: export_triangles(p)
+        height_mm: hi - lo
+        diameter_mm: 2.0 * r
+    }
+}
+
+priv fn bounds_z(m: Mesh) -> (f64, f64) {
+    let lo = m.verts[0].z
+    let hi = m.verts[0].z
+    for v in m.verts {
+        lo = std.f64.min(lo, v.z)
+        hi = std.f64.max(hi, v.z)
+    }
+    (lo, hi)
+}
+
+/// Builds the STL for `p`, or the reason it can't be built.
+pub fn export_stl(p: Profile) -> Result<std.bytes.Bytes, Problem> {
+    let mesh = match solid(p) {
+        .Ok(m) => m
+        .Err(problem) => return .Err(problem)
+    }
+    // Safety net: never write a mesh with holes or flipped triangles.
+    if !mesh.is_closed() { return .Err(.NotClosed) }
+    .Ok(stl_bytes(mesh, p.name))
+}

@@ -1,0 +1,68 @@
+namespace lathe
+
+test "pattern messages update the settings, rounded and clamped" {
+    // Settings change while the pattern is off (cheap), then it is switched on.
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.SetPattern { field: .Cells, value: 20.4 })
+    assert e.profile.pattern.cells == 20
+    e.apply(Msg.SetPattern { field: .Cells, value: 500.0 })
+    assert e.profile.pattern.cells == 96
+    e.apply(Msg.SetPattern { field: .Ratio, value: 1.234 })
+    assert std.f64.abs(e.profile.pattern.ratio - 1.25) < 0.000000001
+    e.apply(Msg.SetPattern { field: .Gap, value: 0.76 })
+    assert std.f64.abs(e.profile.pattern.gap_mm - 0.8) < 0.000000001
+    e.apply(Msg.SetPattern { field: .Depth, value: 9.0 })
+    assert e.profile.pattern.depth_mm == 5.0
+    e.apply(Msg.SetPattern { field: .Corner, value: 30.0 })
+    assert std.f64.abs(e.profile.pattern.corner - 0.3) < 0.000000001
+    e.apply(Msg.SetPattern { field: .Samples, value: 3.0 })
+    assert e.profile.pattern.samples == 6
+    e.apply(Msg.SetRelief { relief: .Inset })
+    e.apply(Msg.SetInvert { on: true })
+    e.apply(Msg.SetEdge { edge: .Pillow })
+    e.apply(Msg.SetFollowSwirl { on: true })
+    let p = e.profile.pattern
+    assert p.relief == .Inset && p.invert && p.edge == .Pillow && p.follow_swirl
+    e.apply(Msg.SetPatternShape { shape: .Hexagons })
+    assert e.profile.pattern.shape == .Hexagons
+    assert e.profile.pattern.ratio == 1.15
+    e.apply(Msg.SetPattern { field: .Cells, value: 8.0 })
+    e.apply(Msg.PatternOn { on: true })
+    assert e.profile.pattern.enabled
+    assert e.info.triangles > 0
+}
+
+test "turning the pattern on changes the solid and marks the preview stale" {
+    let e = Editor.new(Profile.sample())
+    let plain = e.info.volume_mm3
+    e.apply(Msg.ShowTab { preview: true })
+    e.apply(Msg.ShowTab { preview: false })
+    e.apply(Msg.PatternOn { on: true })
+    assert e.preview_dirty
+    assert e.info.problem.is_none()
+    // Default is outset: material is added.
+    assert e.info.volume_mm3 > plain
+}
+
+test "the editor draws both tabs with each pattern shape" {
+    for shape in [PatternShape.Diamonds, PatternShape.Hexagons] {
+        let s = Editor.new(Profile { pattern: Pattern { enabled: true, shape, relief: .Inset }, swirl: Swirl { enabled: true }, ..Profile.sample() })
+        let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.node_count() > 0
+        s.apply(Msg.ShowTab { preview: true })
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.preview.is_some()
+    }
+}
+
+test "the pattern switch in the sidebar turns the pattern on" {
+    let s = Editor.new(Profile.sample())
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let id = ui.key("root").child("body").child("side_scroll").child("side").child("pattern").child("switch").child("on").child("action")
+    w.input_with(mut s, .Activate { id }, draw, on)
+    assert s.profile.pattern.enabled
+}

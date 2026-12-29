@@ -1,0 +1,142 @@
+namespace lathe
+
+// Hufflepuff palette (color-hex.com/color-palette/816).
+pub const HP_GOLD: u32 = 0xecb939
+pub const HP_LIGHT_GOLD: u32 = 0xf0c75e
+pub const HP_TAUPE: u32 = 0x726255
+pub const HP_BROWN: u32 = 0x372e29
+pub const HP_BLACK: u32 = 0x000000
+
+// Shades derived from the palette for what it lacks: readable text on brown, a canvas a
+// step darker than the panels, and a red that stays legible for errors.
+/// Warm off-white for text and points.
+pub const HP_TEXT: u32 = 0xf6eedd
+/// Light taupe for secondary text.
+pub const HP_MUTED: u32 = 0xbfae99
+/// Drawing areas: between black and brown.
+pub const HP_CANVAS: u32 = 0x1a1512
+/// Errors and the Delete item: a warm red that sits with the gold.
+pub const HP_ERROR: u32 = 0xe8735a
+
+/// The app's palette in `ui.Theme` slots.
+pub fn palette() -> ui.Theme {
+    ui.Theme {
+        bg: rgb(HP_BLACK)
+        surface: rgb(HP_BROWN)
+        border: rgb(HP_TAUPE)
+        text: rgb(HP_TEXT)
+        muted: rgb(HP_MUTED)
+        subtle: rgb(HP_TAUPE)
+        accent: rgb(HP_GOLD)
+    }
+}
+
+/// A 1 pt horizontal rule in the border colour.
+pub fn divider(mut v: ui.View<Msg>, key: str) {
+    let st = v.style(ui.Style { bg: .Some(palette().border) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
+}
+
+priv const TRACK_W: f32 = 36.0
+priv const TRACK_H: f32 = 20.0
+priv const KNOB: f32 = 16.0
+
+/// On/off switch: the whole row (label and track) is one button, like `ui.kit.switch`, but
+/// drawn in the palette: gold track when on, taupe when off.
+pub fn switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, msg: Msg) {
+    let t = palette()
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 42.0 } }) { mut v =>
+        let action_st = v.style(ui.Style {
+            pad: ui.Insets { left: 0.0, top: 12.0, right: TRACK_W + 16.0, bottom: 12.0, specified: true }
+            bg: .Some(ui.Color.clear())
+            color: .Some(t.text)
+        })
+        v.button_box("action", label, .Fill, .Fill, action_st, msg.clone())
+        v.describe_switch(checked)
+        v.row("overlay", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            v.spacer("lead", .Fill, .Fill)
+            let track_st = v.style(ui.Style {
+                corners: .Capsule
+                bg: .Some(if checked { t.accent } else { rgba(HP_TAUPE, 0.55) })
+                pad: ui.Insets {
+                    left: if checked { TRACK_W - KNOB - 2.0 } else { 2.0 }
+                    top: (TRACK_H - KNOB) / 2.0
+                    right: 0.0
+                    bottom: 0.0
+                    specified: true
+                }
+            })
+            v.col("track", ui.Box { w: .Fixed { pt: TRACK_W }, h: .Fixed { pt: TRACK_H }, style: track_st }) { mut v =>
+                let knob_st = v.style(ui.Style {
+                    corners: .Capsule
+                    bg: .Some(if checked { rgb(HP_BLACK) } else { t.text })
+                    shadow_blur: 2.0
+                    shadow_dy: 0.5
+                    shadow_alpha: 0.3
+                })
+                v.col("thumb", ui.Box { w: .Fixed { pt: KNOB }, h: .Fixed { pt: KNOB }, style: knob_st }) { mut _v => }
+            }
+        }
+    }
+}
+
+priv const SLIDER_H: f32 = 24.0
+priv const THUMB: f32 = 16.0
+priv const RAIL_H: f32 = 4.0
+
+/// Slider in the palette (gold fill, light thumb), with `ui.kit`'s value maths and controls:
+/// drag anywhere on it, arrow keys step, Page Up/Down step by ten, Home/End jump to the ends.
+pub fn slider(mut v: ui.View<Msg>, key: str, label: str, value: f32, spec: ui.kit.SliderSpec, on_change: f32 -> Msg) {
+    let t = palette()
+    let width = spec.width
+    let ratio = ui.kit.slider_ratio(value, spec)
+    let travel = width - THUMB
+    let thumb_x = travel * ratio
+    let fill_w = if ratio > 0.0 { thumb_x + THUMB * 0.5 } else { 0.0 }
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
+        let rail_place = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: (SLIDER_H - RAIL_H) / 2.0, right: 0.0, bottom: 0.0, specified: true } })
+        v.col("rail_place", ui.Box { w: .Fill, h: .Fill, style: rail_place }) { mut v =>
+            let rail_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgba(HP_TAUPE, 0.55)) })
+            v.stack("rail", ui.Box { w: .Fill, h: .Fixed { pt: RAIL_H }, style: rail_st }) { mut v =>
+                let fill_st = v.style(ui.Style { corners: .Capsule, bg: .Some(t.accent) })
+                v.col("fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fill, style: fill_st }) { mut _v => }
+            }
+        }
+        let thumb_place = v.style(ui.Style { pad: ui.Insets { left: thumb_x, top: (SLIDER_H - THUMB) / 2.0, right: 0.0, bottom: 0.0, specified: true } })
+        v.col("thumb_place", ui.Box { w: .Fill, h: .Fill, style: thumb_place }) { mut v =>
+            let thumb_st = v.style(ui.Style {
+                corners: .Capsule
+                bg: .Some(t.text)
+                border_w: 2.0
+                border: .Some(t.accent)
+                shadow_blur: 3.0
+                shadow_dy: 1.0
+                shadow_alpha: 0.35
+            })
+            v.col("thumb", ui.Box { w: .Fixed { pt: THUMB }, h: .Fixed { pt: THUMB }, style: thumb_st }) { mut _v => }
+        }
+        // The control itself, on top: a clear button that owns drags and keys.
+        let action_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        let inc = on_change(ui.kit.slider_step_by(value, 1, spec))
+        let dec = on_change(ui.kit.slider_step_by(value, -1, spec))
+        v.button_box("action", "", .Fill, .Fill, action_st, inc.clone())
+        v.describe_label(label)
+        v.describe_u64(0u8, std.f32.round(ratio * 100.0).to_u64())
+        v.on_drag { ev =>
+            if ev.kind is .Cancel { return .None }
+            let span = ev.rect.w - THUMB
+            let r = if span > 0.0 { (ev.x - ev.rect.x - THUMB * 0.5) / span } else { 0.0 }
+            let next = ui.kit.slider_from_ratio(r, spec)
+            if next == value { .None } else { .Some(on_change(next)) }
+        }
+        v.on_key(.Left, ui.Mods {}, dec.clone())
+        v.on_key(.Down, ui.Mods {}, dec.clone())
+        v.on_key(.Right, ui.Mods {}, inc.clone())
+        v.on_key(.Up, ui.Mods {}, inc.clone())
+        v.on_key(.PageDown, ui.Mods {}, on_change(ui.kit.slider_step_by(value, -10, spec)))
+        v.on_key(.PageUp, ui.Mods {}, on_change(ui.kit.slider_step_by(value, 10, spec)))
+        v.on_key(.Home, ui.Mods {}, on_change(ui.kit.slider_from_ratio(0.0, spec)))
+        v.on_key(.End, ui.Mods {}, on_change(ui.kit.slider_from_ratio(1.0, spec)))
+    }
+}

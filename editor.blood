@@ -1,0 +1,699 @@
+namespace lathe
+
+/// Size of the drawing area in points.
+pub const CANVAS_W: f32 = 680.0
+pub const CANVAS_H: f32 = 600.0
+/// Distance (pt) within which a press grabs a point or handle, and an anchor snaps to the axis.
+priv const HIT_PT: f64 = 10.0
+priv const MIN_STEPS: u64 = 16
+priv const MAX_STEPS: u64 = 512
+
+/// Items in the canvas context menu.
+@derive(Copy, Eq, Show)
+pub enum MenuItem { AddEnd, AddStart, Insert, ToggleSmooth, Delete }
+
+/// The open right-click menu: where it was opened (canvas points), the point it was opened
+/// on (if any), and where on the curve "Insert point" would split it.
+@derive(Copy, Eq, Show)
+pub struct ContextMenu {
+    pub x: f64
+    pub y: f64
+    pub target: Option<u64> = .None
+    pub insert: Option<CurveHit> = .None
+}
+
+/// A spot on the curve: segment index and Bézier parameter.
+@derive(Copy, Eq, Show)
+pub struct CurveHit {
+    pub segment: u64
+    pub t: f64
+}
+
+/// Slider values that can also be typed: click the value next to a slider to edit it.
+@derive(Copy, Eq, Show)
+pub enum Field {
+    Creases, Twist, SwirlDepth, SwirlFadeBottom, SwirlFadeTop,
+    Cells, Ratio, Gap, PatternDepth, EdgeWidth, Corner, PatternFadeBottom, PatternFadeTop, Samples,
+}
+
+/// Collapsible sections in the Effects sidebar.
+@derive(Copy, Eq, Show)
+pub enum Section { Swirl, Pattern }
+
+/// Numeric pattern settings driven by sliders.
+@derive(Copy, Eq, Show)
+pub enum PatternField { Cells, Ratio, Gap, Depth, EdgeWidth, Corner, FadeBottom, FadeTop, Samples }
+
+/// Which part of an anchor is grabbed.
+@derive(Copy, Eq, Show)
+pub enum Part { Point, In, Out }
+
+@derive(Copy, Eq, Show)
+pub struct Grab {
+    pub anchor: u64
+    pub part: Part
+}
+
+/// Everything the editor sends itself. Canvas coordinates are points from the
+/// drawing area's top-left corner.
+@derive(Eq, Show)
+pub enum Msg {
+    Press { x: f32, y: f32 }
+    /// Secondary (right) click on the canvas: open the context menu there.
+    Context { x: f32, y: f32 }
+    MenuPick { item: MenuItem }
+    CloseMenu
+    DragTo { x: f32, y: f32 }
+    Release
+    ToggleSmooth
+    DeletePoint
+    StepsDown
+    StepsUp
+    ZoomIn
+    ZoomOut
+    Reset
+    Save
+    Export
+    /// Switch between the profile editor and the 3D preview.
+    ShowTab { preview: bool }
+    /// Drag in the 3D view: `dx`/`dy` are points moved since the drag started.
+    Orbit { dx: f32, dy: f32, start: bool }
+    /// The rotate-drag ended.
+    OrbitEnd
+    /// Debounced: build the full-detail preview if the profile is still generation `gen`.
+    Refine { gen: u64 }
+    ResetView
+    /// Swirl effect settings (sliders send continuous values; they are clamped and rounded).
+    SwirlOn { on: bool }
+    SetCreases { n: f32 }
+    SetTwist { deg: f32 }
+    SetDepth { pct: f32 }
+    SetFadeBottom { pct: f32 }
+    SetFadeTop { pct: f32 }
+    SetShape { shape: CreaseShape }
+    SetEasing { easing: Easing }
+    /// Typed values: start editing `field` (its text box has id `id`, focused by `on`),
+    /// the box's text changed, Enter/Tab, Escape.
+    BeginEdit { field: Field, id: ui.Id }
+    EditText { text: str }
+    CommitEdit
+    CancelEdit
+    /// Show or hide an effect's controls (doesn't turn it on or off).
+    ToggleSection { section: Section }
+    /// Surface pattern settings.
+    PatternOn { on: bool }
+    SetPatternShape { shape: PatternShape }
+    SetRelief { relief: Relief }
+    SetInvert { on: bool }
+    SetEdge { edge: EdgeProfile }
+    SetFollowSwirl { on: bool }
+    SetPattern { field: PatternField, value: f32 }
+    /// Check whether the export Save sheet has been answered.
+    ExportPoll
+    /// Screenshot mode: close the window loop so `main` can capture it.
+    Quit
+}
+
+/// File work the editor asks `main` to do after a message (`on` itself stays pure).
+@derive(Copy, Eq, Show)
+pub enum Pending { Nothing, Save, Export, ExportPoll }
+
+pub struct Editor {
+    pub profile: Profile
+    pub sel: Option<Grab> = .None
+    pub drag: Option<Grab> = .None
+    /// Points per millimetre.
+    pub scale: f64 = 4.5
+    pub info: Build = Build {}
+    pub pending: Pending = .Nothing
+    pub status: str = ""
+    pub status_error: bool = false
+    /// True while the 3D preview tab is showing.
+    pub preview_tab: bool = false
+    pub orbit: Orbit = Orbit {}
+    /// Orbit when the current rotate-drag started.
+    pub orbit_start: Orbit = Orbit {}
+    /// The 3D mesh, rebuilt lazily when the profile changed and the tab is visible.
+    pub preview: Option<Preview> = .None
+    pub preview_dirty: bool = true
+    /// The 3D tab's export-detail mesh (exactly what Export STL writes), built shortly after
+    /// edits settle; `.None` while stale or too large.
+    pub full: Option<Preview> = .None
+    /// Bumped on every profile change; `full_gen` is the generation `full` was built for.
+    pub gen: u64 = 0
+    pub full_gen: u64 = std.u64.MAX
+    /// True while a rotate-drag is in progress.
+    pub orbiting: bool = false
+    /// Set by `apply` when `on` should schedule a `Refine`.
+    pub refine_due: bool = false
+    /// The rendered 3D frame, redrawn only when the view or mesh changes.
+    pub shot: Vec<ui.engine.TriInst> = []
+    pub shot_full: bool = false
+    /// Folder the Save dialog opens in; empty until the first export (then the project dir).
+    pub export_dir: str = ""
+    /// The canvas context menu, when open.
+    pub menu: Option<ContextMenu> = .None
+    /// Whether each effect's controls are showing in the sidebar.
+    pub swirl_open: bool = false
+    pub pattern_open: bool = false
+    /// The value being typed, if any: which field, its text, and whether the last commit
+    /// attempt couldn't be read as a number (the box stays open, marked red).
+    pub editing: Option<Field> = .None
+    pub edit_text: str = ""
+    pub edit_error: bool = false
+}
+
+pub fn Editor.new(move profile: Profile) -> Editor {
+    let e = Editor { profile }
+    e.info = measure(e.profile)
+    // Effects that are on start expanded.
+    e.swirl_open = e.profile.swirl.enabled
+    e.pattern_open = e.profile.pattern.enabled
+    e
+}
+
+// --- view transform -------------------------------------------------------------------
+
+/// Canvas position of the world origin (the y axis is centred; y = 0 sits near the bottom).
+priv fn origin() -> math.DVec2 { math.DVec2.new(CANVAS_W.to_f64() / 2.0, CANVAS_H.to_f64() - 40.0) }
+
+pub fn Editor.to_screen(e: Editor, x: f64, y: f64) -> math.DVec2 {
+    let o = origin()
+    math.DVec2.new(o.x + x * e.scale, o.y - y * e.scale)
+}
+
+pub fn Editor.to_world(e: Editor, sx: f64, sy: f64) -> math.DVec2 {
+    let o = origin()
+    math.DVec2.new((sx - o.x) / e.scale, (o.y - sy) / e.scale)
+}
+
+// --- update ---------------------------------------------------------------------------
+
+/// Applies one message to the editor.
+pub fn Editor.apply(mut e: Editor, msg: Msg) {
+    let is_refine = match msg {
+        Msg.Refine { .. } => true
+        _ => false
+    }
+    // Doing anything else while a value is being typed commits it first (or drops it, if it
+    // isn't a number), like leaving a field in a form.
+    let keeps_edit = match msg {
+        Msg.EditText { .. } => true
+        Msg.CommitEdit => true
+        Msg.CancelEdit => true
+        Msg.Refine { .. } => true
+        Msg.ExportPoll => true
+        Msg.OrbitEnd => true
+        _ => false
+    }
+    if e.editing.is_some() && !keeps_edit {
+        e.commit_edit()
+        e.editing = .None
+    }
+    let before = e.profile.clone()
+    match msg {
+        Msg.Press { x, y } => {
+            e.menu = .None
+            e.press(x.to_f64(), y.to_f64())
+        }
+        Msg.Context { x, y } => e.open_menu(x.to_f64(), y.to_f64())
+        Msg.MenuPick { item } => e.pick(item)
+        Msg.CloseMenu => e.menu = .None
+        Msg.DragTo { x, y } => e.drag_to(x.to_f64(), y.to_f64())
+        Msg.Release => e.drag = .None
+        Msg.ToggleSmooth => e.toggle_smooth()
+        Msg.DeletePoint => e.delete_selected()
+        Msg.StepsDown => e.profile.steps = std.num.max(e.profile.steps / 2, MIN_STEPS)
+        Msg.StepsUp => e.profile.steps = std.num.min(e.profile.steps * 2, MAX_STEPS)
+        Msg.ZoomIn => e.scale = std.f64.min(e.scale * 1.25, 20.0)
+        Msg.ZoomOut => e.scale = std.f64.max(e.scale / 1.25, 1.0)
+        Msg.Reset => {
+            e.profile = Profile.sample()
+            e.sel = .None
+        }
+        Msg.Save => e.pending = .Save
+        Msg.Export => {
+            if e.info.problem is .Some(p) {
+                e.say(p.message(), true)
+            } else {
+                e.pending = .Export
+            }
+        }
+        Msg.ShowTab { preview } => {
+            e.preview_tab = preview
+            e.drag = .None
+            e.menu = .None
+        }
+        Msg.Orbit { dx, dy, start } => {
+            if start {
+                e.orbit_start = e.orbit
+                e.orbiting = true
+            }
+            // 0.01 rad per point; pitch stays short of straight up/down.
+            e.orbit.yaw = e.orbit_start.yaw + dx.to_f64() * 0.01
+            e.orbit.pitch = std.f64.max(std.f64.min(e.orbit_start.pitch + dy.to_f64() * 0.01, 1.45), -1.45)
+        }
+        Msg.OrbitEnd => e.orbiting = false
+        Msg.Refine { gen } => {
+            if gen == e.gen && e.preview_tab && e.full_gen != e.gen {
+                e.full = build_full(e.profile, e.info.triangles)
+                e.full_gen = e.gen
+            }
+        }
+        Msg.ResetView => e.orbit = Orbit {}
+        Msg.SwirlOn { on } => {
+            e.profile.swirl.enabled = on
+            // Turning an effect on shows its controls; turning it off leaves them as they are.
+            if on { e.swirl_open = true }
+        }
+        Msg.BeginEdit { field, id } => {
+            let _ = id
+            e.editing = .Some(field)
+            e.edit_text = e.field_text(field)
+            e.edit_error = false
+        }
+        Msg.EditText { text } => {
+            e.edit_text = text.clone()
+            e.edit_error = false
+        }
+        Msg.CommitEdit => {
+            if e.commit_edit() { e.editing = .None } else { e.edit_error = true }
+        }
+        Msg.CancelEdit => {
+            e.editing = .None
+            e.edit_error = false
+        }
+        Msg.ToggleSection { section } => match section {
+            Section.Swirl => e.swirl_open = !e.swirl_open
+            Section.Pattern => e.pattern_open = !e.pattern_open
+        }
+        Msg.SetCreases { n } => e.profile.swirl.creases = std.f64.round(n.to_f64()).to_u64()
+        Msg.SetTwist { deg } => e.profile.swirl.twist_deg = std.f64.round(deg.to_f64() / 5.0) * 5.0
+        Msg.SetDepth { pct } => e.profile.swirl.depth = std.f64.round(pct.to_f64()) / 100.0
+        Msg.SetFadeBottom { pct } => e.profile.swirl.fade_bottom = std.f64.round(pct.to_f64()) / 100.0
+        Msg.SetFadeTop { pct } => e.profile.swirl.fade_top = std.f64.round(pct.to_f64()) / 100.0
+        Msg.SetShape { shape } => e.profile.swirl.shape = shape
+        Msg.SetEasing { easing } => e.profile.swirl.easing = easing
+        Msg.PatternOn { on } => {
+            e.profile.pattern.enabled = on
+            if on { e.pattern_open = true }
+        }
+        Msg.SetPatternShape { shape } => {
+            e.profile.pattern.shape = shape
+            // Each shape's natural proportion: tall diamonds, regular hexagons.
+            e.profile.pattern.ratio = match shape {
+                PatternShape.Diamonds => 1.5
+                PatternShape.Hexagons => 1.15
+            }
+        }
+        Msg.SetRelief { relief } => e.profile.pattern.relief = relief
+        Msg.SetInvert { on } => e.profile.pattern.invert = on
+        Msg.SetEdge { edge } => e.profile.pattern.edge = edge
+        Msg.SetFollowSwirl { on } => e.profile.pattern.follow_swirl = on
+        Msg.SetPattern { field, value } => e.set_pattern(field, value.to_f64())
+        Msg.Quit => {}
+        Msg.ExportPoll => e.pending = .ExportPoll
+    }
+    e.profile.swirl = e.profile.swirl.clamped()
+    e.profile.pattern = e.profile.pattern.clamped()
+    if e.profile != before {
+        e.info = measure(e.profile)
+        e.preview_dirty = true
+        e.gen += 1
+        e.full = .None
+    }
+    if e.preview_tab && e.preview_dirty {
+        e.preview = build_preview(e.profile)
+        e.preview_dirty = false
+    }
+    // Schedule the full build after any change that left it stale (not after a Refine
+    // itself: a stale Refine is followed by the Refine its own change scheduled).
+    if e.preview_tab && e.full_gen != e.gen && !is_refine {
+        e.refine_due = true
+    }
+    if e.preview_tab { e.redraw() }
+}
+
+/// A field's current value as typed text, in the units the sidebar shows (no unit suffix).
+pub fn Editor.field_text(e: Editor, f: Field) -> str {
+    let s = e.profile.swirl
+    let p = e.profile.pattern
+    match f {
+        Field.Creases => "${s.creases}"
+        Field.Twist => num_text(s.twist_deg)
+        Field.SwirlDepth => num_text(s.depth * 100.0)
+        Field.SwirlFadeBottom => num_text(s.fade_bottom * 100.0)
+        Field.SwirlFadeTop => num_text(s.fade_top * 100.0)
+        Field.Cells => "${p.cells}"
+        Field.Ratio => num_text(p.ratio)
+        Field.Gap => num_text(p.gap_mm)
+        Field.PatternDepth => num_text(p.depth_mm)
+        Field.EdgeWidth => num_text(p.edge_mm)
+        Field.Corner => num_text(p.corner * 100.0)
+        Field.PatternFadeBottom => num_text(p.fade_bottom * 100.0)
+        Field.PatternFadeTop => num_text(p.fade_top * 100.0)
+        Field.Samples => "${p.samples}"
+    }
+}
+
+/// Up to two decimals, trailing zeros dropped ("90", "1.5", "1.15", "-30").
+pub fn num_text(x: f64) -> str {
+    let neg = x < 0.0
+    let hundredths = std.f64.round(std.f64.abs(x) * 100.0).to_u64()
+    let whole = hundredths / 100
+    let frac = hundredths % 100
+    let sign = if neg && hundredths > 0 { "-" } else { "" }
+    if frac == 0 { return "$sign$whole" }
+    if frac % 10 == 0 { return "$sign$whole.${frac / 10}" }
+    "$sign$whole.${if frac < 10 { "0" } else { "" }}$frac"
+}
+
+/// Reads typed text as a number: spaces, a unit ("mm", "%", "°", "deg") and a decimal comma
+/// are allowed ("12", "-37.5", "1,5 mm", "12 %").
+pub fn parse_typed(text: str) -> Option<f64> {
+    let t = std.text.ascii_lower_str(text.trim()).replace(",", ".")
+    for unit in ["mm", "%", "°", "deg"] {
+        if t.ends_with(unit) { t = t[0..t.len() - unit.len()].trim() }
+    }
+    (try std.num.parse_f64(t)).ok()
+}
+
+/// Applies the typed text to the field being edited. Typed values keep finer precision than
+/// the sliders (1° twist, 0.01 mm, 0.01 ratio, 1% percentages); `clamped` keeps them in range.
+/// False when the text isn't a number.
+priv fn Editor.commit_edit(mut e: Editor) -> bool {
+    let .Some(f) = e.editing else { return true }
+    let .Some(v) = parse_typed(e.edit_text) else { return false }
+    let s = e.profile.swirl
+    let p = e.profile.pattern.clone()
+    match f {
+        Field.Creases => s.creases = typed_count(v)
+        Field.Twist => s.twist_deg = std.f64.round(v)
+        Field.SwirlDepth => s.depth = typed_pct(v)
+        Field.SwirlFadeBottom => s.fade_bottom = typed_pct(v)
+        Field.SwirlFadeTop => s.fade_top = typed_pct(v)
+        Field.Cells => p.cells = typed_count(v)
+        Field.Ratio => p.ratio = typed_mm(v)
+        Field.Gap => p.gap_mm = typed_mm(v)
+        Field.PatternDepth => p.depth_mm = typed_mm(v)
+        Field.EdgeWidth => p.edge_mm = typed_mm(v)
+        Field.Corner => p.corner = typed_pct(v)
+        Field.PatternFadeBottom => p.fade_bottom = typed_pct(v)
+        Field.PatternFadeTop => p.fade_top = typed_pct(v)
+        Field.Samples => p.samples = typed_count(v)
+    }
+    e.profile.swirl = s
+    e.profile.pattern = p
+    e.edit_error = false
+    true
+}
+
+priv fn typed_count(x: f64) -> u64 { std.f64.round(std.f64.max(x, 0.0)).to_u64() }
+priv fn typed_pct(x: f64) -> f64 { std.f64.round(x) / 100.0 }
+priv fn typed_mm(x: f64) -> f64 { std.f64.round(x * 100.0) / 100.0 }
+
+/// Applies a slider value (rounded to the slider's step); `clamped` keeps it in range.
+priv fn Editor.set_pattern(mut e: Editor, field: PatternField, v: f64) {
+    let p = e.profile.pattern
+    match field {
+        PatternField.Cells => p.cells = std.f64.round(v).to_u64()
+        PatternField.Ratio => p.ratio = std.f64.round(v * 20.0) / 20.0
+        PatternField.Gap => p.gap_mm = std.f64.round(v * 10.0) / 10.0
+        PatternField.Depth => p.depth_mm = std.f64.round(v * 10.0) / 10.0
+        PatternField.EdgeWidth => p.edge_mm = std.f64.round(v * 10.0) / 10.0
+        PatternField.Corner => p.corner = std.f64.round(v) / 100.0
+        PatternField.FadeBottom => p.fade_bottom = std.f64.round(v) / 100.0
+        PatternField.FadeTop => p.fade_top = std.f64.round(v) / 100.0
+        PatternField.Samples => p.samples = std.f64.round(v).to_u64()
+    }
+    e.profile.pattern = p
+}
+
+/// Sets the status line.
+pub fn Editor.say(mut e: Editor, text: str, error: bool) {
+    e.status = text.clone()
+    e.status_error = error
+}
+
+/// Primary press: grab the point or handle under the pointer, or deselect on empty space.
+priv fn Editor.press(mut e: Editor, sx: f64, sy: f64) {
+    if e.hit(sx, sy) is .Some(g) {
+        e.sel = .Some(g)
+        e.drag = .Some(g)
+        return
+    }
+    e.sel = .None
+    e.drag = .None
+}
+
+/// Secondary click: a menu for the point under the pointer (selecting it), or for empty space.
+priv fn Editor.open_menu(mut e: Editor, sx: f64, sy: f64) {
+    e.drag = .None
+    if e.hit(sx, sy) is .Some(g) {
+        e.sel = .Some(Grab { anchor: g.anchor, part: .Point })
+        e.menu = .Some(ContextMenu { x: sx, y: sy, target: .Some(g.anchor) })
+        return
+    }
+    e.menu = .Some(ContextMenu { x: sx, y: sy, insert: e.curve_hit(sx, sy) })
+}
+
+/// The menu entries for the open menu, in display order, with their labels.
+pub fn Editor.menu_items(e: Editor) -> Vec<(MenuItem, str)> {
+    let .Some(m) = e.menu else { return [] }
+    if m.target is .Some(i) {
+        let smooth = i < e.profile.anchors.len() && e.profile.anchors[i].smooth
+        return [(MenuItem.ToggleSmooth, if smooth { "Make corner" } else { "Make smooth" }), (MenuItem.Delete, "Delete point")]
+    }
+    let items: Vec<(MenuItem, str)> = []
+    if m.insert.is_some() { items.push((MenuItem.Insert, "Insert point on curve")) }
+    items.push((MenuItem.AddEnd, "Add point at end"))
+    if e.profile.anchors.len() > 0 { items.push((MenuItem.AddStart, "Add point at start")) }
+    items
+}
+
+priv fn Editor.pick(mut e: Editor, item: MenuItem) {
+    let .Some(m) = e.menu else { return }
+    e.menu = .None
+    let w = e.snap(e.to_world(m.x, m.y))
+    match item {
+        MenuItem.AddEnd => {
+            e.profile.anchors.push(Anchor { x: w.x, y: w.y })
+            e.sel = .Some(Grab { anchor: e.profile.anchors.len() - 1, part: .Point })
+        }
+        MenuItem.AddStart => {
+            let rest = std.mem.take(mut e.profile.anchors)
+            e.profile.anchors.push(Anchor { x: w.x, y: w.y })
+            for a in move rest { e.profile.anchors.push(a) }
+            e.sel = .Some(Grab { anchor: 0, part: .Point })
+        }
+        MenuItem.Insert => {
+            if m.insert is .Some(h) {
+                e.split(h)
+                e.sel = .Some(Grab { anchor: h.segment + 1, part: .Point })
+            }
+        }
+        MenuItem.ToggleSmooth => {
+            if m.target is .Some(i) {
+                e.sel = .Some(Grab { anchor: i, part: .Point })
+                e.toggle_smooth()
+            }
+        }
+        MenuItem.Delete => {
+            if m.target is .Some(i) {
+                e.sel = .Some(Grab { anchor: i, part: .Point })
+                e.delete_selected()
+            }
+        }
+    }
+}
+
+priv fn Editor.delete_selected(mut e: Editor) {
+    let .Some(g) = e.sel else { return }
+    let rest = std.mem.take(mut e.profile.anchors)
+    for i in 0..rest.len() {
+        if i != g.anchor { e.profile.anchors.push(rest[i]) }
+    }
+    e.sel = .None
+}
+
+/// Nearest spot on the curve within the hit distance of (sx, sy), if any.
+pub fn Editor.curve_hit(e: Editor, sx: f64, sy: f64) -> Option<CurveHit> {
+    let at = math.DVec2.new(sx, sy)
+    let best: Option<CurveHit> = .None
+    let best_d = HIT_PT
+    let n: u64 = 96
+    for i in 0..e.profile.segments() {
+        let (p0, c1, c2, p1) = e.profile.controls(i)
+        // Skip the very ends: a click there means the end point, not a split.
+        for k in 1..n {
+            let t = k.to_f64() / n.to_f64()
+            let q = cubic_at(p0, c1, c2, p1, t)
+            let d = e.to_screen(q.x, q.y).distance(at)
+            if d <= best_d {
+                best_d = d
+                best = .Some(CurveHit { segment: i, t })
+            }
+        }
+    }
+    best
+}
+
+/// Splits segment `h.segment` at `h.t` with de Casteljau's construction: the curve keeps
+/// exactly its shape, and the new point is smooth with handles along the curve.
+priv fn Editor.split(mut e: Editor, h: CurveHit) {
+    let i = h.segment
+    if i + 1 >= e.profile.anchors.len() { return }
+    let (p0, c1, c2, p1) = e.profile.controls(i)
+    let t = h.t
+    let a = p0.lerp(c1, t)
+    let b = c1.lerp(c2, t)
+    let c = c2.lerp(p1, t)
+    let d = a.lerp(b, t)
+    let f = b.lerp(c, t)
+    let m = d.lerp(f, t)
+    let left = e.profile.anchors[i]
+    let right = e.profile.anchors[i + 1]
+    left.out_dx = a.x - p0.x
+    left.out_dy = a.y - p0.y
+    right.in_dx = c.x - p1.x
+    right.in_dy = c.y - p1.y
+    let mid = Anchor { x: m.x, y: m.y, in_dx: d.x - m.x, in_dy: d.y - m.y, out_dx: f.x - m.x, out_dy: f.y - m.y, smooth: true }
+    let rest = std.mem.take(mut e.profile.anchors)
+    for k in 0..rest.len() {
+        if k == i {
+            e.profile.anchors.push(left)
+            e.profile.anchors.push(mid)
+        } else if k == i + 1 {
+            e.profile.anchors.push(right)
+        } else {
+            e.profile.anchors.push(rest[k])
+        }
+    }
+}
+
+/// The handle or point under (sx, sy): the selected point's handles first, then points.
+pub fn Editor.hit(e: Editor, sx: f64, sy: f64) -> Option<Grab> {
+    let at = math.DVec2.new(sx, sy)
+    if e.sel is .Some(s) {
+        if s.anchor < e.profile.anchors.len() {
+            let a = e.profile.anchors[s.anchor]
+            if a.out_dx != 0.0 || a.out_dy != 0.0 {
+                if e.to_screen(a.x + a.out_dx, a.y + a.out_dy).distance(at) <= HIT_PT { return .Some(Grab { anchor: s.anchor, part: .Out }) }
+            }
+            if a.in_dx != 0.0 || a.in_dy != 0.0 {
+                if e.to_screen(a.x + a.in_dx, a.y + a.in_dy).distance(at) <= HIT_PT { return .Some(Grab { anchor: s.anchor, part: .In }) }
+            }
+        }
+    }
+    let best: Option<Grab> = .None
+    let best_d = HIT_PT
+    for i in 0..e.profile.anchors.len() {
+        let a = e.profile.anchors[i]
+        let d = e.to_screen(a.x, a.y).distance(at)
+        if d <= best_d {
+            best_d = d
+            best = .Some(Grab { anchor: i, part: .Point })
+        }
+    }
+    best
+}
+
+/// Keeps points on the right of the axis and snaps them onto it when close.
+priv fn Editor.snap(e: Editor, w: math.DVec2) -> math.DVec2 {
+    let x = if w.x * e.scale < HIT_PT { 0.0 } else { w.x }
+    math.DVec2.new(x, w.y)
+}
+
+priv fn Editor.drag_to(mut e: Editor, sx: f64, sy: f64) {
+    let .Some(g) = e.drag else { return }
+    if g.anchor >= e.profile.anchors.len() { return }
+    let w = e.to_world(sx, sy)
+    let a = e.profile.anchors[g.anchor]
+    match g.part {
+        Part.Point => {
+            let p = e.snap(w)
+            a.x = p.x
+            a.y = p.y
+        }
+        Part.Out => {
+            a.out_dx = w.x - a.x
+            a.out_dy = w.y - a.y
+            if a.smooth {
+                let (dx, dy) = mirror(a.out_dx, a.out_dy, a.in_dx, a.in_dy)
+                a.in_dx = dx
+                a.in_dy = dy
+            }
+        }
+        Part.In => {
+            a.in_dx = w.x - a.x
+            a.in_dy = w.y - a.y
+            if a.smooth {
+                let (dx, dy) = mirror(a.in_dx, a.in_dy, a.out_dx, a.out_dy)
+                a.out_dx = dx
+                a.out_dy = dy
+            }
+        }
+    }
+    let _ = e.profile.anchors.replace(g.anchor, a) catch { NotFound => a }
+}
+
+/// The opposite handle for a smooth point: pointing away from (dx, dy), keeping the
+/// other handle's length (or matching this one when the other has none).
+priv fn mirror(dx: f64, dy: f64, ox: f64, oy: f64) -> (f64, f64) {
+    let len = std.f64.hypot(dx, dy)
+    if len == 0.0 { return (ox, oy) }
+    let other = std.f64.hypot(ox, oy)
+    let k = (if other > 0.0 { other } else { len }) / len
+    (-dx * k, -dy * k)
+}
+
+/// Smooth: give the point handles along the line between its neighbours (1/3 of the way
+/// to each). Corner: remove its handles, so both segments arrive straight.
+priv fn Editor.toggle_smooth(mut e: Editor) {
+    let .Some(g) = e.sel else { return }
+    let n = e.profile.anchors.len()
+    if g.anchor >= n { return }
+    let a = e.profile.anchors[g.anchor]
+    if a.smooth {
+        a.smooth = false
+        a.in_dx = 0.0
+        a.in_dy = 0.0
+        a.out_dx = 0.0
+        a.out_dy = 0.0
+    } else {
+        a.smooth = true
+        let prev = if g.anchor > 0 { e.profile.anchors[g.anchor - 1] } else { a }
+        let next = if g.anchor + 1 < n { e.profile.anchors[g.anchor + 1] } else { a }
+        let tx = next.x - prev.x
+        let ty = next.y - prev.y
+        let len = std.f64.hypot(tx, ty)
+        if len > 0.0 {
+            let ux = tx / len
+            let uy = ty / len
+            let back = std.f64.hypot(a.x - prev.x, a.y - prev.y) / 3.0
+            let fwd = std.f64.hypot(next.x - a.x, next.y - a.y) / 3.0
+            a.in_dx = -ux * back
+            a.in_dy = -uy * back
+            a.out_dx = ux * fwd
+            a.out_dy = uy * fwd
+        }
+    }
+    let _ = e.profile.anchors.replace(g.anchor, a) catch { NotFound => a }
+}
+
+/// Update for `ui`: apply the message. File work is left in `pending` for `main`.
+pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    // Put the caret in the value box as soon as it appears.
+    let focus: Option<ui.Id> = if msg is .BeginEdit { id, .. } { .Some(id) } else { .None }
+    e.apply(msg)
+    let c = cmds
+    if focus is .Some(id) { c.focus(id) }
+    if e.refine_due {
+        e.refine_due = false
+        // Wait for edits (slider drags) to settle before the expensive full build.
+        c.after(std.time.millis(REFINE_DELAY_MS), Msg.Refine { gen: e.gen })
+    }
+    move c
+}
+
+pub const REFINE_DELAY_MS: i64 = 300

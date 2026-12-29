@@ -1,0 +1,17 @@
+Package {
+    name: "lathe"
+    version: "0.1.0"
+    entry: "lathe.main"
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "math", source: .Blood }, Dep { name: "verify", source: .Blood }, Dep { name: "ui.tokens", source: .Blood }]
+    // native/files.c: atomic file writes from inside the ui loop.
+    // native/save_panel.m: the native "Export STL" save dialog.
+    ffi: .Some { value: Ffi {
+        symbols: ["lathe_write_file", "lathe_export_sheet_*"]
+        common: Link { c_sources: ["native/files.c"] }
+        macos: Link {
+            c_sources: ["native/save_panel.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["AppKit", "UniformTypeIdentifiers"]
+        }
+    } }
+}

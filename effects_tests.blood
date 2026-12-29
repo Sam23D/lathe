@@ -1,0 +1,69 @@
+namespace lathe
+
+test "effect messages update the swirl, rounded and clamped" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.SwirlOn { on: true })
+    assert e.profile.swirl.enabled
+    e.apply(Msg.SetCreases { n: 11.6 })
+    assert e.profile.swirl.creases == 12
+    e.apply(Msg.SetCreases { n: 500.0 })
+    assert e.profile.swirl.creases == 64
+    e.apply(Msg.SetTwist { deg: 92.4 })
+    assert e.profile.swirl.twist_deg == 90.0
+    e.apply(Msg.SetTwist { deg: -2000.0 })
+    assert e.profile.swirl.twist_deg == -720.0
+    e.apply(Msg.SetDepth { pct: 12.4 })
+    assert std.f64.abs(e.profile.swirl.depth - 0.12) < 0.000000001
+    e.apply(Msg.SetDepth { pct: 90.0 })
+    assert e.profile.swirl.depth == 0.5
+    e.apply(Msg.SetFadeBottom { pct: 20.0 })
+    e.apply(Msg.SetFadeTop { pct: 70.0 })
+    assert std.f64.abs(e.profile.swirl.fade_bottom - 0.2) < 0.000000001
+    assert e.profile.swirl.fade_top == 0.5
+    e.apply(Msg.SetShape { shape: .Facets })
+    e.apply(Msg.SetEasing { easing: .EaseInOut })
+    assert e.profile.swirl.shape == .Facets
+    assert e.profile.swirl.easing == .EaseInOut
+}
+
+test "turning the swirl on changes the measured solid and marks the preview stale" {
+    let e = Editor.new(Profile.sample())
+    let plain = e.info.volume_mm3
+    e.apply(Msg.ShowTab { preview: true })
+    e.apply(Msg.ShowTab { preview: false })
+    e.apply(Msg.SwirlOn { on: true })
+    assert e.preview_dirty
+    // Grooves only cut inward from the drawn curve, so volume drops.
+    assert e.info.volume_mm3 < plain
+    assert e.info.problem.is_none()
+}
+
+test "the editor draws both tabs with every swirl shape" {
+    for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
+        let s = Editor.new(Profile { swirl: Swirl { enabled: true, shape, twist_deg: 270.0, depth: 0.3, fade_top: 0.2 }, ..Profile.sample() })
+        let w = ui.Scene.open<Msg>(1024, 1060.0, 740.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.node_count() > 0
+        s.apply(Msg.ShowTab { preview: true })
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.preview.is_some()
+    }
+}
+
+test "the preview with a swirl stays under its triangle budget" {
+    let p = Profile { steps: 512, swirl: Swirl { enabled: true, creases: 16, twist_deg: 720.0, depth: 0.2 }, ..Profile.sample() }
+    let pv = build_preview(p) ?? Preview {}
+    assert pv.mesh.tris.len() > 0
+    assert pv.mesh.tris.len() <= 60000
+    assert pv.mesh.is_closed()
+}
+
+test "with very many creases the preview keeps two columns per crease over the budget" {
+    // 64 creases need at least 128 steps around; 720 degrees of twist then adds rings.
+    let p = Profile { steps: 512, swirl: Swirl { enabled: true, creases: 64, twist_deg: 720.0, depth: 0.2 }, ..Profile.sample() }
+    let pv = build_preview(p) ?? Preview {}
+    let rings = (pv.mesh.verts.len() - 1) / 128
+    assert rings > 0
+    assert pv.mesh.tris.len() <= 100000
+}

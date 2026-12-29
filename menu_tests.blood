@@ -1,0 +1,173 @@
+namespace lathe
+
+priv fn ed() -> Editor { Editor.new(Profile.sample()) }
+
+priv fn at(e: Editor, x: f64, y: f64) -> (f32, f32) {
+    let s = e.to_screen(x, y)
+    (s.x.to_f32(), s.y.to_f32())
+}
+
+priv fn labels(e: Editor) -> Vec<MenuItem> {
+    let out: Vec<MenuItem> = []
+    for entry in e.menu_items() {
+        let (item, _) = entry
+        out.push(item)
+    }
+    out
+}
+
+test "right-click on empty space offers adding a point at the end or start" {
+    let e = ed()
+    let (x, y) = at(e, 40.0, 130.0)
+    e.apply(Msg.Context { x, y })
+    assert e.menu.is_some()
+    assert labels(e) == [MenuItem.AddEnd, MenuItem.AddStart]
+    e.apply(Msg.MenuPick { item: .AddEnd })
+    assert e.menu.is_none()
+    assert e.profile.anchors.len() == 6
+    let a = e.profile.anchors[5]
+    assert std.f64.abs(a.x - 40.0) < 0.01 && std.f64.abs(a.y - 130.0) < 0.01
+    assert e.sel == .Some(Grab { anchor: 5, part: .Point })
+}
+
+test "add at start puts the new point first" {
+    let e = ed()
+    let (x, y) = at(e, 10.0, -20.0)
+    e.apply(Msg.Context { x, y })
+    e.apply(Msg.MenuPick { item: .AddStart })
+    assert e.profile.anchors.len() == 6
+    assert std.f64.abs(e.profile.anchors[0].y + 20.0) < 0.01
+    assert e.profile.anchors[1] == Profile.sample().anchors[0]
+    assert e.sel == .Some(Grab { anchor: 0, part: .Point })
+}
+
+test "new points near the axis snap onto it" {
+    let e = ed()
+    let (x, y) = at(e, 0.8, 130.0)
+    e.apply(Msg.Context { x, y })
+    e.apply(Msg.MenuPick { item: .AddEnd })
+    assert e.profile.anchors[5].x == 0.0
+}
+
+test "right-click near the curve offers inserting a point, which keeps the shape" {
+    let e = ed()
+    let before = e.profile.clone()
+    let (p0, c1, c2, p1) = before.controls(1)
+    let q = cubic_at(p0, c1, c2, p1, 0.4)
+    let (x, y) = at(e, q.x, q.y)
+    e.apply(Msg.Context { x, y })
+    assert labels(e)[0] == MenuItem.Insert
+    e.apply(Msg.MenuPick { item: .Insert })
+    assert e.profile.anchors.len() == 6
+    let mid = e.profile.anchors[2]
+    assert mid.smooth
+    // The new point lies on the old curve, near where we clicked.
+    assert std.f64.abs(mid.x - q.x) < 0.5 && std.f64.abs(mid.y - q.y) < 0.5
+    // Splitting is exact: every point of the two new segments lies on the old segment.
+    let h = (e.menu ?? ContextMenu { x: 0.0, y: 0.0 })
+    let _ = h
+    for k in 0..=20u64 {
+        let u = k.to_f64() / 20.0
+        let (a0, a1, a2, a3) = e.profile.controls(1)
+        let (b0, b1, b2, b3) = e.profile.controls(2)
+        let pa = cubic_at(a0, a1, a2, a3, u)
+        let pb = cubic_at(b0, b1, b2, b3, u)
+        assert near_curve(pa, p0, c1, c2, p1)
+        assert near_curve(pb, p0, c1, c2, p1)
+    }
+    // Same solid, same volume (to sampling accuracy).
+    assert std.f64.abs(e.info.volume_mm3 - measure(before).volume_mm3) / measure(before).volume_mm3 < 0.001
+}
+
+priv fn near_curve(p: math.DVec2, p0: math.DVec2, c1: math.DVec2, c2: math.DVec2, p1: math.DVec2) -> bool {
+    let n: u64 = 4000
+    for k in 0..=n {
+        if cubic_at(p0, c1, c2, p1, k.to_f64() / n.to_f64()).distance(p) < 0.01 { return true }
+    }
+    false
+}
+
+test "right-click on a point offers smooth/corner and delete" {
+    let e = ed()
+    let a = e.profile.anchors[1]
+    let (x, y) = at(e, a.x, a.y)
+    e.apply(Msg.Context { x, y })
+    assert e.sel == .Some(Grab { anchor: 1, part: .Point })
+    let items = e.menu_items()
+    assert items.len() == 2
+    let (first, label) = items[0]
+    assert first == MenuItem.ToggleSmooth
+    assert label == "Make smooth"
+    e.apply(Msg.MenuPick { item: .ToggleSmooth })
+    assert e.profile.anchors[1].smooth
+    e.apply(Msg.Context { x, y })
+    let (_, again) = e.menu_items()[0]
+    assert again == "Make corner"
+    e.apply(Msg.MenuPick { item: .Delete })
+    assert e.profile.anchors.len() == 4
+    assert e.sel.is_none()
+    assert e.menu.is_none()
+}
+
+test "the menu closes on Escape, a primary click, or switching tabs" {
+    let e = ed()
+    let (x, y) = at(e, 40.0, 130.0)
+    e.apply(Msg.Context { x, y })
+    e.apply(Msg.CloseMenu)
+    assert e.menu.is_none()
+    e.apply(Msg.Context { x, y })
+    e.apply(Msg.Press { x, y })
+    assert e.menu.is_none()
+    e.apply(Msg.Context { x, y })
+    e.apply(Msg.ShowTab { preview: true })
+    assert e.menu.is_none()
+}
+
+priv fn host(kind: u32, mods: u32, x: f32, y: f32) -> ui.engine.HostEvent {
+    ui.engine.HostEvent { kind, mods, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: 1000u64 }
+}
+
+test "a real right-click opens the menu and clicking an item adds the point" {
+    provide { ui.WindowHost } {
+        let s = ed()
+        let sh = ui.Window.headless(.Dark)
+        let w = ui.Scene.open<Msg>(1024, 1060.0, 740.0)
+        w.prefer(.Instant)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        // Canvas origin in the window: below the toolbar, inside the body padding.
+        let p = s.to_screen(40.0, 100.0)
+        let wx = 16.0 + p.x.to_f32()
+        let wy = 68.0 + p.y.to_f32()
+        let right = 1u32 << ui.engine.BUTTON_SHIFT
+        w.input_with(mut s, .Move { x: wx, y: wy }, draw, on)
+        assert sh.route_event_with(host(ui.engine.EV_DOWN, right, wx, wy), mut w, mut s, draw, on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert sh.route_event_with(host(ui.engine.EV_UP, right, wx, wy), mut w, mut s, draw, on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.menu.is_some()
+        assert s.profile.anchors.len() == 5
+        // A right-click must not start a drag or add anything by itself.
+        assert s.drag.is_none()
+        let first = ui.key("root").child("body").child("stage").child("menu_place").child("menu").child("item_0")
+        w.input_with(mut s, .Activate { id: first }, draw, on)
+        assert s.profile.anchors.len() == 6
+        assert s.menu.is_none()
+    }
+}
+
+test "a real left press on empty canvas does not add a point" {
+    provide { ui.WindowHost } {
+        let s = ed()
+        let sh = ui.Window.headless(.Dark)
+        let w = ui.Scene.open<Msg>(1024, 1060.0, 740.0)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let p = s.to_screen(-40.0, 150.0)
+        let wx = 16.0 + p.x.to_f32()
+        let wy = 68.0 + p.y.to_f32()
+        assert sh.route_event_with(host(ui.engine.EV_DOWN, 0u32, wx, wy), mut w, mut s, draw, on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert sh.route_event_with(host(ui.engine.EV_UP, 0u32, wx, wy), mut w, mut s, draw, on)
+        assert s.profile.anchors.len() == 5
+        assert s.menu.is_none()
+    }
+}

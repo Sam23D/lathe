@@ -1,0 +1,100 @@
+namespace lathe
+
+test "preview builds for valid profiles only, within its triangle budget" {
+    let pv = build_preview(Profile.sample()) ?? Preview {}
+    assert pv.mesh.tris.len() > 0
+    assert pv.mesh.tris.len() <= 24000
+    assert pv.mesh.is_closed()
+    assert pv.normals.len() == 3 * pv.mesh.tris.len()
+    assert pv.band.len() == pv.mesh.tris.len()
+    assert build_preview(Profile { anchors: [Anchor { x: 5.0, y: 0.0 }, Anchor { x: -5.0, y: 9.0 }] }).is_none()
+}
+
+test "preview steps are a multiple of the band count" {
+    let pv = build_preview(Profile.sample()) ?? Preview {}
+    // Sample vase at 128 steps: 4 segments x 16 samples + 1 = 65 profile points,
+    // base on the axis, top capped -> ring count = 64 rings of `steps` + 2 centre vertices.
+    let steps = (pv.mesh.verts.len() - 2) / 64
+    assert steps % 24 == 0
+    assert steps == 120
+}
+
+test "shading normals are unit length" {
+    let pv = build_preview(Profile.sample()) ?? Preview {}
+    for n in pv.normals {
+        assert std.f64.abs(n.length() - 1.0) < 0.000001
+    }
+}
+
+test "raising the pitch brings the top of the part toward the camera" {
+    let up = to_view(math.DVec3.new(0.0, 0.0, 10.0), math.DVec3.ZERO, Orbit { yaw: 0.0, pitch: 0.5 })
+    let down = to_view(math.DVec3.new(0.0, 0.0, 10.0), math.DVec3.ZERO, Orbit { yaw: 0.0, pitch: -0.5 })
+    // View space: +y is away from the camera.
+    assert up.y < 0.0
+    assert down.y > 0.0
+}
+
+test "rendering culls back faces and keeps the rest on screen" {
+    let pv = build_preview(Profile.sample()) ?? Preview {}
+    let base = ui.Color.from_rgb(0x60a5fau32, 1.0)
+    let dark = ui.Color.from_rgb(0x0b1a33u32, 1.0)
+    let tris = render_preview(pv, Orbit {}, CANVAS_W, CANVAS_H, base, dark)
+    let total = pv.mesh.tris.len()
+    // About half of a closed solid faces away from any viewpoint.
+    assert tris.len() > total * 35 / 100
+    assert tris.len() < total * 65 / 100
+}
+
+test "orbit drags rotate from where the drag started and clamp the tilt" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.ShowTab { preview: true })
+    assert e.preview.is_some()
+    let start = e.orbit
+    e.apply(Msg.Orbit { dx: 0.0, dy: 0.0, start: true })
+    e.apply(Msg.Orbit { dx: 100.0, dy: 0.0, start: false })
+    assert std.f64.abs(e.orbit.yaw - (start.yaw + 1.0)) < 0.000001
+    e.apply(Msg.Orbit { dx: 100.0, dy: 10000.0, start: false })
+    assert e.orbit.pitch == 1.45
+    e.apply(Msg.ResetView)
+    assert e.orbit == Orbit {}
+}
+
+test "the preview is rebuilt lazily, only when the 3D tab shows a changed profile" {
+    let e = Editor.new(Profile.sample())
+    assert e.preview.is_none()
+    e.apply(Msg.ShowTab { preview: true })
+    let first = (e.preview ?? Preview {}).mesh.tris.len()
+    e.apply(Msg.ShowTab { preview: false })
+    e.apply(Msg.StepsDown)
+    assert e.preview_dirty
+    e.apply(Msg.ShowTab { preview: true })
+    assert !e.preview_dirty
+    assert (e.preview ?? Preview {}).mesh.tris.len() < first
+}
+
+test "dragging on the 3D stage through the real UI rotates the model" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.ShowTab { preview: true })
+    let w = ui.Scene.open<Msg>(512, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let yaw0 = s.orbit.yaw
+    w.input_with(mut s, .Down { x: 300.0, y: 300.0 }, draw, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Move { x: 350.0, y: 300.0 }, draw, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Up { x: 350.0, y: 300.0 }, draw, on)
+    assert std.f64.abs(s.orbit.yaw - (yaw0 + 0.5)) < 0.000001
+}
+
+test "toolbar tab buttons switch tabs" {
+    let s = Editor.new(Profile.sample())
+    let w = ui.Scene.open<Msg>(512, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("toolbar").child("tabs").child("preview") }, draw, on)
+    assert s.preview_tab
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("toolbar").child("tabs").child("profile") }, draw, on)
+    assert !s.preview_tab
+}

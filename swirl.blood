@@ -1,0 +1,159 @@
+namespace lathe
+
+/// Cross-section shape of the creases.
+@derive(Copy, Eq, Show, std.Json)
+pub enum CreaseShape {
+    /// Soft rounded ridges and grooves (a sine wave around the slice).
+    Flutes
+    /// Flat faces with sharp edges: each slice blends toward a regular polygon.
+    Facets
+    /// Sharp V-shaped grooves between rounded ridges.
+    Creases
+}
+
+/// How the twist is spread over the height.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Easing { Linear, EaseInOut }
+
+/// Twisted creases from the bottom of the solid to the top.
+///
+/// At normalised height t (0 bottom, 1 top) and angle θ the radius is
+/// r₀(h) · m(creases · (θ − twist·ease(t))), with groove depth `depth` (fraction of the
+/// local radius) faded to zero over the bottom `fade_bottom` and top `fade_top` fractions
+/// of the height.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Swirl {
+    pub enabled: bool = false
+    pub creases: u64 = 8
+    pub twist_deg: f64 = 90.0
+    pub depth: f64 = 0.10
+    pub shape: CreaseShape = .Flutes
+    pub easing: Easing = .Linear
+    pub fade_bottom: f64 = 0.0
+    pub fade_top: f64 = 0.0
+}
+
+pub const MIN_CREASES: u64 = 2
+pub const MAX_CREASES: u64 = 64
+pub const MAX_DEPTH: f64 = 0.5
+pub const MAX_TWIST_DEG: f64 = 720.0
+pub const MAX_FADE: f64 = 0.5
+
+/// Settings clamped to their legal ranges.
+pub fn Swirl.clamped(s: Swirl) -> Swirl {
+    Swirl {
+        creases: std.num.clamp(s.creases, MIN_CREASES, MAX_CREASES)
+        twist_deg: std.f64.max(std.f64.min(s.twist_deg, MAX_TWIST_DEG), -MAX_TWIST_DEG)
+        depth: std.f64.max(std.f64.min(s.depth, MAX_DEPTH), 0.0)
+        fade_bottom: std.f64.max(std.f64.min(s.fade_bottom, MAX_FADE), 0.0)
+        fade_top: std.f64.max(std.f64.min(s.fade_top, MAX_FADE), 0.0)
+        ..s
+    }
+}
+
+/// True when the swirl actually changes the solid.
+pub fn Swirl.active(s: Swirl) -> bool { s.enabled && s.depth > 0.0 }
+
+/// Steps around, rounded up to a multiple of 2·creases so every ridge and groove centre
+/// lands on a mesh column (keeps Facets edges and Creases valleys sharp).
+pub fn Swirl.steps_for(s: Swirl, steps: u64) -> u64 {
+    let n = std.num.max(steps, 3)
+    if !s.active() { return n }
+    let unit = 2 * s.clamped().creases
+    (n + unit - 1) / unit * unit
+}
+
+/// Twist (radians) at normalised height t.
+pub fn Swirl.twist_at(s: Swirl, t: f64) -> f64 {
+    if !s.active() { return 0.0 }
+    let e = match s.easing {
+        Easing.Linear => t
+        Easing.EaseInOut => t * t * (3.0 - 2.0 * t)
+    }
+    s.clamped().twist_deg * std.f64.PI / 180.0 * e
+}
+
+/// Groove depth at normalised height t, after the end fades (smooth ramps).
+pub fn Swirl.depth_at(s: Swirl, t: f64) -> f64 {
+    if !s.active() { return 0.0 }
+    let c = s.clamped()
+    let k: f64 = 1.0
+    if c.fade_bottom > 0.0 && t < c.fade_bottom { k = std.f64.min(k, smooth(t / c.fade_bottom)) }
+    if c.fade_top > 0.0 && t > 1.0 - c.fade_top { k = std.f64.min(k, smooth((1.0 - t) / c.fade_top)) }
+    c.depth * k
+}
+
+priv fn smooth(x: f64) -> f64 {
+    let t = std.f64.max(std.f64.min(x, 1.0), 0.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Radius multiplier at crease phase `u` (radians; 2π per crease, ridge at u = 0) for a
+/// groove depth `d`.
+pub fn Swirl.multiplier(s: Swirl, u: f64, d: f64) -> f64 {
+    if d <= 0.0 { return 1.0 }
+    let k = s.clamped().creases.to_f64()
+    match s.shape {
+        // Ridge 1, groove 1 − d; mean radius below 1 keeps the outer size at the profile.
+        CreaseShape.Flutes => 1.0 - d / 2.0 + d / 2.0 * std.f64.cos(u)
+        // Corners on the profile radius; faces sink toward a regular k-gon, reaching a true
+        // polygon once d reaches its own depth 1 − cos(π/k).
+        CreaseShape.Facets => {
+            let half = std.f64.PI / k
+            // Slice angle from the nearest face centre (u = π), within ±π/k.
+            let from_face = u - std.f64.PI
+            let wrapped = (from_face - 2.0 * std.f64.PI * std.f64.round(from_face / (2.0 * std.f64.PI))) / k
+            let poly = std.f64.cos(half) / std.f64.cos(wrapped)
+            let w = std.f64.min(d / (1.0 - std.f64.cos(half)), 1.0)
+            1.0 - w + w * poly
+        }
+        // Rounded ridges, sharp V valleys at u = π.
+        CreaseShape.Creases => 1.0 - d + d * std.f64.abs(std.f64.cos(u / 2.0))
+    }
+}
+
+/// Normalised height of `y` between `lo` and `hi`.
+pub fn norm_height(y: f64, lo: f64, hi: f64) -> f64 {
+    if hi - lo <= 0.000000001 { return 0.0 }
+    (y - lo) / (hi - lo)
+}
+
+/// Lowest and highest y of a polyline.
+pub fn height_range(pts: [math.DVec2]) -> (f64, f64) {
+    let lo = pts[0].y
+    let hi = pts[0].y
+    for p in pts {
+        lo = std.f64.min(lo, p.y)
+        hi = std.f64.max(hi, p.y)
+    }
+    (lo, hi)
+}
+
+/// Ring budgets for the twist: exports place rings wherever needed (up to a safety limit);
+/// live editing and the preview cap them so sliders stay responsive.
+pub const EXPORT_TWIST_RINGS: f64 = 2000.0
+pub const LIVE_TWIST_RINGS: f64 = 360.0
+
+/// Adds profile points where neighbours would turn more than one column (2π / n), so
+/// twisted quads stay close to flat and triangles don't shear; at most about `max_rings`
+/// rings are added for the whole twist (counting the fastest part of an eased twist).
+pub fn Swirl.refine(s: Swirl, pts: [math.DVec2], n: u64, max_rings: f64) -> Vec<math.DVec2> {
+    if !s.active() || pts.len() < 2 { return pts.to_vec() }
+    let (lo, hi) = height_range(pts)
+    // Peak twist rate: ease in-out is 1.5× the linear rate at mid-height.
+    let peak = std.f64.abs(s.twist_at(1.0)) * (if s.easing == .EaseInOut { 1.5 } else { 1.0 })
+    let limit = std.f64.max(2.0 * std.f64.PI / n.to_f64(), peak / max_rings)
+    let out: Vec<math.DVec2> = [pts[0]]
+    for i in 1..pts.len() {
+        let a = pts[i - 1]
+        let b = pts[i]
+        // Bound each piece's turn by the peak rate times its height span, so pieces stay
+        // within `limit` even where an eased twist speeds up inside the segment.
+        let span = std.f64.abs(norm_height(b.y, lo, hi) - norm_height(a.y, lo, hi))
+        let pieces = std.num.min(std.f64.floor(span * peak / limit).to_u64() + 1, 4096)
+        for k in 1..=pieces {
+            out.push(a.lerp(b, k.to_f64() / pieces.to_f64()))
+        }
+    }
+    out
+}

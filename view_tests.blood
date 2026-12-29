@@ -1,0 +1,37 @@
+namespace lathe
+
+/// Window position of the drawing area: below the toolbar, inside the body padding.
+priv fn stage_origin() -> (f32, f32) { (16.0, 52.0 + 16.0) }
+
+priv fn frame(s: Editor, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell) {
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "the editor draws, and a real pointer drag on the canvas moves a point" {
+    let s = Editor.new(Profile.sample())
+    let w = ui.Scene.open<Msg>(512, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    frame(s, mut w, mut sh)
+    let (ox, oy) = stage_origin()
+    let p = s.to_screen(s.profile.anchors[3].x, s.profile.anchors[3].y)
+    let x0 = ox + p.x.to_f32()
+    let y0 = oy + p.y.to_f32()
+    w.input_with(mut s, .Down { x: x0, y: y0 }, draw, on)
+    frame(s, mut w, mut sh)
+    w.input_with(mut s, .Move { x: x0 + 18.0, y: y0 }, draw, on)
+    frame(s, mut w, mut sh)
+    w.input_with(mut s, .Up { x: x0 + 18.0, y: y0 }, draw, on)
+    frame(s, mut w, mut sh)
+    assert s.sel == .Some(Grab { anchor: 3, part: .Point })
+    assert std.f64.abs(s.profile.anchors[3].x - (16.0 + 18.0 / 4.5)) < 0.05
+    assert s.drag.is_none()
+}
+
+test "toolbar export button requests an export" {
+    let s = Editor.new(Profile.sample())
+    let w = ui.Scene.open<Msg>(512, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    frame(s, mut w, mut sh)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("toolbar").child("export") }, draw, on)
+    assert s.pending == .Export
+}

@@ -1,0 +1,602 @@
+namespace lathe
+
+priv const TOOLBAR_H: f32 = 52.0
+/// Room for the macOS traffic lights inside the unified toolbar.
+priv const TRAFFIC_LIGHTS_W: f32 = 84.0
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+priv fn rgba(hex: u32, a: f32) -> ui.Color { ui.Color.from_rgb(hex, a) }
+
+priv fn stroke(width: f32, ink: ui.Color) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND }
+}
+
+priv fn cpt(p: math.DVec2) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x.to_f32(), p.y.to_f32()) }
+
+/// Root view: toolbar on top, the drawing area and an info sidebar below.
+pub fn draw(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let root = v.style(ui.Style { bg: .Some(t.bg) })
+    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        toolbar(e, mut v)
+        let body = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+        v.row("body", ui.Box { h: .Fill, gap: 16.0, style: body }) { mut v =>
+            if e.preview_tab { stage_3d(e, mut v) } else { stage(e, mut v) }
+            sidebar(e, mut v)
+        }
+        status_bar(e, mut v)
+    }
+}
+
+priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let bar = v.style(ui.Style {
+        bg: .Some(t.surface)
+        border_w: 1.0
+        border: .Some(t.border)
+        pad: ui.Insets { left: TRAFFIC_LIGHTS_W, top: 0.0, right: 12.0, bottom: 0.0, specified: true }
+    })
+    v.row("toolbar", ui.Box { h: .Fixed { pt: TOOLBAR_H }, align: .Center, gap: 6.0, style: bar }) { mut v =>
+        let title = v.style(ui.Style { font: ui.Font.sized(15.0, 1u8) })
+        v.text("title", "Lathe", title)
+        v.spacer("gap", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
+        tab_switch(e, mut v)
+        v.spacer("gap2", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
+        v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
+        v.button_styled("reset", "New", btn(mut v, false), Msg.Reset)
+        v.button_styled("save", "Save profile", btn(mut v, false), Msg.Save)
+        v.button_styled("export", "Export STL", btn(mut v, true), Msg.Export)
+    }
+}
+
+/// Segmented "Profile | 3D Preview" control.
+priv fn tab_switch(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let track = v.style(ui.Style { bg: .Some(t.bg), radius: 8.0, pad: ui.Insets.all(2.0) })
+    v.row("tabs", ui.Box { w: .Hug, gap: 2.0, style: track }) { mut v =>
+        v.button_styled("profile", "Profile", tab_style(mut v, !e.preview_tab), Msg.ShowTab { preview: false })
+        v.button_styled("preview", "3D Preview", tab_style(mut v, e.preview_tab), Msg.ShowTab { preview: true })
+    }
+}
+
+priv fn tab_style(mut v: ui.View<Msg>, active: bool) -> ui.StyleId {
+    // Selected: gold chip with dark text; unselected: dark chip with muted text, so the
+    // choice reads the same on the black toolbar and the brown sidebar.
+    let t = palette()
+    let bg = if active { t.accent } else { rgb(HP_CANVAS) }
+    v.style(ui.Style {
+        pad: ui.Insets.xy(12.0, 4.0)
+        radius: 6.0
+        bg: .Some(bg)
+        hover_bg: .Some(if active { rgb(HP_LIGHT_GOLD) } else { ui.Color.over_srgb(bg, t.text, 0.10) })
+        color: .Some(if active { rgb(HP_BLACK) } else { t.muted })
+        font: ui.Font.sized(12.0, if active { 1u8 } else { 0u8 })
+    })
+}
+
+/// The 3D tab: the revolved solid, shaded, rotated by dragging.
+priv fn stage_3d(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let frame = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, border_w: 1.0, border: .Some(t.border), clip_children: true })
+    v.stack("stage3d", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: frame }) { mut v =>
+        if e.preview is .Some(pv) {
+            v.col("mesh", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H } }) { mut v =>
+                let _ = pv
+                v.tris(e.shot.view_of())
+            }
+            let note = v.style(ui.Style { color: .Some(rgb(HP_MUTED)), font: ui.Font.sized(11.0, 0u8), pad: ui.Insets.all(10.0) })
+            v.col("detail_note", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+                v.text("detail", detail_note(e), note)
+            }
+        } else {
+            let msg = v.style(ui.Style { color: .Some(rgb(HP_ERROR)), font: ui.Font.sized(14.0, 0u8) })
+            v.col("none", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, align: .Center, justify: .Center }) { mut v =>
+                v.text("msg", "Fix the curve in the Profile tab to see the solid", msg)
+            }
+        }
+        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("input", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: clear })
+        v.on_drag { ev =>
+            match ev.kind {
+                ui.DragKind.Start => .Some(Msg.Orbit { dx: 0.0, dy: 0.0, start: true })
+                ui.DragKind.Move => .Some(Msg.Orbit { dx: ev.x - ev.start_x, dy: ev.y - ev.start_y, start: false })
+                _ => .Some(Msg.OrbitEnd)
+            }
+        }
+    }
+}
+
+/// What the 3D tab is showing: the exact export mesh, or the light preview and why.
+priv fn detail_note(e: Editor) -> str {
+    let n = std.text.show(e.info.triangles)
+    let size = human_size(stl_size(e.info.triangles))
+    if e.shot_full { return "Full detail: $n triangles (≈ $size STL), exactly as exported" }
+    if e.info.triangles > FULL_PREVIEW_MAX_TRIS { return "Simplified preview: the export ($n triangles, ≈ $size) is too large to show in full" }
+    if e.full.is_some() { return "Simplified while rotating; full detail when you let go" }
+    "Simplified preview; full detail in a moment"
+}
+
+priv fn btn(mut v: ui.View<Msg>, primary: bool) -> ui.StyleId {
+    let t = palette()
+    let base = if primary { t.accent } else { t.surface }
+    v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 5.0)
+        radius: 6.0
+        bg: .Some(base)
+        hover_bg: .Some(ui.Color.over_srgb(base, t.text, 0.10))
+        pressed_bg: .Some(ui.Color.over_srgb(base, t.text, 0.18))
+        color: .Some(if primary { rgb(HP_BLACK) } else { t.text })
+        font: ui.Font.sized(12.0, if primary { 1u8 } else { 0u8 })
+    })
+}
+
+/// The drawing area: grid, mirrored silhouette, curve and handles as stacked canvases,
+/// with a transparent layer on top that turns presses and drags into messages.
+priv fn stage(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let frame = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, border_w: 1.0, border: .Some(t.border), clip_children: true })
+    let size = ui.Size { w: CANVAS_W, h: CANVAS_H }
+    v.stack("stage", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: frame }) { mut v =>
+        v.canvas_static("grid", size) { mut c => paint_grid(e, mut c) }
+        v.canvas_static("shape", size) { mut c => paint_shape(e, mut c) }
+        if e.profile.swirl.active() {
+            v.canvas_static("grooves", size) { mut c => paint_grooves(e, mut c) }
+        }
+        if e.profile.pattern.active() {
+            v.canvas_static("relief", size) { mut c => paint_relief(e, mut c) }
+        }
+        v.canvas_static("handles", size) { mut c => paint_handles(e, mut c) }
+        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("input", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: clear })
+        v.on_drag { ev =>
+            let x = ev.x - ev.rect.x
+            let y = ev.y - ev.rect.y
+            match ev.kind {
+                ui.DragKind.Start => .Some(Msg.Press { x, y })
+                ui.DragKind.Move => .Some(Msg.DragTo { x, y })
+                _ => .Some(Msg.Release)
+            }
+        }
+        if e.menu is .Some(m) { context_menu(e, m, mut v) }
+    }
+    // Right-clicks are handled on the stage container: secondary presses on the drag layer
+    // (or the menu's backdrop) travel up to the nearest `on_input`, which is this one.
+    v.on_input { move ev => right_click(ev) }
+}
+
+/// Secondary-button presses open the context menu; everything else passes through to the
+/// drag handler. `ev.x`/`ev.y` are already relative to the node.
+priv fn right_click(ev: ui.InputEvent) -> ui.Reply<Msg> {
+    match ev.kind {
+        ui.InputKind.Down { button, .. } => {
+            if button is .Right { .Send(Msg.Context { x: ev.x, y: ev.y }) } else { .Pass }
+        }
+        _ => .Pass
+    }
+}
+
+priv const MENU_W: f32 = 200.0
+priv const MENU_ITEM_H: f32 = 28.0
+
+/// The right-click menu, drawn at the click (kept inside the canvas), over a transparent
+/// backdrop: a left click outside closes it, a right click outside reopens it there.
+priv fn context_menu(e: Editor, m: ContextMenu, mut v: ui.View<Msg>) {
+    let t = palette()
+    let items = e.menu_items()
+    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.rect("menu_backdrop", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: clear })
+    v.on_click(Msg.CloseMenu)
+    let h = 8.0 + MENU_ITEM_H * items.len().to_f32()
+    let x = std.f32.min(m.x.to_f32() + 2.0, CANVAS_W - MENU_W - 6.0)
+    let y = std.f32.min(m.y.to_f32() + 2.0, CANVAS_H - h - 6.0)
+    let place = v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true } })
+    v.col("menu_place", ui.Box { w: .Fill, h: .Fill, style: place }) { mut v =>
+        let panel = v.style(ui.Style {
+            bg: .Some(rgb(HP_BROWN))
+            border_w: 1.0
+            border: .Some(t.border)
+            radius: 8.0
+            pad: ui.Insets.all(4.0)
+            shadow_blur: 16.0
+            shadow_dy: 6.0
+            shadow_alpha: 0.4
+            fade_enter: true
+        })
+        v.col("menu", ui.Box { w: .Fixed { pt: MENU_W }, style: panel }) { mut v =>
+            v.key(.Escape, ui.Mods {}, Msg.CloseMenu)
+            for i in 0..items.len() {
+                let (item, label) = items[i]
+                let danger = item == MenuItem.Delete
+                let st = v.style(ui.Style {
+                    pad: ui.Insets.xy(10.0, 6.0)
+                    radius: 5.0
+                    bg: .Some(ui.Color.clear())
+                    hover_bg: .Some(if danger { rgba(HP_ERROR, 0.20) } else { rgba(HP_GOLD, 0.22) })
+                    pressed_bg: .Some(if danger { rgba(HP_ERROR, 0.30) } else { rgba(HP_GOLD, 0.36) })
+                    color: .Some(if danger { rgb(HP_ERROR) } else { t.text })
+                    font: ui.Font.sized(13.0, 0u8)
+                })
+                v.button_box("item_$i", label, .Fill, .Fixed { pt: MENU_ITEM_H }, st, Msg.MenuPick { item })
+            }
+        }
+    }
+}
+
+/// Grid spacing in mm that keeps lines at least ~24 pt apart.
+pub fn grid_step(scale: f64) -> f64 {
+    if scale * 5.0 >= 24.0 { return 5.0 }
+    if scale * 10.0 >= 24.0 { return 10.0 }
+    if scale * 20.0 >= 24.0 { return 20.0 }
+    50.0
+}
+
+priv fn paint_grid(e: Editor, mut c: ui.canvas.Ctx) {
+    let w = CANVAS_W.to_f64()
+    let h = CANVAS_H.to_f64()
+    let step = grid_step(e.scale)
+    let lo = e.to_world(0.0, h)
+    let hi = e.to_world(w, 0.0)
+    let minor = stroke(1.0, rgba(HP_TEXT, 0.05))
+    let major = stroke(1.0, rgba(HP_TEXT, 0.10))
+    let gx = std.f64.floor(lo.x / step) * step
+    loop {
+        if gx > hi.x { break }
+        let sx = e.to_screen(gx, 0.0).x
+        let is_major = std.f64.abs(std.f64.round(gx / step)) % 5.0 == 0.0
+        c.line(cpt(math.DVec2.new(sx, 0.0)), cpt(math.DVec2.new(sx, h)), if is_major { major } else { minor })
+        gx += step
+    }
+    let gy = std.f64.floor(lo.y / step) * step
+    loop {
+        if gy > hi.y { break }
+        let sy = e.to_screen(0.0, gy).y
+        let is_major = std.f64.abs(std.f64.round(gy / step)) % 5.0 == 0.0
+        c.line(cpt(math.DVec2.new(0.0, sy)), cpt(math.DVec2.new(w, sy)), if is_major { major } else { minor })
+        gy += step
+    }
+    // Axes: x (radius) horizontal, y (the axis of revolution) vertical and highlighted.
+    let o = e.to_screen(0.0, 0.0)
+    c.line(cpt(math.DVec2.new(0.0, o.y)), cpt(math.DVec2.new(w, o.y)), stroke(1.5, rgba(HP_TEXT, 0.35)))
+    let axis = ui.canvas.StrokeStyle { width: 1.5, ink: rgba(HP_LIGHT_GOLD, 0.8), dash_period: 10.0, dash_duty: 0.6 }
+    c.line(cpt(math.DVec2.new(o.x, 0.0)), cpt(math.DVec2.new(o.x, h)), axis)
+}
+
+priv fn paint_shape(e: Editor, mut c: ui.canvas.Ctx) {
+    let p = e.profile
+    let n = p.anchors.len()
+    if n == 0 { return }
+    let bad = e.info.problem.is_some()
+    let ink = if bad { rgb(HP_ERROR) } else { rgb(HP_GOLD) }
+    let ghost = if bad { rgba(HP_ERROR, 0.30) } else { rgba(HP_GOLD, 0.35) }
+    // Mirrored half first (the silhouette's left side), then the editable right side.
+    for i in 0..p.segments() {
+        let (p0, c1, c2, p1) = p.controls(i)
+        c.cubic_bezier(cpt(e.to_screen(-p0.x, p0.y)), cpt(e.to_screen(-c1.x, c1.y)), cpt(e.to_screen(-c2.x, c2.y)), cpt(e.to_screen(-p1.x, p1.y)), stroke(1.5, ghost))
+    }
+    for i in 0..p.segments() {
+        let (p0, c1, c2, p1) = p.controls(i)
+        c.cubic_bezier(cpt(e.to_screen(p0.x, p0.y)), cpt(e.to_screen(c1.x, c1.y)), cpt(e.to_screen(c2.x, c2.y)), cpt(e.to_screen(p1.x, p1.y)), stroke(2.5, ink))
+    }
+    // Cap lines across the full width at ends that are off the axis.
+    if n >= 2 {
+        let a = p.anchors[0]
+        let b = p.anchors[n - 1]
+        let cap = stroke(1.5, ghost)
+        if a.x > AXIS_EPS { c.line(cpt(e.to_screen(-a.x, a.y)), cpt(e.to_screen(a.x, a.y)), cap) }
+        if b.x > AXIS_EPS { c.line(cpt(e.to_screen(-b.x, b.y)), cpt(e.to_screen(b.x, b.y)), cap) }
+    }
+}
+
+/// Dashed line where the groove bottoms fall (radius × (1 − depth) at each height).
+priv fn paint_grooves(e: Editor, mut c: ui.canvas.Ctx) {
+    let pts = e.profile.polyline()
+    if pts.len() < 2 { return }
+    let s = e.profile.swirl
+    let (lo, hi) = height_range(pts)
+    // At most ~120 pieces per side to stay inside one canvas's stroke budget.
+    let stride = std.num.max(pts.len() / 120, 1)
+    let st = ui.canvas.StrokeStyle { width: 1.0, ink: rgba(HP_LIGHT_GOLD, 0.55), dash_period: 6.0, dash_duty: 0.5 }
+    let prev = pts[0]
+    let i = stride
+    loop {
+        let q = if i >= pts.len() { pts[pts.len() - 1] } else { pts[i] }
+        let mp = 1.0 - s.depth_at(norm_height(prev.y, lo, hi))
+        let mq = 1.0 - s.depth_at(norm_height(q.y, lo, hi))
+        c.line(cpt(e.to_screen(prev.x * mp, prev.y)), cpt(e.to_screen(q.x * mq, q.y)), st)
+        c.line(cpt(e.to_screen(-prev.x * mp, prev.y)), cpt(e.to_screen(-q.x * mq, q.y)), st)
+        if i >= pts.len() { break }
+        prev = q
+        i += stride
+    }
+}
+
+/// Dashed line at the pattern's reach: tile tops for Outset, the bottom of the cut for Inset
+/// (scaled by the fades and the wall factor, so flat parts show none).
+priv fn paint_relief(e: Editor, mut c: ui.canvas.Ctx) {
+    let pts = e.profile.polyline()
+    if pts.len() < 2 { return }
+    let p = e.profile.pattern.clamped()
+    let (lo, hi) = height_range(pts)
+    let (_, wall) = frames(pts)
+    let reached: Vec<math.DVec2> = []
+    for i in 0..pts.len() {
+        let q = pts[i]
+        let d = p.depth_mm * wall[i] * p.fade_at(norm_height(q.y, lo, hi))
+        let off = if p.relief == .Outset { d } else { -std.f64.min(d, MAX_INSET_FRACTION * q.x) }
+        reached.push(math.DVec2.new(q.x + off, q.y))
+    }
+    let stride = std.num.max(pts.len() / 120, 1)
+    let st = ui.canvas.StrokeStyle { width: 1.0, ink: rgba(HP_MUTED, 0.85), dash_period: 5.0, dash_duty: 0.5 }
+    let prev = reached[0]
+    let i = stride
+    loop {
+        let k = std.num.min(i, pts.len() - 1)
+        let q = reached[k]
+        c.line(cpt(e.to_screen(prev.x, prev.y)), cpt(e.to_screen(q.x, q.y)), st)
+        c.line(cpt(e.to_screen(-prev.x, prev.y)), cpt(e.to_screen(-q.x, q.y)), st)
+        if k == pts.len() - 1 { break }
+        prev = q
+        i += stride
+    }
+}
+
+priv fn paint_handles(e: Editor, mut c: ui.canvas.Ctx) {
+    let p = e.profile
+    let sel_ix = if e.sel is .Some(g) { g.anchor } else { std.u64.MAX }
+    if sel_ix < p.anchors.len() {
+        let a = p.anchors[sel_ix]
+        let at = e.to_screen(a.x, a.y)
+        let arm = stroke(1.0, rgba(HP_TEXT, 0.6))
+        if a.in_dx != 0.0 || a.in_dy != 0.0 {
+            let h = e.to_screen(a.x + a.in_dx, a.y + a.in_dy)
+            c.line(cpt(at), cpt(h), arm)
+            dot(mut c, h, 4.0, rgb(HP_TEXT))
+        }
+        if a.out_dx != 0.0 || a.out_dy != 0.0 {
+            let h = e.to_screen(a.x + a.out_dx, a.y + a.out_dy)
+            c.line(cpt(at), cpt(h), arm)
+            dot(mut c, h, 4.0, rgb(HP_TEXT))
+        }
+    }
+    for i in 0..p.anchors.len() {
+        let a = p.anchors[i]
+        let at = e.to_screen(a.x, a.y)
+        if i == sel_ix {
+            dot(mut c, at, 7.0, rgb(HP_LIGHT_GOLD))
+            dot(mut c, at, 3.5, rgb(HP_CANVAS))
+        } else {
+            dot(mut c, at, 5.5, rgb(HP_TEXT))
+        }
+    }
+}
+
+/// A filled disc: a full arc whose stroke width covers the radius.
+priv fn dot(mut c: ui.canvas.Ctx, at: math.DVec2, radius: f32, ink: ui.Color) {
+    c.arc(cpt(at), radius / 2.0, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { width: radius, ink })
+}
+
+priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let panel = v.style(ui.Style { bg: .Some(t.surface), radius: 8.0, border_w: 1.0, border: .Some(t.border), clip_children: true })
+    v.scroll("side_scroll", ui.Box { w: .Fill, h: .Fixed { pt: CANVAS_H }, style: panel }) { mut v =>
+    let inner = v.style(ui.Style { pad: ui.Insets.all(14.0) })
+    v.col("side", ui.Box { w: .Fill, gap: 10.0, style: inner }) { mut v =>
+        let h = v.style(ui.Style { font: ui.Font.sized(13.0, 1u8) })
+        let label = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, 0u8) })
+        let value = v.style(ui.Style { font: ui.Font { size_pt: 13.0, tabular_digits: true } })
+        v.text("h_solid", "Solid", h)
+        if e.info.problem.is_none() {
+            stat(mut v, "vol", "Volume", "${fmt_mm(e.info.volume_mm3 / 1000.0)} cm³", label, value)
+            stat(mut v, "dia", "Max diameter", "${fmt_mm(e.info.diameter_mm)} mm", label, value)
+            stat(mut v, "hgt", "Height", "${fmt_mm(e.info.height_mm)} mm", label, value)
+            stat(mut v, "tri", "Triangles", "${e.info.triangles}", label, value)
+        } else {
+            v.text("na", "—", label)
+        }
+        divider(mut v, "rule1")
+        v.text("h_mesh", "Mesh", h)
+        v.row("steps", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+            v.text("l", "Steps around", label)
+            v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+            v.button_styled("dn", "−", btn(mut v, false), Msg.StepsDown)
+            v.text("n", "${e.profile.steps}", value)
+            v.button_styled("up", "+", btn(mut v, false), Msg.StepsUp)
+        }
+        v.row("zoom", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+            v.text("l", "Grid ${fmt_mm(grid_step(e.scale))} mm", label)
+            v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+            v.button_styled("out", "−", btn(mut v, false), Msg.ZoomOut)
+            v.button_styled("in", "+", btn(mut v, false), Msg.ZoomIn)
+        }
+        divider(mut v, "rule_fx")
+        effects(e, mut v, h, label, value)
+        divider(mut v, "rule_pat")
+        pattern_section(e, mut v, label, value)
+        divider(mut v, "rule2")
+        v.text("h_help", "How to", h)
+        if e.preview_tab {
+            v.text("help1", "Drag the model to rotate it.", label)
+            v.text("help2", "When edits settle, the preview shows the exact export mesh (up to 1.5M triangles).", label)
+            v.button_styled("reset_view", "Reset view", btn(mut v, false), Msg.ResetView)
+        } else {
+            v.text("help1", "Right-click empty space to add a point (or insert one on the curve).", label)
+            v.text("help2", "Right-click a point to make it smooth/corner or delete it. Drag points; select one to drag its handles.", label)
+            v.text("help3", "x is the radius, the dashed y axis is the axis of revolution. Points near it snap onto it.", label)
+            v.text("help4", "Ends off the axis are closed with flat discs.", label)
+        }
+    }
+    }
+}
+
+/// The Effects section: swirl on/off, shape, sliders for creases, twist, depth and fades.
+priv fn effects(e: Editor, mut v: ui.View<Msg>, h: ui.StyleId, label: ui.StyleId, value: ui.StyleId) {
+    let s = e.profile.swirl
+    v.text("h_fx", "Effects", h)
+    effect_header(mut v, "swirl", "Swirl creases", e.swirl_open, s.enabled, Msg.ToggleSection { section: .Swirl }, Msg.SwirlOn { on: !s.enabled })
+    if !e.swirl_open { return }
+    let dim = v.style(ui.Style { opacity: if s.enabled { 1.0 } else { 0.45 } })
+    v.col("swirl_body", ui.Box { w: .Fill, gap: 8.0, style: dim }) { mut v =>
+        v.row("shape", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+            v.button_styled("flutes", "Flutes", tab_style(mut v, s.shape == .Flutes), Msg.SetShape { shape: .Flutes })
+            v.button_styled("facets", "Facets", tab_style(mut v, s.shape == .Facets), Msg.SetShape { shape: .Facets })
+            v.button_styled("creases", "Creases", tab_style(mut v, s.shape == .Creases), Msg.SetShape { shape: .Creases })
+        }
+        let w: f32 = 290.0
+        editable(e, mut v, "l_n", "Creases", "${s.creases}", .Creases, label, value)
+        slider(mut v, "creases_n", "Creases", s.creases.to_f32(), ui.kit.SliderSpec { min: 2.0, max: 64.0, step: 1.0, width: w }) { x => Msg.SetCreases { n: x } }
+        editable(e, mut v, "l_tw", "Twist", "${std.f64.round(s.twist_deg).to_i64()}°", .Twist, label, value)
+        slider(mut v, "twist", "Twist", s.twist_deg.to_f32(), ui.kit.SliderSpec { min: -720.0, max: 720.0, step: 5.0, width: w }) { x => Msg.SetTwist { deg: x } }
+        let depth_note = if s.shape == .Facets { " (flat at ${pct(1.0 - std.f64.cos(std.f64.PI / s.creases.to_f64()))})" } else { "" }
+        editable(e, mut v, "l_d", "Depth", "${pct(s.depth)}$depth_note", .SwirlDepth, label, value)
+        slider(mut v, "depth", "Depth", (s.depth * 100.0).to_f32(), ui.kit.SliderSpec { min: 0.0, max: 50.0, step: 1.0, width: w }) { x => Msg.SetDepth { pct: x } }
+        v.row("easing", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+            v.text("l", "Twist easing  ", label)
+            v.button_styled("lin", "Linear", tab_style(mut v, s.easing == .Linear), Msg.SetEasing { easing: .Linear })
+            v.button_styled("ease", "Ease in-out", tab_style(mut v, s.easing == .EaseInOut), Msg.SetEasing { easing: .EaseInOut })
+        }
+        editable(e, mut v, "l_fb", "Fade at bottom", pct(s.fade_bottom), .SwirlFadeBottom, label, value)
+        slider(mut v, "fade_b", "Fade at bottom", (s.fade_bottom * 100.0).to_f32(), ui.kit.SliderSpec { min: 0.0, max: 50.0, step: 1.0, width: w }) { x => Msg.SetFadeBottom { pct: x } }
+        editable(e, mut v, "l_ft", "Fade at top", pct(s.fade_top), .SwirlFadeTop, label, value)
+        slider(mut v, "fade_t", "Fade at top", (s.fade_top * 100.0).to_f32(), ui.kit.SliderSpec { min: 0.0, max: 50.0, step: 1.0, width: w }) { x => Msg.SetFadeTop { pct: x } }
+    }
+}
+
+/// An effect's header: the name (with a chevron) shows or hides its controls; only the
+/// switch on the right turns the effect on or off.
+priv fn effect_header(mut v: ui.View<Msg>, key: str, title: str, open: bool, enabled: bool, toggle_open: Msg, toggle_on: Msg) {
+    let t = palette()
+    let st = v.style(ui.Style {
+        // Same vertical padding as the kit switch, so the title centres on the track.
+        pad: ui.Insets { left: 0.0, top: 12.0, right: 6.0, bottom: 12.0, specified: true }
+        radius: 6.0
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.over_srgb(t.surface, t.text, 0.06))
+        color: .Some(t.text)
+        font: ui.Font.sized(13.0, 1u8)
+        text_align: .Some(.Left)
+    })
+    let chevron = if open { "▾" } else { "▸" }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center }) { mut v =>
+        v.button_box("title", "$chevron  $title", .Fill, .Fill, st, toggle_open.clone())
+        v.col("switch", ui.Box { w: .Fixed { pt: 64.0 }, h: .Fill }) { mut v =>
+            switch(mut v, "on", "", enabled, toggle_on.clone())
+        }
+    }
+}
+
+/// The Pattern part of Effects: tiles over the surface.
+priv fn pattern_section(e: Editor, mut v: ui.View<Msg>, label: ui.StyleId, value: ui.StyleId) {
+    let p = e.profile.pattern
+    effect_header(mut v, "pattern", "Surface pattern", e.pattern_open, p.enabled, Msg.ToggleSection { section: .Pattern }, Msg.PatternOn { on: !p.enabled })
+    if !e.pattern_open { return }
+    let dim = v.style(ui.Style { opacity: if p.enabled { 1.0 } else { 0.45 } })
+    v.col("pattern_body", ui.Box { w: .Fill, gap: 8.0, style: dim }) { mut v =>
+        v.row("pshape", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+            v.button_styled("diamonds", "Diamonds", tab_style(mut v, p.shape == .Diamonds), Msg.SetPatternShape { shape: .Diamonds })
+            v.button_styled("hexagons", "Hexagons", tab_style(mut v, p.shape == .Hexagons), Msg.SetPatternShape { shape: .Hexagons })
+        }
+        v.row("relief", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+            v.button_styled("outset", "Outset", tab_style(mut v, p.relief == .Outset), Msg.SetRelief { relief: .Outset })
+            v.button_styled("inset", "Inset", tab_style(mut v, p.relief == .Inset), Msg.SetRelief { relief: .Inset })
+            v.spacer("g", .Fixed { pt: 8.0 }, .Fixed { pt: 0.0 })
+            v.button_styled("invert", "Invert", tab_style(mut v, p.invert), Msg.SetInvert { on: !p.invert })
+        }
+        let w: f32 = 290.0
+        editable(e, mut v, "l_cells", "Cells around", "${p.cells}", .Cells, label, value)
+        slider(mut v, "cells", "Cells around", p.cells.to_f32(), ui.kit.SliderSpec { min: 3.0, max: 96.0, step: 1.0, width: w }) { x => Msg.SetPattern { field: .Cells, value: x } }
+        editable(e, mut v, "l_ratio", "Height ÷ width", ratio_text(p.ratio), .Ratio, label, value)
+        slider(mut v, "ratio", "Height ÷ width", p.ratio.to_f32(), ui.kit.SliderSpec { min: 0.25, max: 4.0, step: 0.05, width: w }) { x => Msg.SetPattern { field: .Ratio, value: x } }
+        editable(e, mut v, "l_gap", "Gap", "${fmt_mm(p.gap_mm)} mm", .Gap, label, value)
+        slider(mut v, "gap", "Gap", p.gap_mm.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 5.0, step: 0.1, width: w }) { x => Msg.SetPattern { field: .Gap, value: x } }
+        editable(e, mut v, "l_pdepth", "Depth", "${fmt_mm(p.depth_mm)} mm", .PatternDepth, label, value)
+        slider(mut v, "pdepth", "Depth", p.depth_mm.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 5.0, step: 0.1, width: w }) { x => Msg.SetPattern { field: .Depth, value: x } }
+        v.text("l_edge", "Edges", label)
+        v.row("edge", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+            v.button_styled("sharp", "Sharp", tab_style(mut v, p.edge == .Sharp), Msg.SetEdge { edge: .Sharp })
+            v.button_styled("bevel", "Bevel", tab_style(mut v, p.edge == .Bevel), Msg.SetEdge { edge: .Bevel })
+            v.button_styled("round", "Round", tab_style(mut v, p.edge == .Round), Msg.SetEdge { edge: .Round })
+            v.button_styled("pillow", "Pillow", tab_style(mut v, p.edge == .Pillow), Msg.SetEdge { edge: .Pillow })
+        }
+        if p.edge == .Bevel || p.edge == .Round {
+            editable(e, mut v, "l_ew", "Edge width", "${fmt_mm(p.edge_mm)} mm", .EdgeWidth, label, value)
+            slider(mut v, "edge_w", "Edge width", p.edge_mm.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 5.0, step: 0.1, width: w }) { x => Msg.SetPattern { field: .EdgeWidth, value: x } }
+        }
+        editable(e, mut v, "l_corner", "Corner rounding", pct(p.corner), .Corner, label, value)
+        slider(mut v, "corner", "Corner rounding", (p.corner * 100.0).to_f32(), ui.kit.SliderSpec { min: 0.0, max: 50.0, step: 1.0, width: w }) { x => Msg.SetPattern { field: .Corner, value: x } }
+        editable(e, mut v, "l_pfb", "Fade at bottom", pct(p.fade_bottom), .PatternFadeBottom, label, value)
+        slider(mut v, "pfade_b", "Fade at bottom", (p.fade_bottom * 100.0).to_f32(), ui.kit.SliderSpec { min: 0.0, max: 50.0, step: 1.0, width: w }) { x => Msg.SetPattern { field: .FadeBottom, value: x } }
+        editable(e, mut v, "l_pft", "Fade at top", pct(p.fade_top), .PatternFadeTop, label, value)
+        slider(mut v, "pfade_t", "Fade at top", (p.fade_top * 100.0).to_f32(), ui.kit.SliderSpec { min: 0.0, max: 50.0, step: 1.0, width: w }) { x => Msg.SetPattern { field: .FadeTop, value: x } }
+        editable(e, mut v, "l_samp", "Detail (samples per cell)", "${p.samples}", .Samples, label, value)
+        slider(mut v, "samples", "Detail", p.samples.to_f32(), ui.kit.SliderSpec { min: 6.0, max: 48.0, step: 1.0, width: w }) { x => Msg.SetPattern { field: .Samples, value: x } }
+        if e.profile.swirl.enabled {
+            switch(mut v, "follow", "Follow swirl twist", p.follow_swirl, Msg.SetFollowSwirl { on: !p.follow_swirl })
+        }
+    }
+}
+
+/// Two decimals ("1.15").
+priv fn ratio_text(r: f64) -> str {
+    let hundredths = std.f64.round(r * 100.0).to_u64()
+    let frac = hundredths % 100
+    "${hundredths / 100}.${if frac < 10 { "0" } else { "" }}$frac"
+}
+
+priv fn pct(f: f64) -> str { "${std.f64.round(f * 100.0).to_u64()}%" }
+
+/// A slider's label and value. Click the value to type one: Enter or Tab applies it, Escape
+/// cancels, and doing anything else applies it too.
+priv fn editable(e: Editor, mut v: ui.View<Msg>, key: str, name: str, val: str, field: Field, label: ui.StyleId, value: ui.StyleId) {
+    let t = palette()
+    let id = v.scope_id().child(key).child("edit")
+    let editing = e.editing == .Some(field)
+    v.row(key, ui.Box { align: .Center, h: .Fixed { pt: 26.0 } }) { mut v =>
+        v.text("k", name, label)
+        v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+        if editing {
+            let st = v.style(ui.Style {
+                bg: .Some(rgb(HP_CANVAS))
+                border_w: 1.0
+                border: .Some(if e.edit_error { rgb(HP_ERROR) } else { rgb(HP_GOLD) })
+                radius: 5.0
+                pad: ui.Insets.xy(6.0, 2.0)
+                color: .Some(t.text)
+                font: ui.Font.sized(12.0, 0u8)
+                text_align: .Some(.Right)
+            })
+            v.field("edit", name, e.edit_text, ui.FieldSpec { w: .Fixed { pt: 96.0 }, h: .Fixed { pt: 24.0 }, style: st }) { move text => Msg.EditText { text } }
+            v.on_key(.Enter, ui.Mods {}, Msg.CommitEdit)
+            v.on_key(.Tab, ui.Mods {}, Msg.CommitEdit)
+            v.on_key(.Escape, ui.Mods {}, Msg.CancelEdit)
+        } else {
+            let st = v.style(ui.Style {
+                pad: ui.Insets.xy(6.0, 2.0)
+                radius: 5.0
+                bg: .Some(ui.Color.clear())
+                hover_bg: .Some(ui.Color.over_srgb(t.surface, t.text, 0.08))
+                color: .Some(t.text)
+                font: ui.Font.sized(12.0, 0u8)
+            })
+            v.button_styled("edit", val, st, Msg.BeginEdit { field, id })
+        }
+    }
+}
+
+priv fn stat(mut v: ui.View<Msg>, key: str, name: str, val: str, label: ui.StyleId, value: ui.StyleId) {
+    v.row(key, ui.Box { align: .Center }) { mut v =>
+        v.text("k", name, label)
+        v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+        v.text("v", val, value)
+    }
+}
+
+priv fn status_bar(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let bar = v.style(ui.Style { bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), pad: ui.Insets.xy(16.0, 0.0) })
+    v.row("status", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, style: bar }) { mut v =>
+        let (text, err) = if e.info.problem is .Some(p) { (p.message(), true) } else { (e.status.clone(), e.status_error) }
+        let st = v.style(ui.Style { color: .Some(if err { rgb(HP_ERROR) } else { t.muted }), font: ui.Font.sized(12.0, 0u8) })
+        v.text("msg", if text.is_empty() { "Ready" } else { text }, st)
+    }
+}

@@ -1,0 +1,100 @@
+namespace lathe
+
+priv fn fx_editor() -> Editor {
+    Editor.new(Profile { swirl: Swirl { enabled: true }, pattern: Pattern { enabled: true }, ..Profile.sample() })
+}
+
+priv fn type_into(mut e: Editor, f: Field, text: str) {
+    e.apply(Msg.BeginEdit { field: f, id: ui.key("x") })
+    e.apply(Msg.EditText { text: text.clone() })
+    e.apply(Msg.CommitEdit)
+}
+
+test "typed text reads numbers with units, signs and decimal commas" {
+    assert parse_typed("12") == .Some(12.0)
+    assert parse_typed(" -37.5 ") == .Some(-37.5)
+    assert parse_typed("1,5 mm") == .Some(1.5)
+    assert parse_typed("12 %") == .Some(12.0)
+    assert parse_typed("90°") == .Some(90.0)
+    assert parse_typed("45 deg") == .Some(45.0)
+    assert parse_typed("abc").is_none()
+    assert parse_typed("").is_none()
+}
+
+test "the box starts with the current value, without units" {
+    let e = fx_editor()
+    e.apply(Msg.BeginEdit { field: .Twist, id: ui.key("x") })
+    assert e.edit_text == "90"
+    e.apply(Msg.BeginEdit { field: .Ratio, id: ui.key("x") })
+    assert e.edit_text == "1.5"
+    e.apply(Msg.BeginEdit { field: .Corner, id: ui.key("x") })
+    assert e.edit_text == "10"
+}
+
+test "typed values apply with finer precision than the sliders, and are clamped" {
+    let e = fx_editor()
+    type_into(mut e, .Twist, "37")
+    assert e.profile.swirl.twist_deg == 37.0
+    type_into(mut e, .Gap, "0.75")
+    assert std.f64.abs(e.profile.pattern.gap_mm - 0.75) < 0.000000001
+    type_into(mut e, .SwirlDepth, "12%")
+    assert std.f64.abs(e.profile.swirl.depth - 0.12) < 0.000000001
+    type_into(mut e, .Cells, "500")
+    assert e.profile.pattern.cells == MAX_CELLS
+    type_into(mut e, .PatternDepth, "-3")
+    assert e.profile.pattern.depth_mm == 0.0
+    type_into(mut e, .Samples, "20")
+    assert e.profile.pattern.samples == 20
+    assert e.editing.is_none()
+}
+
+test "text that isn't a number keeps the box open and marked; Escape drops it" {
+    let e = fx_editor()
+    let before = e.profile.clone()
+    type_into(mut e, .Creases, "lots")
+    assert e.editing == .Some(Field.Creases)
+    assert e.edit_error
+    assert e.profile == before
+    e.apply(Msg.CancelEdit)
+    assert e.editing.is_none()
+    assert e.profile == before
+}
+
+test "doing something else applies the typed value first" {
+    let e = fx_editor()
+    e.apply(Msg.BeginEdit { field: .Twist, id: ui.key("x") })
+    e.apply(Msg.EditText { text: "120" })
+    e.apply(Msg.ShowTab { preview: true })
+    assert e.editing.is_none()
+    assert e.profile.swirl.twist_deg == 120.0
+    // Starting another field also applies the first.
+    e.apply(Msg.BeginEdit { field: .Gap, id: ui.key("x") })
+    e.apply(Msg.EditText { text: "2" })
+    e.apply(Msg.BeginEdit { field: .Cells, id: ui.key("x") })
+    assert e.profile.pattern.gap_mm == 2.0
+    assert e.editing == .Some(Field.Cells)
+}
+
+test "clicking a value opens a focused box; typing and Enter apply it" {
+    let s = fx_editor()
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let row = ui.key("root").child("body").child("side_scroll").child("side").child("swirl_body").child("l_tw")
+    w.input_with(mut s, .Activate { id: row.child("edit") }, draw, on)
+    assert s.editing == .Some(Field.Twist)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // `on` asked for focus: the box is the focused control.
+    assert w.control(row.child("edit")).is_some()
+    s.apply(Msg.EditText { text: "-45" })
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Enter }, draw, on)
+    assert s.editing.is_none()
+    assert s.profile.swirl.twist_deg == -45.0
+}
+
+test "on asks for focus when an edit starts" {
+    let e = fx_editor()
+    let c = on(mut e, Msg.BeginEdit { field: .Gap, id: ui.key("x") }, ui.Cmds.new<Msg>())
+    assert c.len() == 1
+}

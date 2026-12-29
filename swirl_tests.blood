@@ -1,0 +1,269 @@
+namespace lathe
+
+priv fn rel(got: f64, want: f64) -> f64 { std.f64.abs(got - want) / std.f64.abs(want) }
+
+/// A straight-walled cylinder profile (radius 20, height 40), finely sampled so the
+/// twist has rings to work with.
+priv fn tube(swirl: Swirl) -> Profile {
+    Profile {
+        anchors: [
+            Anchor { x: 20.0, y: 0.0 }
+            Anchor { x: 20.0, y: 40.0 }
+        ]
+        samples: 40
+        steps: 128
+        swirl
+    }
+}
+
+priv fn mesh_of(p: Profile) -> Mesh {
+    match solid(p) {
+        .Ok(m) => m
+        .Err(_) => Mesh {}
+    }
+}
+
+/// Mean of m(u)² over one crease period: each slice's area relative to the plain circle.
+priv fn mean_sq(s: Swirl, d: f64) -> f64 {
+    let n: u64 = 20000
+    let acc: f64 = 0.0
+    for i in 0..n {
+        let u = 2.0 * std.f64.PI * (i.to_f64() + 0.5) / n.to_f64()
+        let m = s.multiplier(u, d)
+        acc += m * m
+    }
+    acc / n.to_f64()
+}
+
+test "disabled swirl leaves the solid exactly as before" {
+    let plain = mesh_of(Profile.sample())
+    let off = mesh_of(Profile { swirl: Swirl { enabled: false, depth: 0.3 }, ..Profile.sample() })
+    assert plain.tris.len() == off.tris.len()
+    assert plain.signed_volume() == off.signed_volume()
+}
+
+test "old profile JSON without a swirl section loads with the swirl off" {
+    let p = std.json.decode<Profile>(r#"{"name":"old","anchors":[{"x":5.0,"y":0.0},{"x":5.0,"y":9.0}]}"#)?
+    assert !p.swirl.enabled
+    assert p.swirl == Swirl {}
+}
+
+test "steps round up to a multiple of twice the crease count" {
+    let s = Swirl { enabled: true, creases: 7 }
+    assert s.steps_for(128) == 140
+    assert s.steps_for(14) == 14
+    assert Swirl {}.steps_for(128) == 128
+}
+
+test "multipliers: ridges on the profile radius, grooves at 1 - depth" {
+    for shape in [CreaseShape.Flutes, CreaseShape.Creases] {
+        let s = Swirl { enabled: true, shape }
+        assert std.f64.abs(s.multiplier(0.0, 0.2) - 1.0) < 0.000000001
+        assert std.f64.abs(s.multiplier(std.f64.PI, 0.2) - 0.8) < 0.000000001
+    }
+    // Facets: corners on the radius; at full polygon depth the face centre is cos(pi/k).
+    let f = Swirl { enabled: true, shape: .Facets, creases: 6 }
+    assert std.f64.abs(f.multiplier(0.0, 0.5) - 1.0) < 0.000000001
+    assert std.f64.abs(f.multiplier(std.f64.PI, 0.5) - std.f64.cos(std.f64.PI / 6.0)) < 0.000000001
+}
+
+test "every shape and twist gives a closed, outward solid" {
+    for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
+        for twist in [0.0f64, 90.0, -270.0, 720.0] {
+            let m = mesh_of(tube(Swirl { enabled: true, shape, twist_deg: twist, depth: 0.25 }))
+            assert m.tris.len() > 0
+            assert m.is_closed()
+            assert m.signed_volume() > 0.0
+        }
+    }
+}
+
+test "twisting does not change the volume (each slice is the same shape, rotated)" {
+    for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
+        let straight = mesh_of(tube(Swirl { enabled: true, shape, twist_deg: 0.0, depth: 0.2 })).signed_volume()
+        let twisted = mesh_of(tube(Swirl { enabled: true, shape, twist_deg: 180.0, depth: 0.2 })).signed_volume()
+        assert rel(twisted, straight) < 0.002
+    }
+}
+
+test "untwisted volumes match the slice-area formula" {
+    // A prism of polygon slices: volume = h * (n/2) * sin(2pi/n) * mean r^2 over the
+    // n vertices. With n a multiple of 2k the vertex average equals the analytic mean for
+    // Flutes; check all shapes against the vertex-sampled area directly.
+    for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
+        let s = Swirl { enabled: true, shape, twist_deg: 0.0, depth: 0.2 }
+        let p = tube(s)
+        let n = s.steps_for(p.steps)
+        let area: f64 = 0.0
+        for j in 0..n {
+            let a0 = 2.0 * std.f64.PI * j.to_f64() / n.to_f64()
+            let a1 = 2.0 * std.f64.PI * (j + 1).to_f64() / n.to_f64()
+            let r0 = 20.0 * s.multiplier(8.0 * a0, 0.2)
+            let r1 = 20.0 * s.multiplier(8.0 * a1, 0.2)
+            area += 0.5 * r0 * r1 * std.f64.sin(a1 - a0)
+        }
+        let m = mesh_of(p)
+        assert rel(m.signed_volume(), area * 40.0) < 0.000001
+    }
+}
+
+test "flutes approach the analytic area factor as steps grow" {
+    let s = Swirl { enabled: true, shape: .Flutes, twist_deg: 0.0, depth: 0.3 }
+    // m = 1 - d/2 + (d/2) cos u  =>  mean m^2 = (1 - d/2)^2 + d^2/8.
+    let d = 0.3
+    let want = (1.0 - d / 2.0) * (1.0 - d / 2.0) + d * d / 8.0
+    assert rel(mean_sq(s, d), want) < 0.00001
+    let fine = mesh_of(Profile { steps: 512, ..tube(s) })
+    assert rel(fine.signed_volume(), std.f64.PI * 400.0 * 40.0 * want) < 0.001
+}
+
+test "facets put every polygon corner exactly on a mesh column" {
+    let s = Swirl { enabled: true, shape: .Facets, creases: 6, twist_deg: 0.0, depth: 0.5 }
+    let m = mesh_of(tube(s))
+    let n = s.steps_for(128)
+    // Ring 0 starts at vertex 0; corners every n/6 columns sit at the full radius 20.
+    for c in 0..6u64 {
+        let v = m.verts[c * n / 6]
+        assert std.f64.abs(std.f64.hypot(v.x, v.y) - 20.0) < 0.000000001
+    }
+}
+
+test "twist rotates the top ring by the twist angle" {
+    let s = Swirl { enabled: true, twist_deg: 90.0, depth: 0.1 }
+    let p = tube(s)
+    let m = mesh_of(p)
+    let n = s.steps_for(p.steps)
+    // Top ring is the last n ring vertices before the top cap centre.
+    let top0 = m.verts[m.verts.len() - 2 - n]
+    let ang = std.f64.atan2(top0.y, top0.x)
+    assert std.f64.abs(ang - std.f64.PI / 2.0) < 0.000001
+}
+
+test "twist adds rings so neighbours turn at most one column" {
+    let s = Swirl { enabled: true, twist_deg: 180.0, depth: 0.1 }
+    let pts = tube(s).polyline()
+    let n = s.steps_for(128)
+    let rings = s.refine(pts, n, EXPORT_TWIST_RINGS)
+    assert rings.len() > pts.len()
+    let (lo, hi) = height_range(rings)
+    for i in 1..rings.len() {
+        let turn = std.f64.abs(s.twist_at(norm_height(rings[i].y, lo, hi)) - s.twist_at(norm_height(rings[i - 1].y, lo, hi)))
+        assert turn <= 2.0 * std.f64.PI / n.to_f64() + 0.000000001
+    }
+}
+
+test "live editing caps twist rings; export keeps every ring within one column" {
+    let s = Swirl { enabled: true, twist_deg: 720.0, depth: 0.1, easing: .EaseInOut }
+    let pts = tube(s).polyline()
+    let n = s.steps_for(256)
+    let live = s.refine(pts, n, LIVE_TWIST_RINGS)
+    assert live.len() <= pts.len() + 400
+    let full = s.refine(pts, n, EXPORT_TWIST_RINGS)
+    let (lo, hi) = height_range(full)
+    for i in 1..full.len() {
+        let turn = std.f64.abs(s.twist_at(norm_height(full[i].y, lo, hi)) - s.twist_at(norm_height(full[i - 1].y, lo, hi)))
+        assert turn <= 2.0 * std.f64.PI / n.to_f64() + 0.000000001
+    }
+}
+
+test "the sidebar triangle count matches the exported mesh" {
+    let p = Profile { steps: 256, swirl: Swirl { enabled: true, creases: 12, twist_deg: -720.0, depth: 0.2, shape: .Creases, easing: .EaseInOut, fade_top: 0.15 }, ..Profile.sample() }
+    assert measure(p).triangles == mesh_of(p).tris.len()
+    assert measure(Profile.sample()).triangles == mesh_of(Profile.sample()).tris.len()
+}
+
+test "end fades flatten the creases at the bottom and top" {
+    let s = Swirl { enabled: true, depth: 0.2, fade_bottom: 0.25, fade_top: 0.1 }
+    assert s.depth_at(0.0) == 0.0
+    assert s.depth_at(1.0) == 0.0
+    assert s.depth_at(0.5) == 0.2
+    assert s.depth_at(0.125) > 0.0 && s.depth_at(0.125) < 0.2
+    // A faded base ring is a perfect circle.
+    let m = mesh_of(tube(s))
+    let n = s.steps_for(128)
+    for j in 0..n {
+        let v = m.verts[j]
+        assert std.f64.abs(std.f64.hypot(v.x, v.y) - 20.0) < 0.000000001
+    }
+    assert m.is_closed()
+}
+
+test "ease in-out twist starts and ends slowly" {
+    let s = Swirl { enabled: true, twist_deg: 90.0, easing: .EaseInOut }
+    assert s.twist_at(0.0) == 0.0
+    assert std.f64.abs(s.twist_at(1.0) - std.f64.PI / 2.0) < 0.000000001
+    assert std.f64.abs(s.twist_at(0.5) - std.f64.PI / 4.0) < 0.000000001
+    assert s.twist_at(0.1) < 0.1 * std.f64.PI / 2.0
+}
+
+test "poles stay single points with creases" {
+    let s = Swirl { enabled: true, twist_deg: 120.0, depth: 0.3, shape: .Creases }
+    let m = mesh_of(Profile { swirl: s, ..Profile.sample() })
+    assert m.is_closed()
+    // Sample vase starts on the axis: vertex 0 is the bottom pole at the origin.
+    assert m.verts[0] == math.DVec3.new(0.0, 0.0, 0.0)
+}
+
+test "deep creases on a folded profile stay a valid, closed solid" {
+    // A cup whose wall folds back down inside itself: two walls at the same heights.
+    let p = Profile {
+        anchors: [
+            Anchor { x: 30.0, y: 0.0 }
+            Anchor { x: 30.0, y: 10.0 }
+            Anchor { x: 26.0, y: 10.0 }
+            Anchor { x: 26.0, y: 2.0 }
+        ]
+        samples: 4
+    }
+    assert measure(p).problem.is_none()
+    let deep = Profile { swirl: Swirl { enabled: true, depth: 0.5, twist_deg: 360.0, shape: .Creases }, ..p.clone() }
+    let m = mesh_of(deep)
+    assert m.is_closed()
+    assert m.signed_volume() > 0.0
+    // Same heights get the same scale and rotation, so the walls keep their order: at
+    // every ring the inner wall's radius stays below the outer wall's.
+    assert measure(deep).problem.is_none()
+}
+
+test "settings clamp to their ranges" {
+    let c = Swirl { creases: 1, twist_deg: 9000.0, depth: 0.9, fade_bottom: -1.0, fade_top: 0.8 }.clamped()
+    assert c.creases == 2
+    assert c.twist_deg == 720.0
+    assert c.depth == 0.5
+    assert c.fade_bottom == 0.0
+    assert c.fade_top == 0.5
+}
+
+test "random swirled profiles stay closed and outward" {
+    verify.property(seed: 23, trials: 120) { mut t =>
+        let anchors: Vec<Anchor> = []
+        let count = t.uint_span(2, 4)
+        let y: f64 = 0.0
+        for i in 0..count {
+            let on_end = (i == 0 || i == count - 1) && t.pick(3) == 0
+            anchors.push(Anchor {
+                x: if on_end { 0.0 } else { t.uint_span(30, 400).to_f64() / 10.0 }
+                y
+                out_dx: t.int_span(-50, 50).to_f64() / 10.0
+                out_dy: t.int_span(0, 50).to_f64() / 10.0
+            })
+            y += t.uint_span(50, 300).to_f64() / 10.0
+        }
+        let shapes = [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases]
+        let s = Swirl {
+            enabled: true
+            creases: t.uint_span(2, 16)
+            twist_deg: t.int_span(-360, 360).to_f64()
+            depth: t.uint_span(0, 50).to_f64() / 100.0
+            shape: shapes[t.pick(3)]
+            easing: if t.bool() { Easing.Linear } else { Easing.EaseInOut }
+            fade_bottom: t.uint_span(0, 50).to_f64() / 100.0
+            fade_top: t.uint_span(0, 50).to_f64() / 100.0
+        }
+        let p = Profile { anchors, samples: 8, steps: 32, swirl: s }
+        match solid(p) {
+            .Err(_) => true
+            .Ok(m) => m.is_closed() && m.signed_volume() > 0.0
+        }
+    }
+}

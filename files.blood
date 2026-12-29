@@ -1,0 +1,38 @@
+namespace lathe
+
+/// File writes usable inside the editor loop (`native/files.c`).
+pub extern service Files {
+    /// Writes `data` to `path` atomically; returns 0 or an errno.
+    fn write(path: [u8], data: [u8]) -> i32 = "lathe_write_file"
+    /// Opens the native Save sheet on the editor window, starting in `dir` with file name
+    /// `name` (.stl only). Returns 1 when it opened, 0 if one is already open.
+    fn sheet_begin(dir: [u8], name: [u8]) -> i32 = "lathe_export_sheet_begin"
+    /// Polls the sheet: -2 open, -3 none, 0 cancelled, n > 0 = chosen path length in `out`.
+    fn sheet_poll(mut out: [u8]) -> i64 = "lathe_export_sheet_poll"
+}
+
+/// Result of polling the export sheet.
+pub enum SheetResult {
+    Open
+    Cancelled
+    Chosen { path: str }
+}
+
+/// Polls the export sheet once.
+pub fn poll_export_sheet() -> SheetResult needs { Files } {
+    let buf = Vec.filled(4096, 0u8)
+    let n = Files.sheet_poll(mut buf.view_of_mut())
+    if n == -2 { return .Open }
+    if n <= 0 { return .Cancelled }
+    let path = std.text.from_utf8_slice(buf.slice(0, n.to_u64()).view_of()) catch { std.Malformed { .. } => return .Cancelled }
+    .Chosen { path }
+}
+
+/// Where an export landed: the folder to start in next time and the name (without
+/// `.stl`) to remember in the profile.
+pub fn export_target(path: str) -> (str, str) {
+    let dir = std.path.parent(path) ?? ""
+    let base = if dir.is_empty() { path.clone() } else { std.path.relative(dir, path) }
+    let name = if base.ends_with(".stl") || base.ends_with(".STL") { base[0..(base.len() - 4)].clone() } else { base.clone() }
+    (dir, name)
+}
