@@ -2,7 +2,7 @@ namespace lathe
 
 // --- test oracles ---------------------------------------------------------------------
 
-priv fn revolve(pts: [math.DVec2], steps: u64) -> Mesh { revolve_with(pts, steps, Swirl {}, Pattern {}, Drainage {}) }
+priv fn revolve(pts: [math.DVec2], steps: u64) -> Mesh { MeshPlan { rings: pts.to_vec(), n: steps, swirl: Swirl {}, pattern: Pattern {} }.build() }
 
 /// Exact volume of revolving the closed outline 360° around the y axis, via Pappus'
 /// theorem: V = 2π · (area · centroid distance) = 2π · |∬ x dA|.

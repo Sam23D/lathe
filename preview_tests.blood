@@ -5,8 +5,8 @@ test "preview builds for valid profiles only, within its triangle budget" {
     assert pv.mesh.tris.len() > 0
     assert pv.mesh.tris.len() <= 24000
     assert pv.mesh.is_closed()
-    assert pv.normals.len() == 3 * pv.mesh.tris.len()
-    assert pv.band.len() == pv.mesh.tris.len()
+    assert pv.smooth.len() == pv.mesh.verts.len()
+    assert pv.flat.len() == pv.mesh.tris.len() && pv.marks.len() == pv.mesh.tris.len()
     assert build_preview(Profile { anchors: [Anchor { x: 5.0, y: 0.0 }, Anchor { x: -5.0, y: 9.0 }] }).is_none()
 }
 
@@ -21,14 +21,13 @@ test "preview steps are a multiple of the band count" {
 
 test "shading normals are unit length" {
     let pv = build_preview(Profile.sample()) ?? Preview {}
-    for n in pv.normals {
-        assert std.f64.abs(n.length() - 1.0) < 0.000001
-    }
+    for n in pv.smooth { assert std.f64.abs(n.length() - 1.0) < 0.000001 }
+    for n in pv.flat { assert std.f64.abs(n.length() - 1.0) < 0.000001 }
 }
 
 test "raising the pitch brings the top of the part toward the camera" {
-    let up = to_view(math.DVec3.new(0.0, 0.0, 10.0), math.DVec3.ZERO, Orbit { yaw: 0.0, pitch: 0.5 })
-    let down = to_view(math.DVec3.new(0.0, 0.0, 10.0), math.DVec3.ZERO, Orbit { yaw: 0.0, pitch: -0.5 })
+    let up = Orbit { yaw: 0.0, pitch: 0.5 }.camera().turn(math.DVec3.new(0.0, 0.0, 10.0))
+    let down = Orbit { yaw: 0.0, pitch: -0.5 }.camera().turn(math.DVec3.new(0.0, 0.0, 10.0))
     // View space: +y is away from the camera.
     assert up.y < 0.0
     assert down.y > 0.0
@@ -36,9 +35,7 @@ test "raising the pitch brings the top of the part toward the camera" {
 
 test "rendering culls back faces and keeps the rest on screen" {
     let pv = build_preview(Profile.sample()) ?? Preview {}
-    let base = ui.Color.from_rgb(0x60a5fau32, 1.0)
-    let dark = ui.Color.from_rgb(0x0b1a33u32, 1.0)
-    let tris = render_preview(pv, Orbit {}, CANVAS_W, CANVAS_H, base, dark)
+    let tris = render_preview(pv, Orbit {}, CANVAS_W, CANVAS_H)
     let total = pv.mesh.tris.len()
     // About half of a closed solid faces away from any viewpoint.
     assert tris.len() > total * 35 / 100

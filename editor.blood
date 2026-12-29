@@ -250,7 +250,7 @@ pub struct Editor {
 }
 
 pub fn Editor.new(move profile: Profile) -> Editor {
-    let e = Editor { saved: profile.clone(), profile }
+    let e = Editor { saved: profile.clamped(), profile: profile.clamped() }
     e.info = measure(e.profile)
     // Effects that are on start expanded.
     e.swirl_open = e.profile.swirl.enabled
@@ -302,6 +302,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         e.editing = .None
     }
     let before = e.profile.clone()
+    let gen_before = e.gen
     match msg {
         Msg.Press { x, y } => {
             e.menu = .None
@@ -373,9 +374,10 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         }
         Msg.OrbitEnd => e.orbiting = false
         Msg.Refine { gen } => {
-            if gen == e.gen && e.preview_tab && e.full_gen != e.gen {
-                e.full = build_full(e.profile, e.info.triangles)
+            if gen == e.gen && e.wants_full() {
+                e.full = build_full(e.profile)
                 e.full_gen = e.gen
+                if e.full is .Some(f) { e.info.refine(f.mesh) }
             }
         }
         Msg.ResetView => e.orbit = Orbit {}
@@ -441,25 +443,36 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.Quit => {}
         Msg.ExportPoll => e.pending = .ExportPoll
     }
-    e.profile.swirl = e.profile.swirl.clamped()
-    e.profile.pattern = e.profile.pattern.clamped()
-    e.profile.drainage = e.profile.drainage.clamped()
-    if e.profile != before {
-        e.info = measure(e.profile)
-        e.preview_dirty = true
-        e.gen += 1
-        e.full = .None
+    // Opening a profile has already done this for the new one.
+    if e.gen == gen_before && e.profile != before {
+        e.profile = e.profile.clamped()
+        e.profile_changed()
     }
     if e.preview_tab && e.preview_dirty {
-        e.preview = build_preview(e.profile)
+        let shapeless = if e.info.problem is .Some(p) { p.spoils_shape() } else { false }
+        e.preview = if shapeless { .None } else { build_preview(e.profile) }
         e.preview_dirty = false
     }
     // Schedule the full build after any change that left it stale (not after a Refine
     // itself: a stale Refine is followed by the Refine its own change scheduled).
-    if e.preview_tab && e.full_gen != e.gen && !is_refine {
-        e.refine_due = true
-    }
+    if e.wants_full() && !is_refine { e.refine_due = true }
     if e.preview_tab { e.redraw() }
+}
+
+/// Everything derived from the profile is out of date: measure it now, rebuild meshes later.
+pub fn Editor.profile_changed(mut e: Editor) {
+    e.info = measure(e.profile)
+    e.preview_dirty = true
+    e.gen += 1
+    e.full = .None
+}
+
+/// Whether the export-detail mesh should be built (once edits settle): to show in the 3D tab,
+/// or, for meshes that build quickly, to replace estimated sizes in the sidebar.
+pub fn Editor.wants_full(e: Editor) -> bool {
+    if e.screen != .Editor || e.full_gen == e.gen || e.info.problem.is_some() { return false }
+    let most = if e.preview_tab { FULL_PREVIEW_MAX_TRIS } else if !e.info.exact { QUIET_BUILD_MAX_TRIS } else { 0 }
+    e.info.triangles <= most
 }
 
 priv fn dialog_has_field(d: Dialog) -> bool {

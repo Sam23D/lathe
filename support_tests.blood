@@ -1,0 +1,19 @@
+namespace lathe
+
+// Helpers shared by the test files.
+
+/// Whether an update asked for the caret to go somewhere.
+priv fn asks_focus(mut c: ui.Cmds<Msg>) -> bool {
+    loop {
+        let .Some(effect) = c.pop() else { return false }
+        if effect is .Focus { .. } { return true }
+    }
+}
+
+/// Whether an update scheduled `want` for later.
+priv fn schedules(mut c: ui.Cmds<Msg>, want: Msg) -> bool {
+    loop {
+        let .Some(effect) = c.pop() else { return false }
+        if effect is .After { msg, .. } && msg == want { return true }
+    }
+}

@@ -62,8 +62,7 @@ pub const MAX_INSET_FRACTION: f64 = 0.8
 /// Most rings the pattern may add to a profile.
 priv const MAX_PATTERN_RINGS: u64 = 8000
 
-priv fn clampf(x: f64, lo: f64, hi: f64) -> f64 { std.f64.max(std.f64.min(x, hi), lo) }
-
+/// Settings clamped to their legal ranges; the other functions expect clamped settings.
 pub fn Pattern.clamped(p: Pattern) -> Pattern {
     Pattern {
         cells: std.num.clamp(p.cells, MIN_CELLS, MAX_CELLS)
@@ -83,24 +82,11 @@ pub fn Pattern.active(p: Pattern) -> bool { p.enabled && p.depth_mm > 0.0 }
 
 /// Mesh columns must be a multiple of this so every cell gets the same columns.
 pub fn Pattern.unit(p: Pattern) -> u64 {
-    let c = p.clamped()
-    c.cells * c.samples
-}
-
-/// Smooth 0→1 ramp.
-priv fn ramp(x: f64) -> f64 {
-    let t = clampf(x, 0.0, 1.0)
-    t * t * (3.0 - 2.0 * t)
+    p.cells * p.samples
 }
 
 /// Pattern strength at normalised height t after the end fades.
-pub fn Pattern.fade_at(p: Pattern, t: f64) -> f64 {
-    let c = p.clamped()
-    let k: f64 = 1.0
-    if c.fade_bottom > 0.0 && t < c.fade_bottom { k = std.f64.min(k, ramp(t / c.fade_bottom)) }
-    if c.fade_top > 0.0 && t > 1.0 - c.fade_top { k = std.f64.min(k, ramp((1.0 - t) / c.fade_top)) }
-    k
-}
+pub fn Pattern.fade_at(p: Pattern, t: f64) -> f64 { end_fade(t, p.fade_bottom, p.fade_top) }
 
 /// How much of the pattern a wall with slope `sin_slope` (|dz/ds|) takes. Points only move
 /// along their radius, so on flat or nearly flat parts of the curve (a base, a shoulder, the
@@ -123,8 +109,7 @@ pub struct Layout {
     pub spacing: f64
 }
 
-pub fn Pattern.layout(p: Pattern, pts: [math.DVec2]) -> Layout {
-    let c = p.clamped()
+pub fn Pattern.layout(c: Pattern, pts: [math.DVec2]) -> Layout {
     let r_ref: f64 = 0.0
     for q in pts { r_ref = std.f64.max(r_ref, q.x) }
     if r_ref <= 0.0 { r_ref = 1.0 }
@@ -141,7 +126,7 @@ pub fn Pattern.layout(p: Pattern, pts: [math.DVec2]) -> Layout {
 /// part narrows (every cell has the same columns), so rings follow to keep the mesh squares
 /// square there; down to a quarter, so near the axis it doesn't explode.
 pub fn Pattern.ring_scale(p: Pattern, lay: Layout, r: f64) -> f64 {
-    let r_ref = lay.w_ref * p.clamped().cells.to_f64() / (2.0 * std.f64.PI)
+    let r_ref = lay.w_ref * p.cells.to_f64() / (2.0 * std.f64.PI)
     if r_ref <= 0.0 { return 1.0 }
     clampf(r / r_ref, 0.25, 1.0)
 }
@@ -170,14 +155,14 @@ pub fn Pattern.refine(p: Pattern, lay: Layout, pts: [math.DVec2]) -> Vec<math.DV
     out
 }
 
-/// Arc length from the first point, and the wall factor, at every point of a polyline. A
+/// Arc length (starting at `start`) and wall factor at every point of a polyline. A
 /// point takes the smaller wall factor of its two segments, so where a wall meets a flat
 /// part the corner stays put instead of sliding across the flat part.
-pub fn frames(pts: [math.DVec2]) -> (Vec<f64>, Vec<f64>) {
+pub fn frames(pts: [math.DVec2], start: f64) -> (Vec<f64>, Vec<f64>) {
     let n = pts.len()
     let s: Vec<f64> = []
     let wall: Vec<f64> = []
-    let acc: f64 = 0.0
+    let acc = start
     for i in 0..n {
         if i > 0 { acc += pts[i].distance(pts[i - 1]) }
         s.push(acc)
@@ -257,26 +242,51 @@ pub fn inset(poly: [math.DVec2], g: f64) -> Vec<math.DVec2> {
     out
 }
 
-/// Signed distance from `q` to a convex counter-clockwise polygon (negative inside).
-pub fn polygon_sd(poly: [math.DVec2], q: math.DVec2) -> f64 {
+/// Two edges closer than this to being equally near (mm) count as a tie.
+priv const TIE_MM: f64 = 0.001
+
+/// Signed distance from `q` to a convex counter-clockwise polygon (negative inside), and its
+/// gradient: the unit direction away from the nearest boundary point (exactly on the boundary,
+/// out of that edge). Half-way between two edges it is the average of both, so symmetric
+/// tiles stay symmetric.
+priv fn polygon_sd(poly: [math.DVec2], q: math.DVec2) -> (f64, math.DVec2) {
     let n = poly.len()
-    let best = std.f64.MAX
+    // Nearest and second nearest edge: squared distance and offset from the boundary.
+    let near = (std.f64.MAX, math.DVec2.ZERO)
+    let next = near
+    let edge = math.DVec2.ZERO
     let inside = true
     for i in 0..n {
         let a = poly[i]
-        let ab = poly[(i + 1) % n].sub(a)
+        let ab = poly[if i + 1 == n { 0 } else { i + 1 }].sub(a)
         let aq = q.sub(a)
         let l2 = ab.length_sq()
         let t = if l2 > 0.0 { clampf(aq.dot(ab) / l2, 0.0, 1.0) } else { 0.0 }
-        best = std.f64.min(best, aq.distance(ab.scale(t)))
+        let d = aq.sub(ab.scale(t))
+        let d2 = d.length_sq()
+        let (near2, _) = near
+        let (next2, _) = next
+        if d2 < near2 {
+            next = near
+            near = (d2, d)
+            edge = ab
+        } else if d2 < next2 {
+            next = (d2, d)
+        }
         if cross(ab, aq) < 0.0 { inside = false }
     }
-    if inside { -best } else { best }
+    let (near2, d1) = near
+    let dist = std.f64.sqrt(near2)
+    if dist < 0.000000001 { return (0.0, math.DVec2.new(edge.y, -edge.x).normalize_or_zero()) }
+    let g = d1.scale(1.0 / dist)
+    let (next2, d2) = next
+    let other = std.f64.sqrt(next2)
+    if other - dist < TIE_MM { g = g.add(d2.scale(1.0 / other)).scale(0.5) }
+    if inside { (-dist, g.scale(-1.0)) } else { (dist, g) }
 }
 
 /// The tile for a ring at radius `r`.
-pub fn Pattern.tile(p: Pattern, lay: Layout, r: f64) -> Tile {
-    let c = p.clamped()
+pub fn Pattern.tile(c: Pattern, lay: Layout, r: f64) -> Tile {
     let w = 2.0 * std.f64.PI * r / c.cells.to_f64()
     let base = base_outline(c.shape, w, lay.h)
     let room = inradius(base) - c.gap_mm / 2.0
@@ -286,20 +296,27 @@ pub fn Pattern.tile(p: Pattern, lay: Layout, r: f64) -> Tile {
 }
 
 /// Signed distance (mm) from surface position (u cells around, s mm along the curve) to the
-/// nearest rounded tile; negative inside a tile.
-pub fn Pattern.distance(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64) -> f64 {
-    if tile.empty { return std.f64.MAX }
-    let x = u * tile.w
+/// nearest rounded tile (negative inside a tile), and its gradient in mm around and along.
+pub fn Pattern.probe(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64) -> (f64, math.DVec2) {
+    let _ = p
+    if tile.empty { return (std.f64.MAX, math.DVec2.ZERO) }
     let j0 = std.f64.floor(s / lay.pitch).to_i64()
-    let best = std.f64.MAX
-    for dj in 0..2i64 {
-        let j = j0 + dj
-        let off = if ((j % 2) + 2) % 2 == 1 { 0.5 } else { 0.0 }
-        let i = std.f64.round(u - off)
-        let q = math.DVec2.new(x - (i + off) * tile.w, s - j.to_f64() * lay.pitch)
-        best = std.f64.min(best, polygon_sd(tile.poly, q) - tile.round)
-    }
-    best
+    let (a, ga) = row_sd(lay, tile, u, s, j0)
+    let (b, gb) = row_sd(lay, tile, u, s, j0 + 1)
+    let g = if std.f64.abs(a - b) < TIE_MM { ga.add(gb).scale(0.5) } else if a < b { ga } else { gb }
+    (std.f64.min(a, b) - tile.round, g)
+}
+
+/// Distance and gradient to the nearest tile in row `j` (odd rows sit half a cell over).
+priv fn row_sd(lay: Layout, tile: Tile, u: f64, s: f64, j: i64) -> (f64, math.DVec2) {
+    let v = if j % 2 == 0 { u } else { u - 0.5 }
+    polygon_sd(tile.poly, math.DVec2.new((v - std.f64.round(v)) * tile.w, s - j.to_f64() * lay.pitch))
+}
+
+/// `probe` without the gradient.
+pub fn Pattern.distance(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64) -> f64 {
+    let (sd, _) = p.probe(lay, tile, u, s)
+    sd
 }
 
 /// Edge profile: 0 at the tile border (or outside), rising to 1, at depth `t` mm inside.
@@ -323,8 +340,7 @@ pub fn edge_height(edge: EdgeProfile, t: f64, width: f64, inner: f64) -> f64 {
 /// The edge profile and width actually used. A mesh can't show a slope narrower than its
 /// spacing, so Sharp, Bevel and Round edges are at least `min_width` wide (Sharp becomes a
 /// steep bevel); `min_width` 0 keeps them as set.
-pub fn Pattern.effective_edge(p: Pattern, min_width: f64) -> (EdgeProfile, f64) {
-    let c = p.clamped()
+priv fn Pattern.effective_edge(c: Pattern, min_width: f64) -> (EdgeProfile, f64) {
     match c.edge {
         EdgeProfile.Sharp => if min_width > 0.0 { (EdgeProfile.Bevel, min_width) } else { (EdgeProfile.Sharp, 0.0) }
         EdgeProfile.Pillow => (EdgeProfile.Pillow, c.edge_mm)
@@ -332,66 +348,54 @@ pub fn Pattern.effective_edge(p: Pattern, min_width: f64) -> (EdgeProfile, f64) 
     }
 }
 
-/// Pattern height 0..1 at a surface position (after `invert`), with edges at least
-/// `min_width` wide.
-pub fn Pattern.height_w(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64, min_width: f64) -> f64 {
-    let c = p.clamped()
-    let t = if tile.empty { 0.0 } else { -p.distance(lay, tile, u, s) }
+/// Pattern height 0..1 (after `invert`) at signed distance `sd` from the nearest tile, with
+/// edges at least `min_width` wide.
+pub fn Pattern.height_of(p: Pattern, tile: Tile, sd: f64, min_width: f64) -> f64 {
     let (edge, width) = p.effective_edge(min_width)
-    let h = edge_height(edge, t, width, tile.inner)
-    if c.invert { 1.0 - h } else { h }
+    let h = if tile.empty { 0.0 } else { edge_height(edge, -sd, width, tile.inner) }
+    if p.invert { 1.0 - h } else { h }
 }
 
 /// Moves a mesh sample onto the nearest crease of the pattern (the tile border, and the top
 /// of the edge slope) when one passes close by, so tile edges follow straight lines instead
-/// of the mesh grid's stair-steps. Returns the move (dx mm around, ds mm along the curve),
-/// kept within `lim_x`/`lim_s` so samples never pass their neighbours; `lim_s` 0 moves only
-/// around (at rings that must stay put: the ends and corners of the curve).
-pub fn Pattern.snap(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64, lim_x: f64, lim_s: f64, min_width: f64) -> (f64, f64) {
+/// of the mesh grid's stair-steps. `sd` and `g` are the sample's `probe`. Returns the move (dx
+/// mm around, ds mm along the curve), kept within `lim_x`/`lim_s` so samples never pass their
+/// neighbours; `lim_s` 0 moves only around (at rings that must stay put: the ends and corners
+/// of the curve).
+pub fn Pattern.snap(p: Pattern, tile: Tile, sd: f64, g: math.DVec2, lim_x: f64, lim_s: f64, min_width: f64) -> (f64, f64) {
     if tile.empty || tile.w <= 0.0 || lim_x <= 0.0 { return (0.0, 0.0) }
     let (edge, width) = p.effective_edge(min_width)
-    let sd = p.distance(lay, tile, u, s)
-    let eps = 0.01
-    let du = eps / tile.w
-    let gx = (p.distance(lay, tile, u + du, s) - p.distance(lay, tile, u - du, s)) / (2.0 * eps)
-    let gs = (p.distance(lay, tile, u, s + eps) - p.distance(lay, tile, u, s - eps)) / (2.0 * eps)
-    let best: (f64, f64) = (0.0, 0.0)
-    let best_f = std.f64.MAX
-    let levels: Vec<f64> = if edge == .Pillow || width <= 0.0 { [0.0] } else { [0.0, -width] }
-    for level in levels {
-        let f = sd - level
-        if std.f64.abs(f) >= best_f { continue }
-        let (dx, ds) = if lim_s > 0.0 {
-            let g2 = gx * gx + gs * gs
-            if g2 < 0.25 { continue }
-            (-f * gx / g2, -f * gs / g2)
-        } else {
-            if std.f64.abs(gx) < 0.3 { continue }
-            (-f / gx, 0.0f64)
-        }
-        if std.f64.abs(dx) <= lim_x && std.f64.abs(ds) <= lim_s {
-            best = (dx, ds)
-            best_f = std.f64.abs(f)
-        }
-    }
-    best
+    let border = snap_move(sd, g, lim_x, lim_s)
+    let has_slope = edge != .Pillow && width > 0.0
+    let top = if has_slope { snap_move(sd + width, g, lim_x, lim_s) } else { Option.None<(f64, f64)> }
+    // The nearer crease first, then the other.
+    if has_slope && std.f64.abs(sd + width) < std.f64.abs(sd) { return top ?? border ?? (0.0, 0.0) }
+    border ?? top ?? (0.0, 0.0)
 }
 
-/// Signed radial offset (mm) at a surface position on a ring of radius `r`, with the ring's
-/// wall factor and normalised height `t`, with edges at least `min_width` wide.
-pub fn Pattern.offset_w(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64, r: f64, wall: f64, t: f64, min_width: f64) -> f64 {
-    let c = p.clamped()
-    let amount = c.depth_mm * p.height_w(lay, tile, u, s, min_width) * wall * p.fade_at(t)
-    match c.relief {
+/// The move that takes a sample to where the distance has dropped by `f`, if it is in reach.
+priv fn snap_move(f: f64, g: math.DVec2, lim_x: f64, lim_s: f64) -> Option<(f64, f64)> {
+    let (dx, ds) = if lim_s > 0.0 {
+        // A short gradient is a tie between edges facing apart: no clear way to go.
+        let g2 = g.length_sq()
+        if g2 < 0.25 { return .None }
+        (-f * g.x / g2, -f * g.y / g2)
+    } else {
+        // Sliding around only: hopeless where the crease runs nearly along the ring.
+        if std.f64.abs(g.x) < 0.3 { return .None }
+        (-f / g.x, 0.0f64)
+    }
+    if std.f64.abs(dx) <= lim_x && std.f64.abs(ds) <= lim_s { .Some((dx, ds)) } else { .None }
+}
+
+/// Signed radial move (mm) of a full-height tile top on a ring of radius `r`, with the ring's
+/// wall factor and normalised height `t`: outward for Outset, inward for Inset.
+pub fn Pattern.reach(p: Pattern, r: f64, wall: f64, t: f64) -> f64 {
+    let amount = p.depth_mm * wall * p.fade_at(t)
+    match p.relief {
         Relief.Outset => amount
         Relief.Inset => -std.f64.min(amount, MAX_INSET_FRACTION * r)
     }
-}
-
-/// Cells-around coordinate for an angle in radians, in [0, cells).
-pub fn Pattern.cell_u(p: Pattern, angle: f64) -> f64 {
-    let turn = angle / (2.0 * std.f64.PI)
-    (turn - std.f64.floor(turn)) * p.clamped().cells.to_f64()
 }
 
 /// Why the pattern can't be applied to this curve: where two parts of the curve at the same
@@ -402,38 +406,37 @@ pub fn Pattern.cell_u(p: Pattern, angle: f64) -> f64 {
 /// height (checking the ends of the shared height range is enough: all of it is linear).
 pub fn Pattern.problem(p: Pattern, rings: [math.DVec2]) -> Option<Problem> {
     if !p.active() || rings.len() < 2 { return .None }
-    let c = p.clamped()
     let ring = outline(rings)
     let n = ring.len()
     let (lo, hi) = height_range(rings)
-    let (_, wall) = frames(rings)
+    let (_, wall) = frames(rings, 0.0)
     let d: Vec<f64> = []
     for i in 0..n {
         let w = if i < rings.len() { wall[i] } else { 0.0 }
-        d.push(c.depth_mm * w * p.fade_at(norm_height(ring[i].y, lo, hi)))
+        d.push(p.depth_mm * w * p.fade_at(norm_height(ring[i].y, lo, hi)))
     }
-    for i in 0..n {
+    let found: Option<(u64, f64)> = .None
+    each_level_pair(ring) { i, j =>
         let ia = (i + 1) % n
+        let jb = (j + 1) % n
+        if d[i] + d[ia] + d[j] + d[jb] <= 0.0 { return }
         let a0 = ring[i]
         let a1 = ring[ia]
-        if on_axis(a0) && on_axis(a1) { continue }
-        for j in (i + 2)..n {
-            if i == 0 && j == n - 1 { continue }
-            let jb = (j + 1) % n
-            let b0 = ring[j]
-            let b1 = ring[jb]
-            if on_axis(b0) && on_axis(b1) { continue }
-            if d[i] + d[ia] + d[j] + d[jb] <= 0.0 { continue }
-            let z0 = std.f64.max(std.f64.min(a0.y, a1.y), std.f64.min(b0.y, b1.y))
-            let z1 = std.f64.min(std.f64.max(a0.y, a1.y), std.f64.max(b0.y, b1.y))
-            if z0 > z1 { continue }
-            for z in [z0, z1] {
-                let moves = move_at(a0, a1, d[i], d[ia], z) + move_at(b0, b1, d[j], d[jb], z)
-                if moves > 0.0 && radial_gap(a0, a1, b0, b1, z) <= moves { return .Some(.PatternTooDeep { at_y: z }) }
+        let b0 = ring[j]
+        let b1 = ring[jb]
+        if (on_axis(a0) && on_axis(a1)) || (on_axis(b0) && on_axis(b1)) { return }
+        let z0 = std.f64.max(std.f64.min(a0.y, a1.y), std.f64.min(b0.y, b1.y))
+        let z1 = std.f64.min(std.f64.max(a0.y, a1.y), std.f64.max(b0.y, b1.y))
+        if z0 > z1 { return }
+        for z in [z0, z1] {
+            let moves = move_at(a0, a1, d[i], d[ia], z) + move_at(b0, b1, d[j], d[jb], z)
+            if moves > 0.0 && radial_gap(a0, a1, b0, b1, z) <= moves {
+                let earlier = if found is .Some((k, _)) { i < k } else { true }
+                if earlier { found = .Some((i, z)) }
             }
         }
     }
-    .None
+    if found is .Some((_, at_y)) { .Some(.PatternTooDeep { at_y }) } else { .None }
 }
 
 /// The move allowed at height z on a segment: linear between its end points (the larger one

@@ -39,14 +39,33 @@ pub const MAX_DEPTH: f64 = 0.5
 pub const MAX_TWIST_DEG: f64 = 720.0
 pub const MAX_FADE: f64 = 0.5
 
-/// Settings clamped to their legal ranges.
+/// `x` kept within [lo, hi].
+priv fn clampf(x: f64, lo: f64, hi: f64) -> f64 { std.f64.max(std.f64.min(x, hi), lo) }
+
+/// Smooth 0→1 ramp.
+priv fn ramp(x: f64) -> f64 {
+    let t = clampf(x, 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// An effect's strength at normalised height t: smooth ramps up over the bottom `bottom` and
+/// down over the top `top` fractions of the height, 1 between.
+priv fn end_fade(t: f64, bottom: f64, top: f64) -> f64 {
+    let k: f64 = 1.0
+    if bottom > 0.0 && t < bottom { k = ramp(t / bottom) }
+    if top > 0.0 && t > 1.0 - top { k = std.f64.min(k, ramp((1.0 - t) / top)) }
+    k
+}
+
+/// Settings clamped to their legal ranges. The other functions expect clamped settings
+/// (`Profile.clamped` does it once for a whole mesh).
 pub fn Swirl.clamped(s: Swirl) -> Swirl {
     Swirl {
         creases: std.num.clamp(s.creases, MIN_CREASES, MAX_CREASES)
-        twist_deg: std.f64.max(std.f64.min(s.twist_deg, MAX_TWIST_DEG), -MAX_TWIST_DEG)
-        depth: std.f64.max(std.f64.min(s.depth, MAX_DEPTH), 0.0)
-        fade_bottom: std.f64.max(std.f64.min(s.fade_bottom, MAX_FADE), 0.0)
-        fade_top: std.f64.max(std.f64.min(s.fade_top, MAX_FADE), 0.0)
+        twist_deg: clampf(s.twist_deg, -MAX_TWIST_DEG, MAX_TWIST_DEG)
+        depth: clampf(s.depth, 0.0, MAX_DEPTH)
+        fade_bottom: clampf(s.fade_bottom, 0.0, MAX_FADE)
+        fade_top: clampf(s.fade_top, 0.0, MAX_FADE)
         ..s
     }
 }
@@ -59,7 +78,7 @@ pub fn Swirl.active(s: Swirl) -> bool { s.enabled && s.depth > 0.0 }
 pub fn Swirl.steps_for(s: Swirl, steps: u64) -> u64 {
     let n = std.num.max(steps, 3)
     if !s.active() { return n }
-    let unit = 2 * s.clamped().creases
+    let unit = 2 * s.creases
     (n + unit - 1) / unit * unit
 }
 
@@ -68,31 +87,21 @@ pub fn Swirl.twist_at(s: Swirl, t: f64) -> f64 {
     if !s.active() { return 0.0 }
     let e = match s.easing {
         Easing.Linear => t
-        Easing.EaseInOut => t * t * (3.0 - 2.0 * t)
+        Easing.EaseInOut => ramp(t)
     }
-    s.clamped().twist_deg * std.f64.PI / 180.0 * e
+    s.twist_deg * std.f64.PI / 180.0 * e
 }
 
 /// Groove depth at normalised height t, after the end fades (smooth ramps).
 pub fn Swirl.depth_at(s: Swirl, t: f64) -> f64 {
-    if !s.active() { return 0.0 }
-    let c = s.clamped()
-    let k: f64 = 1.0
-    if c.fade_bottom > 0.0 && t < c.fade_bottom { k = std.f64.min(k, smooth(t / c.fade_bottom)) }
-    if c.fade_top > 0.0 && t > 1.0 - c.fade_top { k = std.f64.min(k, smooth((1.0 - t) / c.fade_top)) }
-    c.depth * k
-}
-
-priv fn smooth(x: f64) -> f64 {
-    let t = std.f64.max(std.f64.min(x, 1.0), 0.0)
-    t * t * (3.0 - 2.0 * t)
+    if s.active() { s.depth * end_fade(t, s.fade_bottom, s.fade_top) } else { 0.0 }
 }
 
 /// Radius multiplier at crease phase `u` (radians; 2π per crease, ridge at u = 0) for a
 /// groove depth `d`.
 pub fn Swirl.multiplier(s: Swirl, u: f64, d: f64) -> f64 {
     if d <= 0.0 { return 1.0 }
-    let k = s.clamped().creases.to_f64()
+    let k = s.creases.to_f64()
     match s.shape {
         // Ridge 1, groove 1 − d; mean radius below 1 keeps the outer size at the profile.
         CreaseShape.Flutes => 1.0 - d / 2.0 + d / 2.0 * std.f64.cos(u)

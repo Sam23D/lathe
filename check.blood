@@ -2,6 +2,10 @@ namespace lathe
 
 /// Points closer than this to the y axis count as on it (mm).
 pub const AXIS_EPS: f64 = 0.000001
+/// Outlines enclosing less than this (mm²) have collapsed to a line.
+priv const MIN_AREA_MM2: f64 = 0.000001
+/// Slack for "touching" when comparing coordinates (mm).
+priv const TOUCH_EPS: f64 = 0.000000001
 
 /// Why a profile can't be turned into a solid.
 @derive(Copy, Eq, Show)
@@ -18,6 +22,8 @@ pub enum Problem {
     PatternTooDeep { at_y: f64 }
     /// The drainage holes can't be cut.
     Drainage { issue: DrainIssue }
+    /// The mesh would be too large to export.
+    TooDetailed { triangles: u64 }
     /// The built mesh has a hole or inconsistent triangles (a bug if validation passed).
     NotClosed
 }
@@ -31,7 +37,17 @@ pub fn Problem.message(p: Problem) -> str {
         Problem.SelfIntersects { at_x, at_y } => "Outline crosses itself near (${fmt_mm(at_x)}, ${fmt_mm(at_y)}) mm"
         Problem.PatternTooDeep { at_y } => "Pattern too deep where the curve comes back on itself near y = ${fmt_mm(at_y)} mm"
         Problem.Drainage { issue } => issue.message()
+        Problem.TooDetailed { triangles } => "Too detailed to export: ${std.text.show(triangles)} triangles (${human_size(stl_size(triangles))}). Lower the pattern's Detail or Cells"
         Problem.NotClosed => "Internal error: the mesh is not watertight"
+    }
+}
+
+/// True when the curve itself makes no solid; the other problems still have a shape to show.
+pub fn Problem.spoils_shape(p: Problem) -> bool {
+    match p {
+        Problem.Drainage { .. } => false
+        Problem.TooDetailed { .. } => false
+        _ => true
     }
 }
 
@@ -70,7 +86,7 @@ pub fn validate(pts: [math.DVec2]) -> Option<Problem> {
         }
     }
     let ring = outline(pts)
-    if std.f64.abs(signed_area(ring)) < 0.000001 { return .Some(.TooShort) }
+    if std.f64.abs(signed_area(ring)) < MIN_AREA_MM2 { return .Some(.TooShort) }
     if crossing(ring) is .Some(at) { return .Some(.SelfIntersects { at_x: at.x, at_y: at.y }) }
     .None
 }
@@ -90,19 +106,39 @@ pub fn signed_area(ring: [math.DVec2]) -> f64 {
 /// The first point where two non-neighbouring edges of the closed polygon meet, if any.
 pub fn crossing(ring: [math.DVec2]) -> Option<math.DVec2> {
     let n = ring.len()
-    if n < 4 { return .None }
-    for i in 0..n {
-        let a = ring[i]
-        let b = ring[(i + 1) % n]
-        for j in (i + 2)..n {
-            // Edge n-1 closes the ring and neighbours edge 0.
-            if i == 0 && j == n - 1 { continue }
-            let c = ring[j]
-            let d = ring[(j + 1) % n]
-            if segments_meet(a, b, c, d) { return .Some(a.lerp(b, 0.5)) }
+    let first = n
+    each_level_pair(ring) { i, j =>
+        if i < first && segments_meet(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]) { first = i }
+    }
+    if first < n { .Some(ring[first].lerp(ring[(first + 1) % n], 0.5)) } else { .None }
+}
+
+/// Visits every pair of non-neighbouring edges (i < j; edge k runs from point k to k + 1) of
+/// the closed polygon whose height ranges overlap: only those can meet. Sweeps the edges from
+/// the lowest up, so mostly upright curves take about linear time instead of comparing all pairs.
+priv fn each_level_pair(ring: [math.DVec2], visit: (u64, u64) -> ()) {
+    let n = ring.len()
+    if n < 4 { return }
+    let order: Vec<(f64, u64)> = Vec.with_capacity(n)
+    for i in 0..n { order.push((std.f64.min(ring[i].y, ring[(i + 1) % n].y), i)) }
+    order.sort_by { l, r =>
+        let (yl, _) = l
+        let (yr, _) = r
+        if yl < yr { Ordering.Less } else if yl > yr { Ordering.Greater } else { Ordering.Equal }
+    }
+    for a in 0..n {
+        let (_, i) = order[a]
+        let top = std.f64.max(ring[i].y, ring[(i + 1) % n].y) + TOUCH_EPS
+        for b in (a + 1)..n {
+            let (low, j) = order[b]
+            if low > top { break }
+            let lo = std.num.min(i, j)
+            let hi = std.num.max(i, j)
+            // Neighbours share a point (edge n-1 closes the ring and neighbours edge 0).
+            if hi == lo + 1 || (lo == 0 && hi == n - 1) { continue }
+            visit(lo, hi)
         }
     }
-    .None
 }
 
 priv fn orient(a: math.DVec2, b: math.DVec2, c: math.DVec2) -> f64 {
@@ -110,13 +146,13 @@ priv fn orient(a: math.DVec2, b: math.DVec2, c: math.DVec2) -> f64 {
 }
 
 priv fn within(a: math.DVec2, b: math.DVec2, p: math.DVec2) -> bool {
-    p.x >= std.f64.min(a.x, b.x) - 0.000000001 && p.x <= std.f64.max(a.x, b.x) + 0.000000001
-        && p.y >= std.f64.min(a.y, b.y) - 0.000000001 && p.y <= std.f64.max(a.y, b.y) + 0.000000001
+    p.x >= std.f64.min(a.x, b.x) - TOUCH_EPS && p.x <= std.f64.max(a.x, b.x) + TOUCH_EPS
+        && p.y >= std.f64.min(a.y, b.y) - TOUCH_EPS && p.y <= std.f64.max(a.y, b.y) + TOUCH_EPS
 }
 
 /// True when segments ab and cd share any point (touching counts).
 pub fn segments_meet(a: math.DVec2, b: math.DVec2, c: math.DVec2, d: math.DVec2) -> bool {
-    let eps = 0.000000001
+    let eps = TOUCH_EPS
     let o1 = orient(a, b, c)
     let o2 = orient(a, b, d)
     let o3 = orient(c, d, a)

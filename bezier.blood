@@ -32,6 +32,21 @@ pub struct Profile {
     pub drainage: Drainage = Drainage {}
 }
 
+pub const MAX_STEPS_AROUND: u64 = 4096
+priv const MAX_CURVE_SAMPLES: u64 = 256
+
+/// The profile with every setting in its legal range (files can be edited by hand).
+pub fn Profile.clamped(p: Profile) -> Profile {
+    Profile {
+        steps: std.num.clamp(p.steps, 3, MAX_STEPS_AROUND)
+        samples: std.num.clamp(p.samples, 1, MAX_CURVE_SAMPLES)
+        swirl: p.swirl.clamped()
+        pattern: p.pattern.clamped()
+        drainage: p.drainage.clamped()
+        ..p.clone()
+    }
+}
+
 /// A vase: flat base on the axis, a belly, a neck and an open-looking rim closed by a cap.
 pub fn Profile.sample() -> Profile {
     Profile {

@@ -213,7 +213,7 @@ test "the Rename dialog focuses its name box" {
     let e = on_home()
     let _ = on(mut e, Msg.HomeContext { target: .Profile { index: 0 }, x: 1.0, y: 1.0 }, ui.Cmds.new<Msg>())
     let c = on(mut e, Msg.HomePick { item: .Rename }, ui.Cmds.new<Msg>())
-    assert c.len() == 1
+    assert asks_focus(mut c)
 }
 
 test "Home's rename, duplicate and remove-from-list change the collection on disk" {

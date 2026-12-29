@@ -7,95 +7,186 @@ pub struct Mesh {
     pub tris: Vec<(u32, u32, u32)> = []
 }
 
-/// Revolves a validated profile polyline 360° around the y axis in `steps` angular steps.
-/// The swirl, if any, is applied as described below.
+/// How finely a profile is meshed. The default is export quality: the profile's own settings,
+/// however many triangles that takes.
+@derive(Copy)
+pub struct Quality {
+    /// At most this many samples per Bézier segment, steps around, and pattern samples per cell.
+    pub samples: u64 = std.u64.MAX
+    pub steps: u64 = std.u64.MAX
+    pub cell_samples: u64 = std.u64.MAX
+    /// Coarsen until under this many triangles, without and with a pattern (but keep at least
+    /// `least_cell` samples per cell). `NO_LIMIT` means export quality.
+    pub tris: u64 = NO_LIMIT
+    pub pattern_tris: u64 = NO_LIMIT
+    pub least_cell: u64 = 2
+    /// Most rings a twist may add.
+    pub twist_rings: f64 = EXPORT_TWIST_RINGS
+}
+
+pub const NO_LIMIT: u64 = std.u64.MAX
+/// Exports above this many triangles (500 MB) are refused; the largest pattern settings
+/// would otherwise ask for tens of millions.
+pub const MAX_EXPORT_TRIS: u64 = 10000000
+/// Columns that fit both the swirl and the pattern are used up to this many.
+priv const MAX_SHARED_COLUMNS: u64 = 4096
+
+/// Everything decided about a mesh before building it: the single description that export,
+/// measuring, the 3D preview and the thumbnails share, so they always agree.
+pub struct MeshPlan {
+    /// Profile points, one per ring (already cut open at the floor when there are holes).
+    pub rings: Vec<math.DVec2>
+    /// Columns around.
+    pub n: u64
+    pub swirl: Swirl
+    pub pattern: Pattern
+    pub floor: Option<(Floor, Plan)> = .None
+}
+
+/// Plans the mesh for a profile, or says why it can't be a solid.
 ///
-/// The editor's (x = radius, y = height) maps to STL space with Z up, as slicers expect:
-/// a profile point (r, h) at angle θ becomes (r·cos θ, r·sin θ, h). End points on the axis
-/// become single pole vertices; ends off the axis get a flat disc cap.
-/// Revolves with `swirl` creases (a disabled swirl gives the plain solid of revolution). `pts`
-/// should already be refined with `Swirl.refine` and `steps` rounded with `Swirl.steps_for`
-/// (see `solid`).
+/// Creases need no extra validation: twist and depth depend only on height, so the swirl
+/// maps (r, θ, h) to (r·m(θ, h), θ + twist(h), h) with m > 0, a one-to-one map of space
+/// that can't make a valid profile's surface run into itself, however deep the creases.
 ///
-/// Each ring is rotated by its twist so crease j always sits on the same mesh columns:
-/// vertex j of a ring is at angle 2πj/n + twist(t), at crease phase creases·2πj/n.
-///
-/// With a surface `pattern`, each ring point first moves along its radius by
-/// the pattern offset, then the swirl scales and rotates it. The pattern's angle is the
-/// column angle when it follows the swirl's twist, otherwise the final world angle.
-/// With drainage holes, when they fit, the floor's inside is cut out of
-/// the rings and replaced by flat discs with holes (see `add_floor`); otherwise the plain solid.
-pub fn revolve_with(pts: [math.DVec2], steps: u64, swirl: Swirl, pattern: Pattern, drain: Drainage) -> Mesh {
-    let n = std.num.max(steps, 3)
-    let m = if drain.active() && drain.layout_for(pts, swirl, pattern) is .Ok((f, plan)) {
-        // The pattern keeps measuring along the whole curve (from the axis), and the cut
-        // ends are floor, so they stay unpatterned like the flat run they were on.
-        let body = revolve_body(cut_floor(pts, f), n, swirl, pattern, false, f.cut - pts[0].x)
-        add_floor(mut body, n, f, plan)
-        body
+/// At preview quality, holes that don't fit are left out instead of refused.
+pub fn mesh_plan(profile: Profile, q: Quality) -> Result<MeshPlan, Problem> {
+    let p = profile.clamped()
+    p.samples = std.num.min(p.samples, q.samples)
+    p.steps = std.num.min(p.steps, q.steps)
+    let pts = p.polyline()
+    if validate(pts) is .Some(problem) { return .Err(problem) }
+    let exact = q.tris == NO_LIMIT
+    let (rings, n) = if p.pattern.active() {
+        let sp = std.num.min(p.pattern.samples, q.cell_samples)
+        let first = true
+        loop {
+            p.pattern.samples = sp
+            let columns = if exact { columns(p) } else { p.pattern.unit() }
+            let tiled = p.pattern.refine(p.pattern.layout(pts), pts)
+            if first && p.pattern.problem(tiled) is .Some(problem) { return .Err(problem) }
+            first = false
+            let twisted = p.swirl.refine(tiled, columns, q.twist_rings)
+            if exact || sp <= q.least_cell || 2 * columns * twisted.len() <= q.pattern_tris { break (twisted, columns) }
+            sp -= 1
+        }
+    } else if exact {
+        let columns = columns(p)
+        (p.swirl.refine(pts, columns, q.twist_rings), columns)
     } else {
-        revolve_body(pts, n, swirl, pattern, true, 0.0)
+        layout_within(pts, p.steps, p.swirl, q)
     }
-    // Winding so far depends on which way the profile was drawn: make the normals point out.
-    if m.signed_volume() < 0.0 {
-        for t in mut m.tris {
-            let (a, b, c) = t
-            t = (a, c, b)
+    let kept = trim_near_axis(rings, n)
+    let plan = MeshPlan { rings: kept, n, swirl: p.swirl, pattern: p.pattern.clone() }
+    if p.drainage.active() {
+        match p.drainage.layout_for(plan.rings, p.swirl, p.pattern) {
+            .Ok((f, holes)) => {
+                plan.rings = cut_floor(plan.rings, f)
+                plan.floor = .Some((f, holes))
+            }
+            .Err(issue) => if exact { return .Err(.Drainage { issue }) }
         }
     }
+    if exact {
+        let triangles = plan.triangles()
+        if triangles > MAX_EXPORT_TRIS { return .Err(.TooDetailed { triangles }) }
+    }
+    .Ok(plan)
+}
+
+/// Rings and steps around for an unpatterned mesh under `q.tris`. Without a swirl, steps are a
+/// multiple of the turntable band count so band edges follow mesh meridians; with one, a
+/// multiple of 2·creases.
+priv fn layout_within(pts: [math.DVec2], want: u64, sw: Swirl, q: Quality) -> (Vec<math.DVec2>, u64) {
+    if !sw.active() {
+        let fit = std.num.min(want, q.tris / (2 * pts.len()))
+        return (pts.to_vec(), std.num.max((fit + BANDS / 2) / BANDS * BANDS, BANDS))
+    }
+    let unit = 2 * sw.creases
+    let steps = sw.steps_for(want)
+    loop {
+        let rings = sw.refine(pts, steps, q.twist_rings)
+        if 2 * steps * rings.len() <= q.tris || steps <= unit { return (rings, steps) }
+        steps = std.num.max((steps / 2 + unit - 1) / unit * unit, unit)
+    }
+}
+
+/// Triangles the planned mesh will have.
+pub fn MeshPlan.triangles(m: MeshPlan) -> u64 {
+    let last = m.rings.len() - 1
+    let sides: u64 = 0
+    for i in 0..last {
+        if !on_axis(m.rings[i]) { sides += 1 }
+        if !on_axis(m.rings[i + 1]) { sides += 1 }
+    }
+    if m.floor is .Some((_, holes)) { return sides * m.n + holes.tris(m.n) }
+    if !on_axis(m.rings[0]) { sides += 1 }
+    if !on_axis(m.rings[last]) { sides += 1 }
+    sides * m.n
+}
+
+/// Builds the planned mesh: the profile revolved 360° around the y axis.
+///
+/// The editor's (x = radius, y = height) maps to STL space with Z up, as slicers expect: a
+/// profile point (r, h) at angle θ becomes (r·cos θ, r·sin θ, h). End points on the axis become
+/// single pole vertices; ends off the axis get a flat disc cap. With drainage holes the wall
+/// ends in two open rings, closed by flat discs with holes (see `add_floor`).
+pub fn MeshPlan.build(plan: MeshPlan) -> Mesh {
+    let m = revolve_body(plan)
+    if plan.floor is .Some((f, holes)) { add_floor(mut m, plan.n, f, holes) }
+    // Winding so far depends on which way the profile was drawn: make the normals point out.
+    if m.signed_volume() < 0.0 { flip_from(mut m, 0) }
     m
 }
 
-/// The revolved wall: strips between rings, plus (`caps`) poles or flat caps at the ends.
-/// Raw winding: depends on the drawing direction (`revolve_with` fixes it). Without caps the
-/// ends are a cut-open floor: arc lengths start at `arc0` and the ends get no pattern.
-priv fn revolve_body(pts: [math.DVec2], n: u64, swirl: Swirl, pattern: Pattern, caps: bool, arc0: f64) -> Mesh {
+/// The revolved wall: strips between rings, plus poles or flat caps at the ends unless the
+/// floor is cut open. Raw winding: depends on the drawing direction (`build` fixes it).
+///
+/// Each ring is rotated by its twist so crease j always sits on the same mesh columns:
+/// vertex j of a ring is at angle 2πj/n + twist(t), at crease phase creases·2πj/n. With a
+/// pattern, each ring point first moves along its radius by the pattern offset, then the swirl
+/// scales and rotates it; the pattern's angle is the column angle when it follows the swirl's
+/// twist, otherwise the final world angle.
+priv fn revolve_body(plan: MeshPlan) -> Mesh {
+    let pts = plan.rings.view_of()
+    let n = plan.n
+    let swirl = plan.swirl
     let m = Mesh {}
     let (lo, hi) = height_range(pts)
-    let k = swirl.clamped().creases.to_f64()
-    let pat = pattern.active()
-    let lay = pattern.layout(pts)
-    let (arc1, wall) = frames(pts)
-    let arc: Vec<f64> = []
-    for s in arc1 { arc.push(s + arc0) }
-    if !caps {
-        let _ = wall.replace(0, 0.0) catch { NotFound => 0.0 }
-        let _ = wall.replace(wall.len() - 1, 0.0) catch { NotFound => 0.0 }
-    }
-    let ix: u64 = 0
+    let pat = plan.pattern.active()
+    // Sine and cosine of every column's angle.
+    let around: Vec<(f64, f64)> = Vec.with_capacity(n)
+    for j in 0..n { around.push(std.f64.sin_cos(column_angle(j, n))) }
     // Pattern offset of every vertex: picks the quad diagonal that follows tile edges.
     let hv: Vec<f64> = []
+    let wall = if pat { Wall.of(plan) } else { Wall {} }
     // ring[i] = first vertex index of profile point i; poles have a single vertex.
     let ring: Vec<u32> = []
-    for p in pts {
+    for i in 0..pts.len() {
+        let p = pts[i]
         ring.push(m.verts.len().to_u32())
         if on_axis(p) {
             m.verts.push(math.DVec3.new(0.0, 0.0, p.y))
+            if pat { hv.push(0.0) }
+        } else if pat {
+            patterned_ring(mut m, mut hv, plan, wall, i, lo, hi)
         } else {
             let t = norm_height(p.y, lo, hi)
-            let twist = swirl.twist_at(t)
             let d = swirl.depth_at(t)
-            if pat {
-                patterned_ring(mut m, mut hv, pts, arc, wall, ix, n, swirl, pattern, lay, lo, hi)
-            } else {
-                for j in 0..n {
-                    let a = 2.0 * std.f64.PI * j.to_f64() / n.to_f64()
-                    let r = p.x * swirl.multiplier(k * a, d)
-                    let (s, c) = std.f64.sin_cos(a + twist)
-                    m.verts.push(math.DVec3.new(r * c, r * s, p.y))
-                    hv.push(0.0)
-                }
+            let (st, ct) = std.f64.sin_cos(swirl.twist_at(t))
+            for j in 0..n {
+                let (s, c) = around[j]
+                let r = if d > 0.0 { p.x * swirl.multiplier(swirl.creases.to_f64() * column_angle(j, n), d) } else { p.x }
+                m.verts.push(math.DVec3.new(r * (c * ct - s * st), r * (s * ct + c * st), p.y))
             }
         }
-        if on_axis(p) { hv.push(0.0) }
-        ix += 1
     }
     let count = pts.len()
     for i in 0..(count - 1) {
         let a_pole = on_axis(pts[i])
         let b_pole = on_axis(pts[i + 1])
         for j in 0..n {
-            let k = (j + 1) % n
+            let k = if j + 1 == n { 0 } else { j + 1 }
             let a0 = vix(ring, i, a_pole, j)
             let a1 = vix(ring, i, a_pole, k)
             let b0 = vix(ring, i + 1, b_pole, j)
@@ -114,9 +205,10 @@ priv fn revolve_body(pts: [math.DVec2], n: u64, swirl: Swirl, pattern: Pattern, 
             }
         }
     }
+    if plan.floor.is_some() { return m }
     // Caps: the strips walk the first ring in +j and the last ring in -j, so the caps
     // walk them the other way to keep every shared edge oppositely directed.
-    if caps && !on_axis(pts[0]) {
+    if !on_axis(pts[0]) {
         let c = m.verts.len().to_u32()
         m.verts.push(math.DVec3.new(0.0, 0.0, pts[0].y))
         for j in 0..n {
@@ -124,7 +216,7 @@ priv fn revolve_body(pts: [math.DVec2], n: u64, swirl: Swirl, pattern: Pattern, 
         }
     }
     let last = count - 1
-    if caps && !on_axis(pts[last]) {
+    if !on_axis(pts[last]) {
         let c = m.verts.len().to_u32()
         m.verts.push(math.DVec3.new(0.0, 0.0, pts[last].y))
         for j in 0..n {
@@ -134,46 +226,86 @@ priv fn revolve_body(pts: [math.DVec2], n: u64, swirl: Swirl, pattern: Pattern, 
     m
 }
 
+priv fn column_angle(j: u64, n: u64) -> f64 { 2.0 * std.f64.PI * j.to_f64() / n.to_f64() }
+
+/// What a pattern needs to know along the rings: arc length and wall factor at each.
+priv struct Wall {
+    arc: Vec<f64> = []
+    factor: Vec<f64> = []
+    lay: Layout = Layout { w_ref: 1.0, h: 1.0, pitch: 1.0, spacing: 1.0 }
+}
+
+/// At a floor cut open for holes, the pattern keeps measuring along the whole curve (from the
+/// axis), and the cut ends stay unpatterned like the flat run they were on.
+priv fn Wall.of(plan: MeshPlan) -> Wall {
+    let (arc, factor) = frames(plan.rings, if plan.floor is .Some((f, _)) { f.cut } else { 0.0 })
+    if plan.floor.is_some() {
+        let _ = factor.replace(0, 0.0) catch { NotFound => 0.0 }
+        let _ = factor.replace(factor.len() - 1, 0.0) catch { NotFound => 0.0 }
+    }
+    Wall { arc, factor, lay: plan.pattern.layout(plan.rings) }
+}
+
+/// How far a ring point may slide along the curve, or around, to meet a tile edge: under half
+/// way to its neighbour, so points never pass each other.
+priv const SNAP_REACH: f64 = 0.45
+/// Tile edges are at least this fraction of a grid step wide (a mesh can't show narrower).
+priv const MIN_EDGE_STEPS: f64 = 0.9
+
 /// One patterned ring: each sample snaps onto nearby tile creases (around, and along the
 /// curve where the ring may move), then moves by the pattern offset and the swirl.
-priv fn patterned_ring(
-    mut m: Mesh, mut hv: Vec<f64>, pts: [math.DVec2], arc: [f64], wall: [f64], i: u64, n: u64,
-    swirl: Swirl, pattern: Pattern, lay: Layout, lo: f64, hi: f64,
-) {
+priv fn patterned_ring(mut m: Mesh, mut hv: Vec<f64>, plan: MeshPlan, wall: Wall, i: u64, lo: f64, hi: f64) {
+    let pts = plan.rings.view_of()
+    let n = plan.n
+    let swirl = plan.swirl
+    let arc = wall.arc.view_of()
     let p = pts[i]
     let last = pts.len() - 1
-    let k = swirl.clamped().creases.to_f64()
-    let follow = pattern.follow_swirl && swirl.active()
-    let tile = pattern.tile(lay, p.x)
+    let k = swirl.creases.to_f64()
+    let follow = plan.pattern.follow_swirl && swirl.active()
+    let tile = plan.pattern.tile(wall.lay, p.x)
     let col = 2.0 * std.f64.PI * p.x / n.to_f64()
     let back = if i > 0 { arc[i] - arc[i - 1] } else { 0.0 }
     let fwd = if i < last { arc[i + 1] - arc[i] } else { 0.0 }
-    let lim_s = if i == 0 || i == last || is_corner(pts, i) { 0.0 } else { 0.45 * std.f64.min(back, fwd) }
-    let min_width = 0.9 * std.f64.max(col, std.f64.max(back, fwd))
-    let twist0 = swirl.twist_at(norm_height(p.y, lo, hi))
+    let lim_s = if i == 0 || i == last || is_corner(pts, i) { 0.0 } else { SNAP_REACH * std.f64.min(back, fwd) }
+    let min_width = MIN_EDGE_STEPS * std.f64.max(col, std.f64.max(back, fwd))
+    let t0 = norm_height(p.y, lo, hi)
+    let twist0 = swirl.twist_at(t0)
+    let depth0 = swirl.depth_at(t0)
+    let reach0 = plan.pattern.reach(p.x, wall.factor[i], t0)
+    let turn_u = plan.pattern.cells.to_f64() / (2.0 * std.f64.PI)
     for j in 0..n {
-        let a = 2.0 * std.f64.PI * j.to_f64() / n.to_f64()
+        let a = column_angle(j, n)
         let phi = if follow { a } else { a + twist0 }
-        let (dx, ds) = pattern.snap(lay, tile, pattern.cell_u(phi), arc[i], 0.45 * col, lim_s, min_width)
+        let (sd, grad) = plan.pattern.probe(wall.lay, tile, phi * turn_u, arc[i])
+        let (dx, ds) = plan.pattern.snap(tile, sd, grad, SNAP_REACH * col, lim_s, min_width)
         let phi2 = phi + dx / p.x
-        let s2 = arc[i] + ds
-        let (q, w2) = point_on(pts, arc, wall, i, s2)
-        let t2 = norm_height(q.y, lo, hi)
-        let twist2 = swirl.twist_at(t2)
-        let off = pattern.offset_w(lay, tile, pattern.cell_u(phi2), s2, q.x, w2, t2, min_width)
-        let world = if follow { phi2 + twist2 } else { phi2 }
-        let r = (q.x + off) * swirl.multiplier(k * (world - twist2), swirl.depth_at(t2))
+        let (x, y, off, twist, depth) = if ds == 0.0 {
+            let sd2 = if dx == 0.0 { sd } else { plan.pattern.distance(wall.lay, tile, phi2 * turn_u, arc[i]) }
+            (p.x, p.y, plan.pattern.height_of(tile, sd2, min_width) * reach0, twist0, depth0)
+        } else {
+            let s2 = arc[i] + ds
+            let (q, w2) = point_on(pts, arc, wall.factor, i, s2)
+            let t2 = norm_height(q.y, lo, hi)
+            let h2 = plan.pattern.height_of(tile, plan.pattern.distance(wall.lay, tile, phi2 * turn_u, s2), min_width)
+            (q.x, q.y, h2 * plan.pattern.reach(q.x, w2, t2), swirl.twist_at(t2), swirl.depth_at(t2))
+        }
+        let world = if follow { phi2 + twist } else { phi2 }
+        let r = (x + off) * swirl.multiplier(k * (world - twist), depth)
         let (sn, cs) = std.f64.sin_cos(world)
-        m.verts.push(math.DVec3.new(r * cs, r * sn, q.y))
+        m.verts.push(math.DVec3.new(r * cs, r * sn, y))
         hv.push(off)
     }
 }
+
+/// Cosine of the turn above which a profile point counts as a corner (about 1.8°).
+priv const CORNER_COS: f64 = 0.9995
 
 /// True where the curve turns at point i (snapping along the curve there would cut the corner).
 priv fn is_corner(pts: [math.DVec2], i: u64) -> bool {
     let a = pts[i].sub(pts[i - 1]).normalize_or_zero()
     let b = pts[i + 1].sub(pts[i]).normalize_or_zero()
-    a.dot(b) < 0.9995
+    a.dot(b) < CORNER_COS
 }
 
 /// The profile point (and wall factor) at arc length `s` next to point i.
@@ -188,26 +320,12 @@ priv fn vix(ring: [u32], i: u64, pole: bool, j: u64) -> u32 {
     if pole { ring[i] } else { ring[i] + j.to_u32() }
 }
 
-/// The solid for a profile: sample, validate, refine for the twist and revolve. The
-/// single path used by export, measurement and the 3D preview.
-///
-/// Creases need no extra validation: twist and depth depend only on height, so the swirl
-/// maps (r, θ, h) to (r·m(θ, h), θ + twist(h), h) with m > 0, a one-to-one map of space
-/// that can't make a valid profile's surface run into itself, however deep the creases.
-pub fn solid(p: Profile) -> Result<Mesh, Problem> { solid_with(p, EXPORT_TWIST_RINGS) }
-
-/// `solid` with a twist ring budget (`LIVE_TWIST_RINGS` while editing).
-pub fn solid_with(p: Profile, max_rings: f64) -> Result<Mesh, Problem> {
-    let pts = p.polyline()
-    if validate(pts) is .Some(problem) { return .Err(problem) }
-    let n = columns(p)
-    let patterned = p.pattern.refine(p.pattern.layout(pts), pts)
-    if p.pattern.problem(patterned) is .Some(problem) { return .Err(problem) }
-    let rings = trim_near_axis(p.swirl.refine(patterned, n, max_rings), n)
-    if p.drainage.active() {
-        if p.drainage.layout_for(rings, p.swirl, p.pattern) is .Err(issue) { return .Err(.Drainage { issue }) }
+/// The solid for a profile, exactly as exported.
+pub fn solid(p: Profile) -> Result<Mesh, Problem> {
+    match mesh_plan(p, Quality {}) {
+        .Ok(plan) => .Ok(plan.build())
+        .Err(problem) => .Err(problem)
     }
-    .Ok(revolve_with(rings, n, p.swirl, p.pattern, p.drainage))
 }
 
 priv fn tight(q: math.DVec2, r_min: f64) -> bool { !on_axis(q) && q.x < r_min }
@@ -220,7 +338,7 @@ pub const MIN_RING_GAP_MM: f64 = 0.002
 /// with `n` columns (curves that ease out of the axis put their first samples very close to
 /// it). The curve then runs straight from the axis to the next kept point: within 0.5 mm of
 /// the axis even at 1536 columns, so the shape barely changes.
-pub fn trim_near_axis(pts: [math.DVec2], n: u64) -> Vec<math.DVec2> {
+priv fn trim_near_axis(pts: [math.DVec2], n: u64) -> Vec<math.DVec2> {
     let r_min = MIN_RING_GAP_MM * n.to_f64() / (2.0 * std.f64.PI)
     let last = pts.len() - 1
     if pts.len() < 4 { return pts.to_vec() }
@@ -244,25 +362,14 @@ pub fn trim_near_axis(pts: [math.DVec2], n: u64) -> Vec<math.DVec2> {
     out
 }
 
-/// The rings and steps around the mesh for `p` uses: pattern refinement (rings at most a
-/// pattern sample apart), then swirl refinement (twist at most a column per ring).
-pub fn prepared(p: Profile, pts: [math.DVec2], max_rings: f64) -> (Vec<math.DVec2>, u64) {
-    let n = columns(p)
-    let lay = p.pattern.layout(pts)
-    let rings = p.pattern.refine(lay, pts)
-    (trim_near_axis(p.swirl.refine(rings, n, max_rings), n), n)
-}
-
 /// Steps around: the profile's setting, rounded up so every swirl crease and pattern cell
 /// gets whole columns (both when they combine into a reasonable number, else the pattern's).
 pub fn columns(p: Profile) -> u64 {
     let base = std.num.max(p.steps, 3)
-    let sw = p.swirl.active()
-    let pt = p.pattern.active()
-    if !pt { return p.swirl.steps_for(base) }
+    if !p.pattern.active() { return p.swirl.steps_for(base) }
     let unit = p.pattern.unit()
-    let both = if sw { lcm(unit, 2 * p.swirl.clamped().creases) } else { unit }
-    let step = if both <= 4096 { both } else { unit }
+    let both = if p.swirl.active() { lcm(unit, 2 * p.swirl.creases) } else { unit }
+    let step = if both <= MAX_SHARED_COLUMNS { both } else { unit }
     (std.num.max(base, step) + step - 1) / step * step
 }
 
@@ -274,25 +381,6 @@ priv fn gcd(a: u64, b: u64) -> u64 {
 }
 
 priv fn lcm(a: u64, b: u64) -> u64 { a / gcd(a, b) * b }
-
-/// Triangles the exported mesh for `p` will have, without building it.
-pub fn export_triangles(p: Profile) -> u64 {
-    let pts = p.polyline()
-    if pts.len() < 2 { return 0 }
-    let (rings0, n) = prepared(p, pts, EXPORT_TWIST_RINGS)
-    let floor = if p.drainage.active() && p.drainage.layout_for(rings0, p.swirl, p.pattern) is .Ok((f, plan)) { Option.Some((f, plan)) } else { Option.None<(Floor, Plan)> }
-    let rings = if floor is .Some((f, _)) { cut_floor(rings0, f) } else { rings0 }
-    let last = rings.len() - 1
-    let tris: u64 = 0
-    for i in 0..last {
-        if !on_axis(rings[i]) { tris += n }
-        if !on_axis(rings[i + 1]) { tris += n }
-    }
-    if floor is .Some((_, plan)) { return tris + plan.tris(n) }
-    if !on_axis(rings[0]) { tris += n }
-    if !on_axis(rings[last]) { tris += n }
-    tris
-}
 
 /// Volume enclosed by the mesh (sum of signed tetrahedra to the origin); positive when the
 /// triangles face outward.
@@ -310,27 +398,56 @@ pub fn Mesh.signed_volume(m: Mesh) -> f64 {
 
 /// True when every edge is used by exactly two triangles, once in each direction: the
 /// mesh is closed (watertight) and consistently wound.
+///
+/// Groups the directed edges by start and by end vertex (counting sort), then checks at every
+/// vertex that no edge leaves twice and that the edges leaving and arriving pair up.
 pub fn Mesh.is_closed(m: Mesh) -> bool {
-    let edges: Map<u64, u64> = Map.new()
+    let nv = m.verts.len()
+    let first = Vec.filled(nv + 1, 0u32)
     for t in m.tris {
         let (a, b, c) = t
         if a == b || b == c || a == c { return false }
-        count_edge(mut edges, a, b)
-        count_edge(mut edges, b, c)
-        count_edge(mut edges, c, a)
+        for v in [a, b, c] {
+            let at = v.to_u64() + 1
+            let _ = first.replace(at, first[at] + 1) catch { NotFound => 0u32 }
+        }
     }
-    let ok = true
-    edges.for_each { key, n =>
-        let a = key >> 32
-        let b = key & 0xffff_ffffu64
-        let back = edges.lookup((b << 32) | a) ?? 0
-        if n != 1 || back != 1 { ok = false }
+    // Each vertex of a triangle starts one edge and ends one, so both groupings share offsets.
+    for v in 1..=nv {
+        let _ = first.replace(v, first[v] + first[v - 1]) catch { NotFound => 0u32 }
     }
-    ok
+    let edges = 3 * m.tris.len()
+    let to = Vec.filled(edges, 0u32)
+    let from = Vec.filled(edges, 0u32)
+    let to_at = first.clone()
+    let from_at = first.clone()
+    for t in m.tris {
+        let (a, b, c) = t
+        for e in [(a, b), (b, c), (c, a)] {
+            let (s, d) = e
+            put_next(mut to, mut to_at, s, d)
+            put_next(mut from, mut from_at, d, s)
+        }
+    }
+    // seen[b] = v + 1 when an edge v -> b exists.
+    let seen = Vec.filled(nv, 0u32)
+    for v in 0..nv {
+        let mark = v.to_u32() + 1
+        for k in first[v].to_u64()..first[v + 1].to_u64() {
+            let b = to[k].to_u64()
+            if seen[b] == mark { return false }
+            let _ = seen.replace(b, mark) catch { NotFound => 0u32 }
+        }
+        for k in first[v].to_u64()..first[v + 1].to_u64() {
+            if seen[from[k].to_u64()] != mark { return false }
+        }
+    }
+    true
 }
 
-priv fn count_edge(mut edges: Map<u64, u64>, a: u32, b: u32) {
-    let key = (a.to_u64() << 32) | b.to_u64()
-    let n = edges.lookup(key) ?? 0
-    edges.insert(key, n + 1)
+/// Appends `x` to vertex `v`'s group.
+priv fn put_next(mut groups: Vec<u32>, mut next: Vec<u32>, v: u32, x: u32) {
+    let at = next[v.to_u64()]
+    let _ = groups.replace(at.to_u64(), x) catch { NotFound => 0u32 }
+    let _ = next.replace(v.to_u64(), at + 1) catch { NotFound => 0u32 }
 }

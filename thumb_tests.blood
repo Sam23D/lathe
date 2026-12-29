@@ -68,7 +68,7 @@ test "hovering a card spins its thumbnail; leaving puts it back" {
     assert e.home.spin_due
     let c = on(mut e, Msg.Spin, ui.Cmds.new<Msg>())
     // The next frame is scheduled while still hovering.
-    assert c.len() == 1
+    assert schedules(mut c, Msg.Spin)
     let yaw = e.home.thumbs[1].yaw
     assert yaw > 0.6
     assert e.home.thumbs[1].shot.len() > 0
@@ -76,7 +76,7 @@ test "hovering a card spins its thumbnail; leaving puts it back" {
     assert e.home.thumbs[1].yaw == 0.6
     // Without a hovered card, a late frame does nothing and stops the loop.
     let c2 = on(mut e, Msg.Spin, ui.Cmds.new<Msg>())
-    assert c2.is_empty()
+    assert !schedules(mut c2, Msg.Spin)
 }
 
 test "cards show the 3D thumbnail once built, and the pointer moving over one hovers it" {

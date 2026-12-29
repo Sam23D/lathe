@@ -1,7 +1,5 @@
 namespace lathe
 
-/// Encodes `m` as a binary STL: an 80-byte header, a little-endian u32 triangle count, then
-/// 50 bytes per triangle (normal, three vertices as f32 x/y/z, and a zero u16).
 /// Size in bytes of the binary STL for `tris` triangles: an 80-byte header, a 4-byte count,
 /// then 50 bytes per triangle.
 pub fn stl_size(tris: u64) -> u64 { 84 + 50 * tris }
@@ -26,6 +24,8 @@ pub fn human_size(bytes: u64) -> str {
     "${std.f64.round(v).to_u64()} $unit"
 }
 
+/// Encodes `m` as a binary STL: an 80-byte header, a little-endian u32 triangle count, then
+/// 50 bytes per triangle (normal, three vertices as f32 x/y/z, and a zero u16).
 pub fn stl_bytes(m: Mesh, name: str) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(84 + 50 * m.tris.len())
     let header = "lathe binary STL: $name"
@@ -55,52 +55,60 @@ priv fn push_vec(mut out: std.bytes.Bytes, v: math.DVec3) {
     out.push_u32_le(std.f32.to_bits(v.z.to_f32()))
 }
 
-/// Everything the editor shows about a profile, computed in one pass.
-@derive(Copy)
+/// Everything the editor shows about a profile.
 pub struct Build {
     pub problem: Option<Problem> = .None
     pub volume_mm3: f64 = 0.0
+    /// Exactly the export's triangle count.
     pub triangles: u64 = 0
     pub height_mm: f64 = 0.0
     pub diameter_mm: f64 = 0.0
+    /// False when volume and diameter come from a coarser mesh (close estimates).
+    pub exact: bool = true
 }
 
-/// Builds and measures the solid for `p` (what the sidebar shows). Uses the live ring
-/// budget, so the volume of very strong twists is a close estimate; the triangle count
-/// is the export's exactly.
+/// Exports up to this size are built outright on every edit (under 10 ms).
+pub const DRAFT_TRIS: u64 = 100000
+
+/// Measures the solid for `p`, quickly enough for every step of a slider drag: large meshes
+/// are measured on a coarser one until the full build replaces the estimate (`Build.refine`).
 pub fn measure(p: Profile) -> Build {
-    let mesh = match solid_with(p, LIVE_TWIST_RINGS) {
-        .Ok(m) => m
+    let plan = match mesh_plan(p, Quality {}) {
+        .Ok(plan) => plan
         .Err(problem) => return Build { problem: .Some(problem) }
     }
-    let (lo, hi) = bounds_z(mesh)
-    let r: f64 = 0.0
-    for v in mesh.verts { r = std.f64.max(r, std.f64.hypot(v.x, v.y)) }
-    Build {
-        volume_mm3: mesh.signed_volume()
-        triangles: export_triangles(p)
-        height_mm: hi - lo
-        diameter_mm: 2.0 * r
-    }
+    let info = Build { triangles: plan.triangles() }
+    let draft = Quality { tris: DRAFT_TRIS, pattern_tris: DRAFT_TRIS, twist_rings: LIVE_TWIST_RINGS }
+    let light = if info.triangles <= DRAFT_TRIS { Option.None<MeshPlan> } else { mesh_plan(p, draft).ok() }
+    info.refine(if light is .Some(coarse) { coarse.build() } else { plan.build() })
+    info.exact = light.is_none()
+    info
 }
 
-priv fn bounds_z(m: Mesh) -> (f64, f64) {
-    let lo = m.verts[0].z
-    let hi = m.verts[0].z
+/// Takes the sizes from a built mesh.
+pub fn Build.refine(mut b: Build, m: Mesh) {
+    let (lo, hi) = (m.verts[0].z, m.verts[0].z)
+    let r2: f64 = 0.0
     for v in m.verts {
         lo = std.f64.min(lo, v.z)
         hi = std.f64.max(hi, v.z)
+        r2 = std.f64.max(r2, v.x * v.x + v.y * v.y)
     }
-    (lo, hi)
+    b.volume_mm3 = m.signed_volume()
+    b.height_mm = hi - lo
+    b.diameter_mm = 2.0 * std.f64.sqrt(r2)
+    b.exact = true
 }
 
 /// Builds the STL for `p`, or the reason it can't be built.
 pub fn export_stl(p: Profile) -> Result<std.bytes.Bytes, Problem> {
-    let mesh = match solid(p) {
-        .Ok(m) => m
-        .Err(problem) => return .Err(problem)
+    match solid(p) {
+        .Ok(m) => stl_of(m, p.name)
+        .Err(problem) => .Err(problem)
     }
-    // Safety net: never write a mesh with holes or flipped triangles.
-    if !mesh.is_closed() { return .Err(.NotClosed) }
-    .Ok(stl_bytes(mesh, p.name))
+}
+
+/// The STL for a built mesh. A safety net: never one with holes or flipped triangles.
+pub fn stl_of(m: Mesh, name: str) -> Result<std.bytes.Bytes, Problem> {
+    if m.is_closed() { .Ok(stl_bytes(m, name)) } else { .Err(.NotClosed) }
 }

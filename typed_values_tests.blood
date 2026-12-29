@@ -96,5 +96,5 @@ test "clicking a value opens a focused box; typing and Enter apply it" {
 test "on asks for focus when an edit starts" {
     let e = fx_editor()
     let c = on(mut e, Msg.BeginEdit { field: .Gap, id: ui.key("x") }, ui.Cmds.new<Msg>())
-    assert c.len() == 1
+    assert asks_focus(mut c)
 }

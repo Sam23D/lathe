@@ -67,8 +67,30 @@ test "light full meshes are used while rotating too" {
     assert e.shot_full
 }
 
-test "a Refine while the profile tab is showing builds nothing" {
-    let e = patterned(12)
+test "on the Profile tab, sizes are estimated while editing and exact once edits settle" {
+    let e = patterned(20)
+    e.apply(Msg.SetPattern { field: .Gap, value: 1.2 })
+    assert !e.info.exact
+    let rough = e.info.volume_mm3
+    assert e.refine_due
     e.apply(Msg.Refine { gen: e.gen })
-    assert e.full.is_none()
+    let exact = match solid(e.profile) {
+        .Ok(m) => m.signed_volume()
+        .Err(_) => 0.0
+    }
+    assert e.info.exact
+    assert e.info.volume_mm3 == exact
+    assert std.f64.abs(rough - exact) < 0.01 * exact
+    // Lighter meshes are exact right away and need no second build.
+    for v in [Editor.new(Profile.sample()), patterned(12)] { assert v.info.exact && !v.wants_full() }
+}
+
+test "a mesh too large to export is refused before it is built" {
+    let p = Profile { pattern: Pattern { enabled: true, cells: 96, samples: 48 }, ..Profile.sample() }
+    let info = measure(p)
+    assert info.problem is .Some(.TooDetailed { .. })
+    // The shape still previews.
+    let e = Editor.new(p.clone())
+    e.apply(Msg.ShowTab { preview: true })
+    assert e.preview.is_some()
 }

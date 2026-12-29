@@ -29,12 +29,11 @@ priv fn removed(plan: Plan, t: f64) -> f64 {
 }
 
 priv fn plan_of(p: Profile) -> Plan {
-    let (rings, _) = prepared(p, p.polyline(), EXPORT_TWIST_RINGS)
-    match p.drainage.layout_for(rings, p.swirl, p.pattern) {
-        .Ok((_, plan)) => plan
-        .Err(_) => Plan { centre: false, count: 0, ring_r: 0.0, rotation: 0.0, hole_r: 0.0, chamfer: 0.0, band_in: 0.0, band_out: 0.0, sides: 0, arc_in: 0, arc_out: 0, side_pts: 0 }
-    }
+    if mesh_plan(p, Quality {}) is .Ok(m) && m.floor is .Some((_, plan)) { return plan.clone() }
+    Plan { centre: false, count: 0, ring_r: 0.0, rotation: 0.0, hole_r: 0.0, chamfer: 0.0, band_in: 0.0, band_out: 0.0, sides: 0, arc_in: 0, arc_out: 0, side_pts: 0 }
 }
+
+priv fn planned_tris(p: Profile) -> u64 { if mesh_plan(p, Quality {}) is .Ok(m) { m.triangles() } else { 0 } }
 
 /// Every triangle lying flat on the floor's bottom (z = 0) must face down, and every one on
 /// the inner floor (z = 9) up — no flipped or folded triangles in the discs.
@@ -63,7 +62,7 @@ priv fn check_layout(d: Drainage) {
     let plan = plan_of(p)
     let want = plain.signed_volume() - removed(plan, 9.0)
     assert std.f64.abs(m.signed_volume() - want) < 0.000001 * want
-    assert export_triangles(p) == m.tris.len()
+    assert planned_tris(p) == m.tris.len()
 }
 
 test "centre, ring and centre + ring holes: watertight, floors face out, exact volume and count" {
@@ -94,11 +93,10 @@ test "drainage works with a swirl and a pattern on the walls" {
     assert m.tris.len() > 0
     assert m.is_closed()
     assert floor_faces_ok(m)
-    assert export_triangles(base) == m.tris.len()
+    assert planned_tris(base) == m.tris.len()
     let plain = drain_mesh(Profile { drainage: Drainage {}, ..base.clone() })
     let want = plain.signed_volume() - removed(plan_of(base), 9.0)
-    // The pattern spaces its rings a little differently next to the cut (~3e-6 here).
-    assert std.f64.abs(m.signed_volume() - want) < 0.00001 * want
+    assert std.f64.abs(m.signed_volume() - want) < 0.000001 * want
 }
 
 test "a planter drawn the other way round gets the same holes" {

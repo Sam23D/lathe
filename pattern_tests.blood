@@ -15,6 +15,12 @@ priv fn ptube(h: f64, move pat: Pattern) -> Profile {
     }
 }
 
+priv fn rings_of(p: Profile) -> (Vec<math.DVec2>, u64) {
+    if mesh_plan(p, Quality {}) is .Ok(m) { (m.rings.clone(), m.n) } else { ([], 0) }
+}
+
+priv fn height_at(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64) -> f64 { p.height_of(tile, p.distance(lay, tile, u, s), 0.0) }
+
 priv fn pmesh(p: Profile) -> Mesh {
     match solid(p) {
         .Ok(m) => m
@@ -23,7 +29,7 @@ priv fn pmesh(p: Profile) -> Mesh {
 }
 
 /// The profile seen in one mesh column: (radius, z) of every ring vertex at column `j`, for
-/// `rings` (the points `revolve_with` used).
+/// `rings` (the points of its plan).
 priv fn column(m: Mesh, rings: [math.DVec2], n: u64, j: u64) -> Vec<math.DVec2> {
     let out: Vec<math.DVec2> = []
     let ix: u64 = 0
@@ -43,10 +49,9 @@ priv fn column(m: Mesh, rings: [math.DVec2], n: u64, j: u64) -> Vec<math.DVec2> 
 /// Every column of the mesh is itself a valid, non-self-intersecting profile: the pattern
 /// moved points without folding the surface.
 priv fn columns_valid(p: Profile) -> bool {
-    let pts = p.polyline()
     let m = pmesh(p)
     if m.tris.is_empty() { return false }
-    let (rings, n) = prepared(p, pts, EXPORT_TWIST_RINGS)
+    let (rings, n) = rings_of(p)
     let step = std.num.max(n / 16, 1)
     let j: u64 = 0
     loop {
@@ -128,9 +133,9 @@ test "the pattern repeats exactly every cell around and wraps seamlessly" {
     for k in 0..200u64 {
         let u = k.to_f64() * 0.0791
         let s = k.to_f64() * 0.233
-        let h = pat.height_w(lay, tile, u, s, 0.0)
-        assert std.f64.abs(h - pat.height_w(lay, tile, u + 1.0, s, 0.0)) < 0.000000001
-        assert std.f64.abs(pat.height_w(lay, tile, pat.cell_u(0.0), s, 0.0) - pat.height_w(lay, tile, pat.cell_u(2.0 * std.f64.PI - 0.0000000001), s, 0.0)) < 0.0001
+        let h = height_at(pat, lay, tile, u, s)
+        assert std.f64.abs(h - height_at(pat, lay, tile, u + 1.0, s)) < 0.000000001
+        assert std.f64.abs(height_at(pat, lay, tile, 0.0, s) - height_at(pat, lay, tile, (pat.cells.to_f64() - 0.0000000001), s)) < 0.0001
     }
 }
 
@@ -184,7 +189,7 @@ test "invert swaps tiles and gaps" {
     for k in 0..100u64 {
         let u = k.to_f64() * 0.137
         let s = k.to_f64() * 0.41
-        assert std.f64.abs(pat.height_w(lay, tile, u, s, 0.0) + inv.height_w(lay, tile, u, s, 0.0) - 1.0) < 0.000000001
+        assert std.f64.abs(height_at(pat, lay, tile, u, s) + height_at(inv, lay, tile, u, s) - 1.0) < 0.000000001
     }
 }
 
@@ -302,8 +307,7 @@ test "rings beside the axis never get tighter than the minimum vertex gap" {
     // The sample vase eases out of the axis: its first base samples are a fraction of a mm out.
     for samples in [12u64, 48] {
         let p = Profile { pattern: Pattern { enabled: true, samples }, ..Profile.sample() }
-        let pts = p.polyline()
-        let (rings, n) = prepared(p, pts, EXPORT_TWIST_RINGS)
+        let (rings, n) = rings_of(p)
         for q in rings {
             if !on_axis(q) { assert 2.0 * std.f64.PI * q.x / n.to_f64() >= MIN_RING_GAP_MM }
         }

@@ -88,9 +88,7 @@ pub struct Home {
 
 /// Renders a thumbnail's frame at its current angle.
 pub fn Thumb.render(mut t: Thumb) {
-    let base = ui.Color.from_rgb(HP_GOLD, 1.0)
-    let shadow = ui.Color.from_rgb(HP_BROWN, 1.0)
-    t.shot = if t.preview is .Some(pv) { render_preview(pv, Orbit { yaw: t.yaw, pitch: THUMB_PITCH }, THUMB_W, THUMB_H, base, shadow) } else { [] }
+    t.shot = if t.preview is .Some(pv) { render_preview(pv, Orbit { yaw: t.yaw, pitch: THUMB_PITCH }, THUMB_W, THUMB_H) } else { [] }
 }
 
 /// The cached thumbnail for a profile file, if it is built and current.
@@ -259,8 +257,8 @@ pub fn civil(days: i64) -> (i64, i64, i64) {
 
 /// Opens a profile in the editor (as saved: clean, nothing selected).
 pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
-    e.profile = p.clone()
-    e.saved = p.clone()
+    e.profile = p.clamped()
+    e.saved = e.profile.clone()
     e.file = file.clone()
     e.sel = .None
     e.drag = .None
@@ -268,10 +266,7 @@ pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
     e.editing = .None
     e.dialog = .None
     e.preview_tab = false
-    e.preview_dirty = true
-    e.full = .None
-    e.gen += 1
-    e.info = measure(e.profile)
+    e.profile_changed()
     e.fit_view()
     e.screen = .Editor
     e.home.hover = .None

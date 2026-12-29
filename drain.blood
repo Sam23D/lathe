@@ -26,6 +26,7 @@ pub const MIN_HOLE_MM: f64 = 1.0
 pub const MAX_HOLE_MM: f64 = 40.0
 pub const MIN_RING: f64 = 0.1
 pub const MAX_RING: f64 = 0.95
+pub const MIN_CHAMFER_MM: f64 = 0.1
 pub const MAX_CHAMFER_MM: f64 = 5.0
 /// Material kept between a hole and the wall, another hole, or the centre hole (mm).
 pub const CLEARANCE_MM: f64 = 1.2
@@ -65,9 +66,9 @@ pub fn Drainage.active(d: Drainage) -> bool { d.enabled }
 pub fn Drainage.clamped(d: Drainage) -> Drainage {
     Drainage {
         count: std.num.clamp(d.count, MIN_HOLES, MAX_HOLES)
-        diameter_mm: std.f64.max(std.f64.min(d.diameter_mm, MAX_HOLE_MM), MIN_HOLE_MM)
-        ring: std.f64.max(std.f64.min(d.ring, MAX_RING), MIN_RING)
-        chamfer_mm: std.f64.max(std.f64.min(d.chamfer_mm, MAX_CHAMFER_MM), 0.1)
+        diameter_mm: clampf(d.diameter_mm, MIN_HOLE_MM, MAX_HOLE_MM)
+        ring: clampf(d.ring, MIN_RING, MAX_RING)
+        chamfer_mm: clampf(d.chamfer_mm, MIN_CHAMFER_MM, MAX_CHAMFER_MM)
         ..d
     }
 }
@@ -118,10 +119,10 @@ pub fn find_floor(pts: [math.DVec2], swirl: Swirl, pattern: Pattern) -> Option<F
         // Grooves are deepest at phase pi, at the height in the floor nearest the end of the
         // bottom fade (depth rises to there, holds, then falls over the top fade).
         let (plo, phi) = height_range(pts)
-        let t = std.f64.max(std.f64.min(swirl.clamped().fade_bottom, norm_height(hi, plo, phi)), norm_height(lo, plo, phi))
+        let t = clampf(swirl.fade_bottom, norm_height(lo, plo, phi), norm_height(hi, plo, phi))
         room = room * swirl.multiplier(std.f64.PI, swirl.depth_at(t))
     }
-    if pattern.active() { room = room - pattern.clamped().depth_mm }
+    if pattern.active() { room = room - pattern.depth_mm }
     .Some(Floor { lo, hi, cut, room, first_low: y0 < y1 })
 }
 
@@ -453,11 +454,10 @@ priv fn strip(mut m: Mesh, lower: [u32], upper: [u32]) {
     }
 }
 
+/// Reverses the winding of every triangle from `start` on.
 priv fn flip_from(mut m: Mesh, start: u64) {
-    for t in 0..m.tris.len() {
-        if t >= start {
-            let (a, b, c) = m.tris[t]
-            let _ = m.tris.replace(t, (a, c, b)) catch { NotFound => (a, b, c) }
-        }
+    for t in start..m.tris.len() {
+        let (a, b, c) = m.tris[t]
+        let _ = m.tris.replace(t, (a, c, b)) catch { NotFound => (a, b, c) }
     }
 }
