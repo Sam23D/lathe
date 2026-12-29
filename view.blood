@@ -242,7 +242,7 @@ priv fn paint_grid(e: Editor, mut c: ui.canvas.Ctx) {
     // Axes: x (radius) horizontal, y (the axis of revolution) vertical and highlighted.
     let o = e.to_screen(0.0, 0.0)
     c.line(cpt(math.DVec2.new(0.0, o.y)), cpt(math.DVec2.new(w, o.y)), stroke(1.5, rgba(HP_TEXT, 0.35)))
-    let axis = ui.canvas.StrokeStyle { width: 1.5, ink: rgba(HP_LIGHT_GOLD, 0.8), dash_period: 10.0, dash_duty: 0.6 }
+    let axis = ui.canvas.StrokeStyle { width: 1.5, ink: rgba(HP_LIGHT_GOLD, 0.8), caps: ui.CAP_DASH, dash_period: 10.0, dash_duty: 0.6 }
     c.line(cpt(math.DVec2.new(o.x, 0.0)), cpt(math.DVec2.new(o.x, h)), axis)
 }
 
@@ -298,21 +298,46 @@ priv fn paint_relief(e: Editor, mut c: ui.canvas.Ctx) {
     mirrored_dashes(e, mut c, reached, rgba(HP_MUTED, 0.85), 5.0)
 }
 
-/// A dashed line along `pts` and its mirror image, in at most ~120 pieces per side to stay
-/// inside one canvas's stroke budget.
-priv fn mirrored_dashes(e: Editor, mut c: ui.canvas.Ctx, pts: [math.DVec2], ink: ui.Color, period: f32) {
-    let st = ui.canvas.StrokeStyle { width: 1.0, ink, dash_period: period, dash_duty: 0.5 }
-    let last = pts.len() - 1
-    let stride = std.num.max(pts.len() / 120, 1)
-    let at: u64 = 0
-    loop {
-        if at >= last { break }
-        let to = std.num.min(at + stride, last)
-        let (a, b) = (pts[at], pts[to])
-        c.line(cpt(e.to_screen(a.x, a.y)), cpt(e.to_screen(b.x, b.y)), st)
-        c.line(cpt(e.to_screen(-a.x, a.y)), cpt(e.to_screen(-b.x, b.y)), st)
-        at = to
+/// A dashed line along `pts` and its mirror image.
+priv fn mirrored_dashes(e: Editor, mut c: ui.canvas.Ctx, pts: [math.DVec2], ink: ui.Color, period: f64) {
+    let line: Vec<math.DVec2> = []
+    for q in pts { line.push(e.to_screen(q.x, q.y)) }
+    let axis = e.to_screen(0.0, 0.0).x
+    let st = stroke(1.0, ink)
+    for dash in dashes(line, period) {
+        let (a, b) = dash
+        c.line(cpt(a), cpt(b), st)
+        c.line(cpt(math.DVec2.new(2.0 * axis - a.x, a.y)), cpt(math.DVec2.new(2.0 * axis - b.x, b.y)), st)
     }
+}
+
+/// Most dashes in one line: two mirrored lines stay inside one canvas's 256 strokes.
+pub const MAX_DASHES: u64 = 120
+
+/// Evenly spaced dashes along a polyline, half on and half off. The spacing grows past
+/// `period` when the line would need more than `MAX_DASHES`.
+pub fn dashes(line: [math.DVec2], period: f64) -> Vec<(math.DVec2, math.DVec2)> {
+    let out: Vec<(math.DVec2, math.DVec2)> = []
+    let total: f64 = 0.0
+    for i in 1..line.len() { total += line[i].distance(line[i - 1]) }
+    if total <= 0.0 { return out }
+    let step = std.f64.max(period, total / MAX_DASHES.to_f64())
+    // `k` counts dash ends: even ones start a dash, odd ones finish it.
+    let k: u64 = 0
+    let from = line[0]
+    let walked: f64 = 0.0
+    for i in 1..line.len() {
+        let len = line[i].distance(line[i - 1])
+        loop {
+            let at = k.to_f64() * step / 2.0
+            if len <= 0.0 || at > walked + len { break }
+            let q = line[i - 1].lerp(line[i], (at - walked) / len)
+            if k % 2 == 0 { from = q } else if out.len() < MAX_DASHES { out.push((from, q)) }
+            k += 1
+        }
+        walked += len
+    }
+    out
 }
 
 priv fn paint_handles(e: Editor, mut c: ui.canvas.Ctx) {

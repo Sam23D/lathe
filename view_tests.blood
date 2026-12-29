@@ -24,3 +24,18 @@ test "toolbar export button requests an export" {
     w.input_with(mut s, .Activate { id: toolbar_id().child("export") }, draw, on)
     assert s.pending == .Export
 }
+
+test "guide lines are split into even dashes, within one canvas's budget" {
+    // An L-shaped line 100 long: a dash can turn the corner without changing the spacing.
+    let line = [math.DVec2.new(0.0, 0.0), math.DVec2.new(33.0, 0.0), math.DVec2.new(33.0, 67.0)]
+    let d = dashes(line, 10.0)
+    assert d.len() == 10
+    let (a, b) = d[0]
+    assert a.distance(math.DVec2.new(0.0, 0.0)) < 0.000001 && b.distance(math.DVec2.new(5.0, 0.0)) < 0.000001
+    let (a4, b4) = d[4]
+    assert a4.distance(math.DVec2.new(33.0, 7.0)) < 0.000001 && b4.distance(math.DVec2.new(33.0, 12.0)) < 0.000001
+    // Long lines get longer dashes, not more of them.
+    let long = dashes([math.DVec2.new(0.0, 0.0), math.DVec2.new(9000.0, 0.0)], 6.0)
+    assert long.len() <= MAX_DASHES && long.len() >= MAX_DASHES - 1
+    assert dashes([], 6.0).is_empty()
+}
