@@ -1,8 +1,9 @@
 namespace lathe
 
-/// File writes usable inside the editor loop (`native/files.c`).
+/// File access usable inside the editor loop (`native/files.c`, `native/appkit.m`). Failures
+/// are negative errno values; the functions below turn them into `FileError`s.
 pub extern service Files {
-    /// Writes `data` to `path` atomically; returns 0 or an errno.
+    /// Writes `data` to `path` atomically: 0 or -errno.
     fn write(path: [u8], data: [u8]) -> i32 = "lathe_write_file"
     /// Opens the native Save sheet on the editor window, starting in `dir` with file name
     /// `name` (.stl only). Returns 1 when it opened, 0 if one is already open.
@@ -25,16 +26,49 @@ pub extern service Files {
     fn trash(path: [u8]) -> i32 = "lathe_trash"
     /// Shows a file selected in Finder: 0 or -1.
     fn reveal(path: [u8]) -> i32 = "lathe_reveal"
-    /// Removes a file or an empty folder: 0 or -errno.
+    /// Removes a file or an empty folder: 0 or -errno (tests clean up with it).
     fn remove(path: [u8]) -> i32 = "lathe_remove"
     /// Unix time in seconds.
     fn now() -> i64 = "lathe_now"
 }
 
-/// Errno values the helpers return (negated).
-pub const ENOENT: i64 = 2
-pub const EEXIST: i64 = 17
-pub const ERANGE: i64 = 34
+/// Why file work failed.
+@derive(Copy, Eq, Show)
+pub enum FileError {
+    Missing
+    Exists
+    NoAccess
+    DiskFull
+    Other { errno: i64 }
+}
+
+/// The error in a `Files` result, if it is one.
+pub fn FileError.of(rc: i64) -> Option<FileError> {
+    if rc >= 0 { return .None }
+    .Some(match -rc {
+        2 => .Missing
+        17 => .Exists
+        1 => .NoAccess
+        13 => .NoAccess
+        30 => .NoAccess
+        28 => .DiskFull
+        errno => .Other { errno }
+    })
+}
+
+/// Follows "Could not …: ".
+pub fn FileError.message(e: FileError) -> str {
+    match e {
+        FileError.Missing => "the folder no longer exists"
+        FileError.Exists => "a file with that name already exists"
+        FileError.NoAccess => "you don't have permission to write there"
+        FileError.DiskFull => "the disk is full"
+        FileError.Other { errno } => "system error $errno"
+    }
+}
+
+/// ERANGE: a buffer was too small.
+priv const ERANGE: i64 = 34
 
 /// Reads a whole UTF-8 file through `Files`, growing the buffer as needed.
 pub fn read_text(path: str) -> Option<str> needs { Files } {
@@ -47,10 +81,14 @@ pub fn read_text(path: str) -> Option<str> needs { Files } {
     (try std.text.from_utf8_slice(buf.slice(0, n.to_u64()).view_of())).ok()
 }
 
-/// Writes UTF-8 text atomically; returns 0 or an errno.
-pub fn write_text(path: str, text: str) -> i32 needs { Files } {
-    Files.write(std.bytes.of_str(path), std.bytes.of_str(text))
-}
+/// Writes a file atomically. Returns what went wrong, if anything.
+pub fn write_file(path: str, data: [u8]) -> Option<FileError> needs { Files } { FileError.of(Files.write(std.bytes.of_str(path), data).to_i64()) }
+
+pub fn write_text(path: str, text: str) -> Option<FileError> needs { Files } { write_file(path, std.bytes.of_str(text)) }
+
+pub fn rename_file(from: str, to: str) -> Option<FileError> needs { Files } { FileError.of(Files.rename(std.bytes.of_str(from), std.bytes.of_str(to)).to_i64()) }
+
+pub fn make_dirs(path: str) -> Option<FileError> needs { Files } { FileError.of(Files.make_dirs(std.bytes.of_str(path)).to_i64()) }
 
 /// File names in a folder (empty when it is missing).
 pub fn list_files(dir: str) -> Vec<str> needs { Files } {

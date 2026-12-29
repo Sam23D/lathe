@@ -49,18 +49,10 @@ pub fn default_profiles() -> Vec<Profile> {
 pub fn seed_defaults(dir: str) -> u64 needs { Files } {
     let idx = load_index(dir)
     if idx.seeded { return 0 }
+    let taken = profile_stems(dir)
     let added: u64 = 0
     for p in default_profiles() {
-        let taken = profile_stems(dir)
-        let want = file_stem(p.name)
-        let exists = {
-            let found: bool = false
-            for t in taken {
-                if std.text.eq_ignore_ascii_case(t, want) { found = true }
-            }
-            found
-        }
-        if !exists && save_profile(dir, "", p).is_ok() { added += 1 }
+        if !stem_taken(taken.view_of(), file_stem(p.name)) && save_profile(dir, "", p).is_ok() { added += 1 }
     }
     idx.seeded = true
     let _ = save_index(dir, idx)

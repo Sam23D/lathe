@@ -91,7 +91,7 @@ pub fn unique_stem(taken: [str], want: str) -> str {
     }
 }
 
-priv fn stem_taken(taken: [str], s: str) -> bool {
+pub fn stem_taken(taken: [str], s: str) -> bool {
     for t in taken {
         if std.text.eq_ignore_ascii_case(t, s) { return true }
     }
@@ -109,6 +109,20 @@ pub fn LibraryIndex.record(mut idx: LibraryIndex, move rec: ExportRecord) {
     }
 }
 
+/// Adds an export to the collection's history. Returns what went wrong, if anything.
+pub fn record_export(dir: str, move rec: ExportRecord) -> Option<FileError> needs { Files } {
+    let idx = load_index(dir)
+    idx.record(rec)
+    save_index(dir, idx)
+}
+
+/// Takes an export off the collection's history (the STL itself stays).
+pub fn remove_export(dir: str, path: str) -> Option<FileError> needs { Files } {
+    let idx = load_index(dir)
+    idx.remove(path)
+    save_index(dir, idx)
+}
+
 /// Drops the export written to `path`, keeping everything else.
 pub fn LibraryIndex.remove(mut idx: LibraryIndex, path: str) {
     let old = std.mem.take(mut idx.exports)
@@ -121,13 +135,19 @@ pub fn LibraryIndex.remove(mut idx: LibraryIndex, path: str) {
 pub fn LibraryIndex.parse(text: str) -> Option<LibraryIndex> { (try std.json.decode<LibraryIndex>(text)).ok() }
 
 /// Stems of the profiles in the collection.
-pub fn profile_stems(dir: str) -> Vec<str> needs { Files } {
+pub fn profile_stems(dir: str) -> Vec<str> needs { Files } { json_stems(profiles_dir(dir)) }
+
+/// Names of a folder's `.json` files, without the extension.
+priv fn json_stems(folder: str) -> Vec<str> needs { Files } {
     let out: Vec<str> = []
-    for f in list_files(profiles_dir(dir)) {
+    for f in list_files(folder) {
         if f.ends_with(".json") { out.push(f[0..f.len() - 5].clone()) }
     }
     out
 }
+
+/// Reads a profile's JSON, if it is one.
+pub fn Profile.parse(text: str) -> Option<Profile> { (try std.json.decode<Profile>(text)).ok() }
 
 /// Every profile that loads, most recently modified first. Files that aren't valid profiles
 /// are skipped.
@@ -136,7 +156,7 @@ pub fn load_entries(dir: str) -> Vec<Entry> needs { Files } {
     for stem in profile_stems(dir) {
         let path = profile_path(dir, stem)
         let .Some(text) = read_text(path) else { continue }
-        let .Some(p) = (try std.json.decode<Profile>(text)).ok() else { continue }
+        let .Some(p) = Profile.parse(text) else { continue }
         out.push(Entry { file: stem.clone(), profile: p, modified: Files.mtime(std.bytes.of_str(path)) })
     }
     out.sort_by { a, b => if a.modified > b.modified { Ordering.Less } else if a.modified < b.modified { Ordering.Greater } else { Ordering.Equal } }
@@ -158,21 +178,16 @@ pub fn repair_index(dir: str) -> Option<str> needs { Files } {
     let path = index_path(dir)
     if !file_exists(path) { return .None }
     if read_text(path) is .Some(text) && LibraryIndex.parse(text).is_some() { return .None }
-    let taken: Vec<str> = []
-    for f in list_files(dir) {
-        if f.ends_with(".json") { taken.push(f[0..f.len() - 5].clone()) }
-    }
-    let name = "${unique_stem(taken.view_of(), "library (damaged)")}.json"
-    if Files.rename(std.bytes.of_str(path), std.bytes.of_str(std.path.join(dir, name))) != 0 { return .None }
+    let name = "${unique_stem(json_stems(dir).view_of(), "library (damaged)")}.json"
+    if rename_file(path, std.path.join(dir, name)).is_some() { return .None }
     let _ = save_index(dir, LibraryIndex { seeded: true })
     .Some(name)
 }
 
-pub fn save_index(dir: str, idx: LibraryIndex) -> i32 needs { Files } {
-    write_text(index_path(dir), std.json.format_pretty(std.json.encode(idx)) ?? std.json.encode(idx))
-}
+pub fn save_index(dir: str, idx: LibraryIndex) -> Option<FileError> needs { Files } { write_text(index_path(dir), pretty(std.json.encode(idx))) }
 
-priv fn profile_json(p: Profile) -> str { std.json.format_pretty(std.json.encode(p)) ?? std.json.encode(p) }
+/// JSON laid out for people to read.
+priv fn pretty(json: str) -> str { std.json.format_pretty(json) ?? json.clone() }
 
 /// First run with a collection: when `profiles/` has no profiles but the folder has the
 /// editor's old `part.json`, copies it in under its own name (the original stays). Returns
@@ -180,11 +195,11 @@ priv fn profile_json(p: Profile) -> str { std.json.format_pretty(std.json.encode
 pub fn migrate_part(dir: str) -> Option<str> needs { Files } {
     if !profile_stems(dir).is_empty() { return .None }
     let .Some(text) = read_text(std.path.join(dir, "part.json")) else { return .None }
-    let .Some(p) = (try std.json.decode<Profile>(text)).ok() else { return .None }
-    if Files.make_dirs(std.bytes.of_str(profiles_dir(dir))) != 0 { return .None }
-    let stem = file_stem(p.name)
-    if write_text(profile_path(dir, stem), profile_json(p)) != 0 { return .None }
-    .Some(stem)
+    let .Some(p) = Profile.parse(text) else { return .None }
+    match save_profile(dir, "", p) {
+        .Ok(stem) => .Some(stem)
+        .Err(_) => .None
+    }
 }
 
 /// Where a save should go: the stem for `p.name`, unique among the other profiles. `current`
@@ -203,16 +218,12 @@ pub fn save_target(taken: [str], current: str, name: str) -> str {
 /// Saves `p` into the collection and returns its stem. A renamed profile moves its file to
 /// the new name first, so it never leaves a stale copy behind.
 pub fn save_profile(dir: str, current: str, p: Profile) -> Result<str, str> needs { Files } {
-    let folder = profiles_dir(dir)
-    let rc = Files.make_dirs(std.bytes.of_str(folder))
-    if rc != 0 { return .Err("Could not create $folder (errno ${-rc})") }
+    if make_dirs(profiles_dir(dir)) is .Some(err) { return .Err("Could not create the profiles folder: ${err.message()}") }
     let stem = save_target(profile_stems(dir).view_of(), current, p.name)
     let path = profile_path(dir, stem)
     if !current.is_empty() && stem != current && file_exists(profile_path(dir, current)) {
-        let mv = Files.rename(std.bytes.of_str(profile_path(dir, current)), std.bytes.of_str(path))
-        if mv != 0 { return .Err("Could not rename ${current}.json (errno ${-mv})") }
+        if rename_file(profile_path(dir, current), path) is .Some(err) { return .Err("Could not rename $current.json: ${err.message()}") }
     }
-    let w = write_text(path, profile_json(p))
-    if w != 0 { return .Err("Could not write $path (errno $w)") }
+    if write_text(path, pretty(std.json.encode(p))) is .Some(err) { return .Err("Could not save $stem.json: ${err.message()}") }
     .Ok(stem)
 }

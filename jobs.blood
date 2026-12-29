@@ -1,0 +1,173 @@
+namespace lathe
+
+// File work the editor asks for (`Pending`), done after each message: `on` itself stays pure.
+
+/// How often to check the export sheet while it is open.
+priv const SHEET_POLL_MS: i64 = 100
+/// Lets the window draw "Exporting…" before a large export blocks it.
+priv const EXPORT_START_MS: i64 = 30
+
+/// Handles one message for the window loop: update, file work, and what to schedule next.
+pub fn step(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>, dir: str) -> ui.Cmds<Msg> needs { Files } {
+    let quit = msg == Msg.Quit
+    let out = on(mut e, move msg, move cmds)
+    if do_pending(mut e, dir) is .Some((delay, next)) { out.after(std.time.millis(delay), next) }
+    // File work may have reloaded Home: build its new thumbnails.
+    e.home.schedule(mut out)
+    if quit { out.quit() }
+    out
+}
+
+/// Does the file work in `e.pending`, including work that work leads to (leaving for Home
+/// after a save, reloading Home after a change), and reports it on the status line. Returns a
+/// message to send after some milliseconds, if any.
+pub fn do_pending(mut e: Editor, dir: str) -> Option<(i64, Msg)> needs { Files } {
+    let next: Option<(i64, Msg)> = .None
+    loop {
+        let job = std.mem.replace(mut e.pending, .Nothing)
+        if job == .Nothing { return next }
+        if do_job(mut e, dir, job) is .Some(later) { next = .Some(later) }
+    }
+}
+
+priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> needs { Files } {
+    match job {
+        Pending.Nothing => {}
+        Pending.Save { as_new } => {
+            match save_profile(dir, if as_new { "" } else { e.file }, e.profile) {
+                .Ok(stem) => {
+                    e.say("Saved ${e.profile.name} (profiles/$stem.json)", false)
+                    e.saved_as(stem)
+                }
+                .Err(msg) => {
+                    e.after_save = .None
+                    e.say(msg, true)
+                }
+            }
+        }
+        Pending.LoadHome => load_home(mut e, dir)
+        Pending.Rename { file, name } => {
+            let .Some(entry) = e.home.entry(file) else { return .None }
+            match save_profile(dir, file, Profile { name: name.clone(), ..entry.profile.clone() }) {
+                .Ok(stem) => {
+                    // Keep the editor's copy in step if that profile is the one open.
+                    if e.file == file {
+                        e.file = stem
+                        e.profile.name = name.clone()
+                        e.saved.name = name.clone()
+                    }
+                    e.say("Renamed to $name", false)
+                }
+                .Err(msg) => e.say(msg, true)
+            }
+            e.pending = .LoadHome
+        }
+        Pending.Duplicate { file } => {
+            let .Some(entry) = e.home.entry(file) else { return .None }
+            match save_profile(dir, "", Profile { name: "${entry.profile.name} copy", ..entry.profile.clone() }) {
+                .Ok(stem) => e.say("Duplicated as $stem", false)
+                .Err(msg) => e.say(msg, true)
+            }
+            e.pending = .LoadHome
+        }
+        Pending.Trash { file } => {
+            if Files.trash(std.bytes.of_str(profile_path(dir, file))) != 0 {
+                e.say("Could not move $file.json to the Trash", true)
+            } else {
+                // The editor's copy (if it was this one) is now unsaved.
+                if e.file == file { e.file = "" }
+                e.say("Moved $file to the Trash", false)
+            }
+            e.pending = .LoadHome
+        }
+        Pending.Reveal { profile, path } => {
+            let target = if profile.is_empty() { path.clone() } else { profile_path(dir, profile) }
+            if Files.reveal(std.bytes.of_str(target)) != 0 { e.say("Could not show $target in Finder", true) }
+        }
+        Pending.Reexport { index } => {
+            let .Some(row) = e.home.exports.get_view(index) else { return .None }
+            let rec = row.rec.clone()
+            write_export(mut e, dir, export_stl(rec.settings), move rec)
+            e.pending = .LoadHome
+        }
+        Pending.RemoveExport { path } => {
+            if remove_export(dir, path) is .Some(err) { e.say("Could not update library.json: ${err.message()}", true) }
+            e.pending = .LoadHome
+        }
+        Pending.Export => {
+            let start = if e.export_dir.is_empty() { dir } else { e.export_dir }
+            if Files.sheet_begin(std.bytes.of_str(start), std.bytes.of_str("${e.profile.name}.stl")) != 1 {
+                e.say("Could not open the Save dialog", true)
+                return .None
+            }
+            e.say("Choose where to save the STL…", false)
+            return .Some((SHEET_POLL_MS, Msg.ExportPoll))
+        }
+        Pending.ExportPoll => {
+            match poll_export_sheet() {
+                SheetResult.Open => return .Some((SHEET_POLL_MS, Msg.ExportPoll))
+                SheetResult.Cancelled => e.say("Export cancelled", false)
+                SheetResult.Chosen { path } => {
+                    e.say("Exporting…", false)
+                    return .Some((EXPORT_START_MS, Msg.WriteExport { path }))
+                }
+            }
+        }
+        Pending.WriteExport { path } => {
+            let stl = e.stl()
+            let rec = ExportRecord { path: path.clone(), profile_file: e.file.clone(), name: e.profile.name.clone(), settings: e.profile.clone() }
+            write_export(mut e, dir, move stl, move rec)
+        }
+    }
+    .None
+}
+
+/// The STL of the profile being edited: from the full-detail mesh when it is already built
+/// (it is exactly the export's), otherwise built now.
+pub fn Editor.stl(e: Editor) -> Result<std.bytes.Bytes, Problem> {
+    if e.full_gen == e.gen && e.full is .Some(f) { return stl_of(f.mesh, e.profile.name) }
+    export_stl(e.profile)
+}
+
+/// Writes an STL to `rec.path`, and adds it to the export history.
+priv fn write_export(mut e: Editor, dir: str, move stl: Result<std.bytes.Bytes, Problem>, move rec: ExportRecord) needs { Files } {
+    let bytes = match move stl {
+        .Ok(b) => b
+        .Err(problem) => {
+            e.say(problem.message(), true)
+            return
+        }
+    }
+    let (folder, name) = export_target(rec.path)
+    if write_file(rec.path, bytes.view_of()) is .Some(err) {
+        e.say("Could not write $name.stl to ${short_dir(folder)}: ${err.message()}", true)
+        return
+    }
+    // The next export starts in the same folder.
+    e.export_dir = folder.clone()
+    let triangles = stl_triangles(bytes.len())
+    let failed = record_export(dir, ExportRecord { at: Files.now(), triangles, bytes: bytes.len(), ..rec })
+    let note = if failed is .Some(err) { ", but library.json could not be updated: ${err.message()}" } else { "" }
+    e.say("Exported $name.stl to ${short_dir(folder)} ($triangles triangles)$note", failed.is_some())
+}
+
+/// Reloads Home's lists: saved profiles, and recent exports marked when their file is gone.
+pub fn load_home(mut e: Editor, dir: str) needs { Files } {
+    e.home.entries = load_entries(dir)
+    let rows: Vec<ExportRow> = []
+    let idx = load_index(dir)
+    for r in move idx.exports {
+        let missing = !file_exists(r.path)
+        rows.push(ExportRow { rec: r, missing })
+    }
+    e.home.exports = rows
+    e.home.now = Files.now()
+    e.home.sync_thumbs()
+}
+
+/// The folder's last two components ("blood_projects/lathe"), enough to recognise it.
+pub fn short_dir(dir: str) -> str {
+    let parts = dir.split("/")
+    let n = parts.len()
+    if n >= 2 { "${parts[n - 2]}/${parts[n - 1]}" } else { dir.clone() }
+}

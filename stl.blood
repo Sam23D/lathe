@@ -4,6 +4,9 @@ namespace lathe
 /// then 50 bytes per triangle.
 pub fn stl_size(tris: u64) -> u64 { 84 + 50 * tris }
 
+/// Triangles in a binary STL of `bytes` bytes.
+pub fn stl_triangles(bytes: u64) -> u64 { (bytes - 84) / 50 }
+
 /// A file size for people: "840 B", "12 KB", "4.4 MB", "1.2 GB" (decimal units, as Finder
 /// shows them); one decimal below 10, whole numbers above.
 pub fn human_size(bytes: u64) -> str {

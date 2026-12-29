@@ -91,6 +91,14 @@ pub fn Thumb.render(mut t: Thumb) {
     t.shot = if t.preview is .Some(pv) { render_preview(pv, Orbit { yaw: t.yaw, pitch: THUMB_PITCH }, THUMB_W, THUMB_H) } else { [] }
 }
 
+/// The saved profile in `file`, if it is listed.
+pub fn Home.entry(h: Home, file: str) -> Option<Entry> {
+    for entry in h.entries {
+        if entry.file == file { return .Some(entry.clone()) }
+    }
+    .None
+}
+
 /// The cached thumbnail for a profile file, if it is built and current.
 pub fn Home.thumb(h: Home, file: str) -> Option<view Thumb> {
     for t in h.thumbs {
@@ -327,13 +335,9 @@ pub fn Editor.go(mut e: Editor, next: Next) {
 pub fn Editor.open_export(mut e: Editor, index: u64, copy: bool) {
     let .Some(row) = e.home.exports.get_view(index) else { return }
     let rec = row.rec.clone()
-    if !copy {
-        for entry in e.home.entries {
-            if entry.file == rec.profile_file {
-                e.open(entry.file, entry.profile)
-                return
-            }
-        }
+    if !copy && e.home.entry(rec.profile_file) is .Some(entry) {
+        e.open(entry.file, entry.profile)
+        return
     }
     e.open("", Profile { name: "${rec.name} (exported)", ..rec.settings.clone() })
     e.say("Opened the settings ${rec.name} was exported with (not saved yet)", false)

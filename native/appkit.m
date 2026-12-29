@@ -1,10 +1,13 @@
-// Native "Export STL" save dialog, shown as a sheet on the editor window.
+// What needs AppKit: the "Export STL" save dialog, Move to Trash and Show in Finder.
+//
+// The dialog is a sheet on the editor window.
 //
 // A sheet doesn't run a nested modal loop, so ui keeps pumping events and drawing normally
 // (running -runModal inside ui's loop left text drawn afterwards with missing glyphs).
 // Blood starts the sheet with lathe_export_sheet_begin and polls lathe_export_sheet_poll.
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -78,7 +81,7 @@ int32_t lathe_export_sheet_begin(const uint8_t *dir, size_t dir_len, const uint8
 }
 
 // Polls the sheet: -2 still open, -3 no sheet, 0 cancelled, n > 0 = length of the chosen
-// path written into `out` (-1 if it doesn't fit). A finished result is reported once.
+// path written into `out` (-ERANGE if it doesn't fit). A finished result is reported once.
 int64_t lathe_export_sheet_poll(uint8_t *out, size_t out_cap) {
     switch (g_sheet) {
         case SHEET_OPEN: return -2;
@@ -92,7 +95,7 @@ int64_t lathe_export_sheet_poll(uint8_t *out, size_t out_cap) {
             const char *p = chosen.UTF8String;
             size_t n = p ? strlen(p) : 0;
             if (n == 0) return 0;
-            if (n > out_cap) return -1;
+            if (n > out_cap) return -ERANGE;
             memcpy(out, p, n);
             return (int64_t)n;
         }

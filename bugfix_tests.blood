@@ -80,3 +80,74 @@ test "a damaged library.json is kept, not overwritten" {
         cleanup(dir)
     }
 }
+
+test "file errors read as plain sentences" {
+    assert FileError.of(0).is_none() && FileError.of(12).is_none()
+    assert FileError.of(-2) == .Some(FileError.Missing)
+    assert FileError.of(-13) == .Some(FileError.NoAccess)
+    assert (FileError.of(-28) ?? FileError.Exists).message() == "the disk is full"
+    assert (FileError.of(-5) ?? FileError.Exists).message() == "system error 5"
+    provide { Files } {
+        assert write_text("/nonexistent-lathe-folder/x.json", "{}") == .Some(FileError.Missing)
+    }
+}
+
+test "an export writes the mesh on screen, and it is exactly the exported file" {
+    provide { Files } {
+        let dir = scratch("export")
+        let e = Editor.new(default_profiles()[1].clone())
+        e.apply(Msg.ShowTab { preview: true })
+        e.apply(Msg.Refine { gen: e.gen })
+        assert e.full.is_some()
+        let path = std.path.join(dir, "Pot 1.stl")
+        e.apply(Msg.WriteExport { path: path.clone() })
+        assert do_pending(mut e, dir).is_none()
+        assert !e.status_error
+        let want = match export_stl(e.profile) {
+            .Ok(b) => b
+            .Err(_) => std.bytes.Bytes.with_capacity(0)
+        }
+        let got = match e.stl() {
+            .Ok(b) => b
+            .Err(_) => std.bytes.Bytes.with_capacity(0)
+        }
+        assert want.len() > 84 && got.view_of() == want.view_of()
+        assert Files.size(std.bytes.of_str(path)) == want.len().to_i64()
+        let rec = load_index(dir).exports[0].clone()
+        assert rec.path == path && rec.triangles == e.info.triangles && rec.bytes == want.len()
+        assert e.export_dir == dir
+        // After an edit the mesh on screen is stale: the export follows the profile.
+        e.apply(Msg.EffectOn { section: .Drainage, on: false })
+        assert e.stl().is_ok()
+        assert (match e.stl() { .Ok(b) => b.len(), .Err(_) => 0 }) != want.len()
+        cleanup(dir)
+    }
+}
+
+test "Save in the unsaved-changes prompt saves the file, then shows Home with it" {
+    provide { Files } {
+        let dir = scratch("save_home")
+        let e = Editor.new(Profile { name: "Pot", ..Profile.sample() })
+        e.apply(Msg.StepsUp)
+        e.apply(Msg.GoHome)
+        assert e.dialog == .Unsaved { next: .Home }
+        e.apply(Msg.DialogConfirm)
+        let _ = do_pending(mut e, dir)
+        assert e.screen == .Home
+        assert e.home.entries.len() == 1
+        assert e.home.entries[0].profile.steps == 256
+        assert e.pending == .Nothing
+        cleanup(dir)
+    }
+}
+
+test "screenshot settings are read from their variables" {
+    let s = Shot.parse([("LATHE_SHOT", "a.png"), ("LATHE_TAB", "3d"), ("LATHE_YAW", "0.5"), ("LATHE_ACTION", "menu"), ("LATHE_MENU_AT", "34, 38"), ("LATHE_SHOT_DELAY_MS", "oops")])
+    assert s.path == "a.png" && s.tab_3d && !s.open
+    assert s.yaw == .Some(0.5)
+    assert s.menu_x == 34.0 && s.menu_y == 38.0
+    assert s.delay_ms == 1500
+    let e = Editor.new(Profile.sample())
+    assert s.first_msg(e) is .Context { .. }
+    assert Shot.parse([]).first_msg(e) == Msg.BuildThumbs
+}

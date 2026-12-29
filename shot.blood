@@ -1,0 +1,74 @@
+namespace lathe
+
+/// Screenshot mode, for docs and checks: with `LATHE_SHOT=out.png` the app opens, does one
+/// thing, saves a picture of its window and quits. Set by environment variables:
+///
+/// - `LATHE_SHOT`: where to save the picture. The others only work with it, except LATHE_OPEN.
+/// - `LATHE_OPEN=1`: start in the editor with the most recent profile instead of on Home.
+/// - `LATHE_TAB=3d`, `LATHE_YAW=radians`: show the 3D tab, turned.
+/// - `LATHE_ACTION`: `export`, `save`, `saveas`, `menu` (right-click at `LATHE_MENU_AT=x,y` mm),
+///   `edit` (types a Twist; needs the swirl on), `below`, or `search` (for `LATHE_SEARCH`).
+/// - `LATHE_SHOT_DELAY_MS`: wait before the picture (1500).
+///
+/// `LATHE_SAVE_AS=path` (or `cancel`) answers the export sheet, which can't be driven by
+/// synthetic events; `native/appkit.m` reads it.
+@derive(Eq, Show)
+pub struct Shot {
+    pub path: str = ""
+    pub open: bool = false
+    pub tab_3d: bool = false
+    pub yaw: Option<f64> = .None
+    pub action: str = ""
+    pub menu_x: f64 = 40.0
+    pub menu_y: f64 = 60.0
+    pub search: str = ""
+    pub delay_ms: i64 = 1500
+}
+
+/// The variables `Shot.parse` understands.
+pub fn shot_vars() -> Vec<str> {
+    ["LATHE_SHOT", "LATHE_OPEN", "LATHE_TAB", "LATHE_YAW", "LATHE_ACTION", "LATHE_MENU_AT", "LATHE_SEARCH", "LATHE_SHOT_DELAY_MS"]
+}
+
+/// Reads (name, value) pairs; anything missing or unreadable keeps its default.
+pub fn Shot.parse(vars: [(str, str)]) -> Shot {
+    let s = Shot {}
+    for entry in vars {
+        let (name, value) = entry
+        match name {
+            "LATHE_SHOT" => s.path = value.clone()
+            "LATHE_OPEN" => s.open = value == "1"
+            "LATHE_TAB" => s.tab_3d = value == "3d"
+            "LATHE_YAW" => s.yaw = (try std.num.parse_f64(value)).ok()
+            "LATHE_ACTION" => s.action = value.clone()
+            "LATHE_SEARCH" => s.search = value.clone()
+            "LATHE_SHOT_DELAY_MS" => s.delay_ms = (std.num.parse_u64(value) ?? 1500).to_i64()
+            "LATHE_MENU_AT" => {
+                let at = value.split(",")
+                if at.len() == 2 {
+                    s.menu_x = std.num.parse_f64(at[0].trim()) ?? s.menu_x
+                    s.menu_y = std.num.parse_f64(at[1].trim()) ?? s.menu_y
+                }
+            }
+            _ => {}
+        }
+    }
+    s
+}
+
+/// The message that does `action`; without one, a message that changes nothing.
+pub fn Shot.first_msg(s: Shot, e: Editor) -> Msg {
+    match s.action {
+        "export" => Msg.Export
+        "save" => Msg.Save
+        "saveas" => Msg.SaveAs
+        "edit" => Msg.BeginEdit { field: .Num { num: .Twist } }
+        "below" => Msg.ViewBelow
+        "search" => Msg.SearchText { text: s.search.clone() }
+        "menu" => {
+            let at = e.to_screen(s.menu_x, s.menu_y)
+            Msg.Context { x: at.x.to_f32(), y: at.y.to_f32() }
+        }
+        _ => Msg.BuildThumbs
+    }
+}

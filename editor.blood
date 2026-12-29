@@ -157,11 +157,13 @@ pub enum Msg {
     ViewBelow
     /// Check whether the export Save sheet has been answered.
     ExportPoll
+    /// Write the export the sheet was answered with.
+    WriteExport { path: str }
     /// Screenshot mode: close the window loop so `main` can capture it.
     Quit
 }
 
-/// File work the editor asks `main` to do after a message (`on` itself stays pure).
+/// File work the editor asks for after a message; `jobs.blood` does it.
 @derive(Eq, Show)
 pub enum Pending {
     Nothing
@@ -169,6 +171,7 @@ pub enum Pending {
     Save { as_new: bool }
     Export
     ExportPoll
+    WriteExport { path: str }
     /// Reload Home's lists from disk.
     LoadHome
     /// Collection changes from Home.
@@ -406,6 +409,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.ViewBelow => e.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
         Msg.Quit => {}
         Msg.ExportPoll => e.pending = .ExportPoll
+        Msg.WriteExport { path } => e.pending = .WriteExport { path: path.clone() }
     }
     // Opening a profile has already done this for the new one.
     if e.gen == gen_before && e.profile != before {

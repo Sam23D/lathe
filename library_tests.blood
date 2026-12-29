@@ -134,7 +134,7 @@ test "the export history saves to library.json" {
         assert load_index(dir).exports.is_empty()
         let idx = LibraryIndex {}
         idx.record(rec("/x.stl", 7))
-        assert save_index(dir, idx) == 0
+        assert save_index(dir, idx).is_none()
         assert load_index(dir) == idx
         cleanup(dir)
     }
