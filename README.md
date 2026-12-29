@@ -12,6 +12,8 @@ ready for slicing. Add twisting creases or tiled surface patterns on top.
 ./lathe --dir DIR    # use DIR as the project folder
 ```
 
+Opened from Finder, the project folder is `~/Documents/blood_projects/lathe`.
+
 ## Home
 
 ![home](examples/home.png)
@@ -45,15 +47,17 @@ The app opens on **Home**, your collection in the project folder:
 - If the curve can't make a solid (it crosses the axis or itself) it turns red and the status bar
   says why.
 - The sidebar shows volume, maximum diameter, height and triangle count, and sets the steps around
-  (16–512) and zoom.
+  (16–512) and zoom. With very detailed meshes, **≈** marks estimates shown while you edit.
 
 ## 3D Preview tab
 
 ![3D tab](examples/editor-3d.png)
 
 Switch with **Profile | 3D Preview** in the toolbar. Drag to rotate; **Reset view** in the sidebar
-restores the camera, and **View from below** looks up at the base (press again to go back). While you edit, a lighter preview is shown; once edits settle it switches to
-the exact mesh that will be exported. The note at the bottom says which one you're seeing, with
+restores the camera, and **View from below** looks up at the base (press again to go back).
+
+While you edit, a lighter preview is shown; once edits settle it switches to the exact mesh that
+will be exported (up to 1.5 million triangles). The note at the bottom says which one you're seeing, with
 the triangle count and approximate file size.
 
 ## Effects
@@ -152,6 +156,8 @@ library.json           export history (the latest 50 exports)
   profile). **Save as…** saves a copy under a new name. **New** starts an unsaved profile.
 - **Export STL** opens a Save sheet starting in the project folder. Each export is added to
   `library.json` with the settings it was made from, and the next export starts in the same folder.
+- Exports over 10 million triangles (500 MB) are refused; lower the pattern's Detail or Cells.
+- If `library.json` is ever damaged, it is kept as `library (damaged).json` and a new history starts.
 - Leaving the editor (‹ Home or New) with unsaved changes asks whether to save them.
 - A `part.json` from older versions is copied into `profiles/` the first time.
 
