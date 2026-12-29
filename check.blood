@@ -16,6 +16,8 @@ pub enum Problem {
     SelfIntersects { at_x: f64, at_y: f64 }
     /// Two parts of the curve at the same height are too close for the pattern's depth.
     PatternTooDeep { at_y: f64 }
+    /// The drainage holes can't be cut.
+    Drainage { issue: DrainIssue }
     /// The built mesh has a hole or inconsistent triangles (a bug if validation passed).
     NotClosed
 }
@@ -28,6 +30,7 @@ pub fn Problem.message(p: Problem) -> str {
         Problem.TouchesAxis { at_y } => "Curve touches the axis mid-way near y = ${fmt_mm(at_y)} mm (only its ends may)"
         Problem.SelfIntersects { at_x, at_y } => "Outline crosses itself near (${fmt_mm(at_x)}, ${fmt_mm(at_y)}) mm"
         Problem.PatternTooDeep { at_y } => "Pattern too deep where the curve comes back on itself near y = ${fmt_mm(at_y)} mm"
+        Problem.Drainage { issue } => issue.message()
         Problem.NotClosed => "Internal error: the mesh is not watertight"
     }
 }

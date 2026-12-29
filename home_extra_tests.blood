@@ -1,0 +1,127 @@
+namespace lathe
+
+priv fn named(names: [str]) -> Editor {
+    let e = Editor.new(Profile.sample())
+    e.screen = .Home
+    for n in names { e.home.entries.push(Entry { file: n.clone(), profile: Profile { name: n.clone(), ..Profile.sample() } }) }
+    e
+}
+
+test "search filters cards by name, ignoring case and outer spaces" {
+    let e = named(["Tall vase", "Bowl", "Small VASE", "Lamp"])
+    assert e.home.visible() == [0u64, 1, 2, 3]
+    e.apply(Msg.SearchText { text: " vase " })
+    assert e.home.visible() == [0u64, 2]
+    e.apply(Msg.SearchText { text: "zzz" })
+    assert e.home.visible().is_empty()
+}
+
+test "cards sort by name A–Z or stay newest first" {
+    let e = named(["lamp", "Bowl", "vase", "Amphora"])
+    e.apply(Msg.SetSort { sort: .Name })
+    assert e.home.visible() == [3u64, 1, 0, 2]
+    e.apply(Msg.SetSort { sort: .Recent })
+    assert e.home.visible() == [0u64, 1, 2, 3]
+}
+
+test "search and sort combine, and clicking a filtered card opens the right profile" {
+    let s = named(["Tall vase", "Bowl", "Small vase"])
+    s.apply(Msg.SearchText { text: "vase" })
+    s.apply(Msg.SetSort { sort: .Name })
+    assert s.home.visible() == [2u64, 0]
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let row = ui.key("root").child("main").child("home_scroll").child("home").child("cards_0")
+    assert w.rect_of(row.child("card_1")).is_none()
+    w.input_with(mut s, .Activate { id: row.child("card_2") }, draw, on)
+    assert s.file == "Small vase"
+}
+
+test "menus offer Show in Finder and Export again; a missing export can't be shown" {
+    let e = named(["Vase"])
+    e.home.exports = [
+        ExportRow { rec: ExportRecord { path: "/a.stl", name: "A" } }
+        ExportRow { rec: ExportRecord { path: "/b.stl", name: "B" }, missing: true }
+    ]
+    let profile_items = e.home.items(.Profile { index: 0 })
+    let present: Vec<HomeItem> = []
+    for it in profile_items { let (k, _) = it; present.push(k) }
+    assert present.contains(HomeItem.RevealProfile)
+    let ok_items: Vec<HomeItem> = []
+    for it in e.home.items(.Export { index: 0 }) { let (k, _) = it; ok_items.push(k) }
+    assert ok_items.contains(HomeItem.RevealExport) && ok_items.contains(HomeItem.Reexport)
+    let gone: Vec<HomeItem> = []
+    for it in e.home.items(.Export { index: 1 }) { let (k, _) = it; gone.push(k) }
+    assert !gone.contains(HomeItem.RevealExport) && gone.contains(HomeItem.Reexport)
+}
+
+test "the menu items ask main to reveal or export again" {
+    let e = named(["Vase"])
+    e.home.exports = [ExportRow { rec: ExportRecord { path: "/a.stl", name: "A" } }]
+    e.apply(Msg.HomeContext { target: .Profile { index: 0 }, x: 1.0, y: 1.0 })
+    e.apply(Msg.HomePick { item: .RevealProfile })
+    assert e.pending == .Reveal { profile: "Vase", path: "" }
+    e.pending = .Nothing
+    e.apply(Msg.HomeContext { target: .Export { index: 0 }, x: 1.0, y: 1.0 })
+    e.apply(Msg.HomePick { item: .RevealExport })
+    assert e.pending == .Reveal { profile: "", path: "/a.stl" }
+    e.pending = .Nothing
+    e.apply(Msg.HomeContext { target: .Export { index: 0 }, x: 1.0, y: 1.0 })
+    e.apply(Msg.HomePick { item: .Reexport })
+    assert e.pending == .Reexport { index: 0 }
+}
+
+test "Export again rewrites a missing STL from the settings it was made with" {
+    provide { Files } {
+        let dir = scratch("reexport")
+        let stl = std.path.join(dir, "old.stl")
+        let settings = Profile { name: "Old", steps: 48, ..Profile.sample() }
+        let idx = LibraryIndex {}
+        idx.record(ExportRecord { path: stl.clone(), name: "Old", at: 1, settings: settings.clone() })
+        let _ = save_index(dir, idx)
+        let e = Editor.new(Profile.sample())
+        e.pending = .LoadHome
+        let _ = do_pending(mut e, dir)
+        assert e.home.exports[0].missing
+        e.pending = .Reexport { index: 0 }
+        let _ = do_pending(mut e, dir)
+        assert !e.status_error
+        assert !e.home.exports[0].missing
+        let want = match export_stl(settings) {
+            .Ok(b) => b.len()
+            .Err(_) => 0
+        }
+        assert Files.size(std.bytes.of_str(stl)) == want.to_i64()
+        assert e.home.exports[0].rec.at > 1
+        assert e.home.exports[0].rec.triangles == measure(settings).triangles
+        cleanup(dir)
+    }
+}
+
+test "Export again into a folder that is gone says so" {
+    provide { Files } {
+        let dir = scratch("reexport2")
+        let idx = LibraryIndex {}
+        idx.record(ExportRecord { path: "/nonexistent-lathe-folder/x.stl", name: "X", settings: Profile.sample() })
+        let _ = save_index(dir, idx)
+        let e = Editor.new(Profile.sample())
+        e.pending = .LoadHome
+        let _ = do_pending(mut e, dir)
+        e.pending = .Reexport { index: 0 }
+        let _ = do_pending(mut e, dir)
+        assert e.status_error
+        assert e.status.contains("no longer exists")
+        cleanup(dir)
+    }
+}
+
+test "opening a profile from Home expands the effects it uses" {
+    let e = named(["Plain"])
+    e.home.entries.push(Entry { file: "Fx", profile: Profile { name: "Fx", pattern: Pattern { enabled: true }, ..Profile.sample() } })
+    e.apply(Msg.OpenProfile { index: 1 })
+    assert e.pattern_open && !e.swirl_open
+    e.apply(Msg.GoHome)
+    e.apply(Msg.OpenProfile { index: 0 })
+    assert !e.pattern_open && !e.swirl_open
+}

@@ -62,7 +62,7 @@ test "the pattern switch in the sidebar turns the pattern on" {
     let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let id = ui.key("root").child("body").child("side_scroll").child("side").child("pattern").child("switch").child("on").child("action")
+    let id = ui.key("root").child("main").child("body").child("side_scroll").child("side").child("pattern").child("switch").child("on").child("action")
     w.input_with(mut s, .Activate { id }, draw, on)
     assert s.profile.pattern.enabled
 }

@@ -18,14 +18,140 @@ priv fn cpt(p: math.DVec2) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x.to_f32(), p.y.
 pub fn draw(e: Editor, mut v: ui.View<Msg>) {
     let t = palette()
     let root = v.style(ui.Style { bg: .Some(t.bg) })
-    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        toolbar(e, mut v)
-        let body = v.style(ui.Style { pad: ui.Insets.all(16.0) })
-        v.row("body", ui.Box { h: .Fill, gap: 16.0, style: body }) { mut v =>
-            if e.preview_tab { stage_3d(e, mut v) } else { stage(e, mut v) }
-            sidebar(e, mut v)
+    v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if e.screen == .Home { home_column(e, mut v) } else { main_column(e, mut v) }
         }
-        status_bar(e, mut v)
+        if e.screen == .Home && e.home.menu is .Some(m) { home_menu(e, m, mut v) }
+        if e.dialog != .None { dialog(e, mut v) }
+    }
+}
+
+/// Toolbar, drawing area with sidebar, status bar.
+priv fn main_column(e: Editor, mut v: ui.View<Msg>) {
+    toolbar(e, mut v)
+    let body = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+    v.row("body", ui.Box { h: .Fill, gap: 16.0, style: body }) { mut v =>
+        if e.preview_tab { stage_3d(e, mut v) } else { stage(e, mut v) }
+        sidebar(e, mut v)
+    }
+    status_bar(e, mut v)
+}
+
+/// The open dialog over a dimmed window: Save as, Rename, Move to Trash, or the
+/// unsaved-changes prompt. Enter confirms, Escape or a click outside cancels.
+priv fn dialog(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let (title, hint, field, primary, danger) = match e.dialog {
+        Dialog.SaveAs { text } => ("Save as", "Saves a copy of \"${e.profile.name}\" under a new name.", Option.Some(text.clone()), "Save", false)
+        Dialog.Rename { text, .. } => ("Rename profile", "", Option.Some(text.clone()), "Rename", false)
+        Dialog.ConfirmDelete { name, .. } => ("Move to Trash?", "\"$name\" will be moved to the Trash. You can put it back from Finder.", Option.None<str>, "Move to Trash", true)
+        Dialog.Unsaved { .. } => ("Save changes to \"${e.profile.name}\"?", "Your changes will be lost if you don't save them.", Option.None<str>, "Save", false)
+        Dialog.None => ("", "", Option.None<str>, "", false)
+    }
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(rgba(HP_BLACK, 0.6)) })
+    v.stack("dialog", ui.Box { w: .Fill, h: .Fill, style: scrim }) { mut v =>
+        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: clear })
+        v.on_click(Msg.DialogCancel)
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let panel = v.style(ui.Style {
+                overlay: true
+                blocks_input: true
+                bg: .Some(t.surface)
+                border_w: 1.0
+                border: .Some(t.border)
+                radius: 10.0
+                pad: ui.Insets.all(20.0)
+                shadow_blur: 24.0
+                shadow_dy: 8.0
+                shadow_alpha: 0.5
+            })
+            v.col("panel", ui.Box { w: .Fixed { pt: 400.0 }, gap: 12.0, style: panel }) { mut v =>
+                v.key(.Escape, ui.Mods {}, Msg.DialogCancel)
+                if field.is_none() { v.key(.Enter, ui.Mods {}, Msg.DialogConfirm) }
+                let title_st = v.style(ui.Style { font: ui.Font.sized(15.0, 1u8), color: .Some(t.text) })
+                v.text("title", title, title_st)
+                if !hint.is_empty() {
+                    let hint_st = v.style(ui.Style { font: ui.Font.sized(12.0, 0u8), color: .Some(t.muted) })
+                    v.text("hint", hint, hint_st)
+                }
+                if field is .Some(text) {
+                    let field_st = v.style(ui.Style {
+                        bg: .Some(rgb(HP_CANVAS))
+                        border_w: 1.0
+                        border: .Some(t.accent)
+                        radius: 6.0
+                        pad: ui.Insets.xy(8.0, 4.0)
+                        color: .Some(t.text)
+                        font: ui.Font.sized(13.0, 0u8)
+                    })
+                    v.field("name", "Name", text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 30.0 }, style: field_st }) { move s => Msg.DialogText { text: s } }
+                    v.on_key(.Enter, ui.Mods {}, Msg.DialogConfirm)
+                    v.on_key(.Escape, ui.Mods {}, Msg.DialogCancel)
+                }
+                v.row("buttons", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    if e.dialog is .Unsaved { .. } {
+                        v.button_styled("discard", "Don't save", btn(mut v, false), Msg.DialogDiscard)
+                    }
+                    v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
+                    v.button_styled("cancel", "Cancel", btn(mut v, false), Msg.DialogCancel)
+                    let primary_st = if danger { danger_btn(mut v) } else { btn(mut v, true) }
+                    v.button_styled("confirm", primary, primary_st, Msg.DialogConfirm)
+                }
+            }
+        }
+    }
+}
+
+/// A red primary button for destructive actions.
+priv fn danger_btn(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        pad: ui.Insets.xy(12.0, 6.0)
+        radius: 6.0
+        bg: .Some(rgb(HP_ERROR))
+        hover_bg: .Some(ui.Color.over_srgb(rgb(HP_ERROR), rgb(HP_TEXT), 0.15))
+        color: .Some(rgb(HP_BLACK))
+        font: ui.Font.sized(12.0, 1u8)
+    })
+}
+
+/// The profile's name in the toolbar: click to rename (Enter applies, Escape cancels), with a
+/// mark when it has unsaved changes.
+priv fn title(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    v.row("title", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+        if e.editing == .Some(Field.Name) {
+            let st = v.style(ui.Style {
+                bg: .Some(rgb(HP_CANVAS))
+                border_w: 1.0
+                border: .Some(if e.edit_error { rgb(HP_ERROR) } else { t.accent })
+                radius: 6.0
+                pad: ui.Insets.xy(8.0, 2.0)
+                color: .Some(t.text)
+                font: ui.Font.sized(14.0, 1u8)
+            })
+            v.field("edit", "Profile name", e.edit_text, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 28.0 }, style: st }) { move s => Msg.EditText { text: s } }
+            v.on_key(.Enter, ui.Mods {}, Msg.CommitEdit)
+            v.on_key(.Tab, ui.Mods {}, Msg.CommitEdit)
+            v.on_key(.Escape, ui.Mods {}, Msg.CancelEdit)
+        } else {
+            let st = v.style(ui.Style {
+                pad: ui.Insets.xy(8.0, 3.0)
+                radius: 6.0
+                bg: .Some(ui.Color.clear())
+                hover_bg: .Some(ui.Color.over_srgb(t.surface, t.text, 0.08))
+                color: .Some(t.text)
+                font: ui.Font.sized(15.0, 1u8)
+            })
+            let id = ui.key("root").child("main").child("toolbar").child("title").child("edit")
+            v.button_styled("edit", e.profile.name, st, Msg.BeginEdit { field: .Name, id })
+        }
+        let mark = if e.file.is_empty() { "Not saved" } else if e.dirty() { "Edited" } else { "" }
+        if !mark.is_empty() {
+            let st = v.style(ui.Style { font: ui.Font.sized(11.0, 0u8), color: .Some(if e.file.is_empty() { t.muted } else { t.accent }) })
+            v.text("mark", "• $mark", st)
+        }
     }
 }
 
@@ -38,14 +164,15 @@ priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
         pad: ui.Insets { left: TRAFFIC_LIGHTS_W, top: 0.0, right: 12.0, bottom: 0.0, specified: true }
     })
     v.row("toolbar", ui.Box { h: .Fixed { pt: TOOLBAR_H }, align: .Center, gap: 6.0, style: bar }) { mut v =>
-        let title = v.style(ui.Style { font: ui.Font.sized(15.0, 1u8) })
-        v.text("title", "Lathe", title)
+        v.button_styled("home", "‹ Home", btn(mut v, false), Msg.GoHome)
+        title(e, mut v)
         v.spacer("gap", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
         tab_switch(e, mut v)
         v.spacer("gap2", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
         v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
         v.button_styled("reset", "New", btn(mut v, false), Msg.Reset)
-        v.button_styled("save", "Save profile", btn(mut v, false), Msg.Save)
+        v.button_styled("save", "Save", btn(mut v, false), Msg.Save)
+        v.button_styled("save_as", "Save as…", btn(mut v, false), Msg.SaveAs)
         v.button_styled("export", "Export STL", btn(mut v, true), Msg.Export)
     }
 }
@@ -413,12 +540,17 @@ priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
         effects(e, mut v, h, label, value)
         divider(mut v, "rule_pat")
         pattern_section(e, mut v, label, value)
+        divider(mut v, "rule_drain")
+        drain_section(e, mut v, label, value)
         divider(mut v, "rule2")
         v.text("h_help", "How to", h)
         if e.preview_tab {
             v.text("help1", "Drag the model to rotate it.", label)
             v.text("help2", "When edits settle, the preview shows the exact export mesh (up to 1.5M triangles).", label)
-            v.button_styled("reset_view", "Reset view", btn(mut v, false), Msg.ResetView)
+            v.row("view_btns", ui.Box { gap: 6.0 }) { mut v =>
+                v.button_styled("reset_view", "Reset view", btn(mut v, false), Msg.ResetView)
+                v.button_styled("below", if e.from_below() { "View from above" } else { "View from below" }, btn(mut v, false), Msg.ViewBelow)
+            }
         } else {
             v.text("help1", "Right-click empty space to add a point (or insert one on the curve).", label)
             v.text("help2", "Right-click a point to make it smooth/corner or delete it. Drag points; select one to drag its handles.", label)
@@ -532,6 +664,41 @@ priv fn pattern_section(e: Editor, mut v: ui.View<Msg>, label: ui.StyleId, value
         slider(mut v, "samples", "Detail", p.samples.to_f32(), ui.kit.SliderSpec { min: 6.0, max: 48.0, step: 1.0, width: w }) { x => Msg.SetPattern { field: .Samples, value: x } }
         if e.profile.swirl.enabled {
             switch(mut v, "follow", "Follow swirl twist", p.follow_swirl, Msg.SetFollowSwirl { on: !p.follow_swirl })
+        }
+    }
+}
+
+/// Drainage holes: on/off, layout, sizes, and why they don't fit (when they don't).
+priv fn drain_section(e: Editor, mut v: ui.View<Msg>, label: ui.StyleId, value: ui.StyleId) {
+    let d = e.profile.drainage
+    effect_header(mut v, "drain", "Drainage holes", e.drain_open, d.enabled, Msg.ToggleSection { section: .Drainage }, Msg.DrainOn { on: !d.enabled })
+    if !e.drain_open { return }
+    let dim = v.style(ui.Style { opacity: if d.enabled { 1.0 } else { 0.45 } })
+    v.col("drain_body", ui.Box { w: .Fill, gap: 8.0, style: dim }) { mut v =>
+        v.row("layout", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+            v.button_styled("centre", "Centre", tab_style(mut v, d.layout == .Centre), Msg.SetHoleLayout { layout: .Centre })
+            v.button_styled("ring", "Ring", tab_style(mut v, d.layout == .Ring), Msg.SetHoleLayout { layout: .Ring })
+            v.button_styled("both", "Centre + ring", tab_style(mut v, d.layout == .CentreRing), Msg.SetHoleLayout { layout: .CentreRing })
+        }
+        if d.enabled && e.info.problem is .Some(Problem.Drainage { issue }) {
+            let err = v.style(ui.Style { font: ui.Font.sized(12.0, 0u8), color: .Some(rgb(HP_ERROR)) })
+            v.text("issue", issue.message(), err)
+        }
+        let w: f32 = 290.0
+        editable(e, mut v, "l_hdia", "Hole diameter", "${fmt_mm(d.diameter_mm)} mm", .HoleDiameter, label, value)
+        slider(mut v, "hdia", "Hole diameter", d.diameter_mm.to_f32(), ui.kit.SliderSpec { min: 1.0, max: 40.0, step: 0.5, width: w }) { x => Msg.SetDrain { field: .Diameter, value: x } }
+        if d.layout != .Centre {
+            editable(e, mut v, "l_hcount", "Holes in the ring", "${d.count}", .HoleCount, label, value)
+            slider(mut v, "hcount", "Holes in the ring", d.count.to_f32(), ui.kit.SliderSpec { min: 3.0, max: 24.0, step: 1.0, width: w }) { x => Msg.SetDrain { field: .Count, value: x } }
+            editable(e, mut v, "l_hring", "Ring position", pct(d.ring), .RingPos, label, value)
+            slider(mut v, "hring", "Ring position", (d.ring * 100.0).to_f32(), ui.kit.SliderSpec { min: 10.0, max: 95.0, step: 1.0, width: w }) { x => Msg.SetDrain { field: .Ring, value: x } }
+            editable(e, mut v, "l_hrot", "Rotation", "${num_text(d.rotation_deg)}°", .HoleRotation, label, value)
+            slider(mut v, "hrot", "Rotation", d.rotation_deg.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 360.0, step: 1.0, width: w }) { x => Msg.SetDrain { field: .Rotation, value: x } }
+        }
+        switch(mut v, "chamfer", "Chamfer the bottom edge", d.chamfer, Msg.SetChamfer { on: !d.chamfer })
+        if d.chamfer {
+            editable(e, mut v, "l_hch", "Chamfer", "${fmt_mm(d.chamfer_mm)} mm", .ChamferSize, label, value)
+            slider(mut v, "hch", "Chamfer", d.chamfer_mm.to_f32(), ui.kit.SliderSpec { min: 0.1, max: 5.0, step: 0.1, width: w }) { x => Msg.SetDrain { field: .Chamfer, value: x } }
         }
     }
 }

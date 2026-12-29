@@ -1,0 +1,166 @@
+namespace lathe
+
+priv fn drain_planter() -> Profile { Profile { drainage: Drainage {}, ..default_profiles()[1].clone() } }
+
+priv fn drained(d: Drainage) -> Profile { Profile { drainage: d, ..drain_planter() } }
+
+priv fn drain_mesh(p: Profile) -> Mesh {
+    match solid(p) {
+        .Ok(m) => m
+        .Err(_) => Mesh {}
+    }
+}
+
+/// Area of a regular `sides`-gon of circumradius r.
+priv fn ngon(r: f64, sides: u64) -> f64 { sides.to_f64() / 2.0 * r * r * std.f64.sin(2.0 * std.f64.PI / sides.to_f64()) }
+
+/// Volume the plan's holes remove from a floor `t` thick: prisms, plus the chamfer frustum.
+priv fn removed(plan: Plan, t: f64) -> f64 {
+    let holes = (plan.count + (if plan.centre { 1 } else { 0 })).to_f64()
+    let top = ngon(plan.hole_r, plan.sides)
+    let each = if plan.chamfer > 0.0 {
+        let bottom = ngon(plan.hole_r + plan.chamfer, plan.sides)
+        let c = plan.chamfer
+        c / 3.0 * (bottom + top + std.f64.sqrt(bottom * top)) + top * (t - c)
+    } else {
+        top * t
+    }
+    holes * each
+}
+
+priv fn plan_of(p: Profile) -> Plan {
+    let (rings, _) = prepared(p, p.polyline(), EXPORT_TWIST_RINGS)
+    match p.drainage.layout_for(rings, p.swirl, p.pattern) {
+        .Ok((_, plan)) => plan
+        .Err(_) => Plan { centre: false, count: 0, ring_r: 0.0, rotation: 0.0, hole_r: 0.0, chamfer: 0.0, band_in: 0.0, band_out: 0.0, sides: 0, arc_in: 0, arc_out: 0, side_pts: 0 }
+    }
+}
+
+/// Every triangle lying flat on the floor's bottom (z = 0) must face down, and every one on
+/// the inner floor (z = 9) up — no flipped or folded triangles in the discs.
+priv fn floor_faces_ok(m: Mesh) -> bool {
+    for t in m.tris {
+        let (ia, ib, ic) = t
+        let a = m.verts[ia.to_u64()]
+        let b = m.verts[ib.to_u64()]
+        let c = m.verts[ic.to_u64()]
+        let nz = b.sub(a).cross(c.sub(a)).z
+        let flat0 = a.z == 0.0 && b.z == 0.0 && c.z == 0.0
+        let flat9 = a.z == 9.0 && b.z == 9.0 && c.z == 9.0
+        if flat0 && !(nz < 0.0) { return false }
+        if flat9 && !(nz > 0.0) { return false }
+    }
+    true
+}
+
+priv fn check_layout(d: Drainage) {
+    let plain = drain_mesh(drain_planter())
+    let p = drained(d)
+    let m = drain_mesh(p)
+    assert m.tris.len() > 0
+    assert m.is_closed()
+    assert floor_faces_ok(m)
+    let plan = plan_of(p)
+    let want = plain.signed_volume() - removed(plan, 9.0)
+    assert std.f64.abs(m.signed_volume() - want) < 0.000001 * want
+    assert export_triangles(p) == m.tris.len()
+}
+
+test "centre, ring and centre + ring holes: watertight, floors face out, exact volume and count" {
+    check_layout(Drainage { enabled: true, layout: .Centre })
+    check_layout(Drainage { enabled: true, layout: .Ring })
+    check_layout(Drainage { enabled: true, layout: .CentreRing })
+}
+
+test "chamfered holes remove exactly the prism plus the bevel" {
+    check_layout(Drainage { enabled: true, chamfer: true, chamfer_mm: 1.5 })
+    check_layout(Drainage { enabled: true, layout: .Centre, chamfer: true })
+}
+
+test "many small holes, few big ones, and a turned ring all build cleanly" {
+    check_layout(Drainage { enabled: true, count: 24, diameter_mm: 2.0, ring: 0.8 })
+    check_layout(Drainage { enabled: true, layout: .Ring, count: 3, diameter_mm: 12.0, ring: 0.5, rotation_deg: 17.0 })
+    check_layout(Drainage { enabled: true, count: 8, diameter_mm: 4.0, ring: 0.35, rotation_deg: 90.0 })
+}
+
+test "drainage works with a swirl and a pattern on the walls" {
+    let base = Profile {
+        drainage: Drainage { enabled: true }
+        swirl: Swirl { enabled: true, twist_deg: 90.0 }
+        pattern: Pattern { enabled: true, depth_mm: 0.8 }
+        ..drain_planter()
+    }
+    let m = drain_mesh(base)
+    assert m.tris.len() > 0
+    assert m.is_closed()
+    assert floor_faces_ok(m)
+    assert export_triangles(base) == m.tris.len()
+    let plain = drain_mesh(Profile { drainage: Drainage {}, ..base.clone() })
+    let want = plain.signed_volume() - removed(plan_of(base), 9.0)
+    // The pattern spaces its rings a little differently next to the cut (~3e-6 here).
+    assert std.f64.abs(m.signed_volume() - want) < 0.00001 * want
+}
+
+test "a planter drawn the other way round gets the same holes" {
+    let p = drain_planter()
+    let rev: Vec<Anchor> = []
+    for k in 0..p.anchors.len() {
+        let a = p.anchors[p.anchors.len() - 1 - k]
+        rev.push(Anchor { x: a.x, y: a.y, in_dx: a.out_dx, in_dy: a.out_dy, out_dx: a.in_dx, out_dy: a.in_dy, smooth: a.smooth })
+    }
+    let back = Profile { anchors: rev, drainage: Drainage { enabled: true, chamfer: true }, ..p.clone() }
+    let m = drain_mesh(back)
+    assert m.is_closed()
+    assert floor_faces_ok(m)
+    let fwd = drain_mesh(drained(Drainage { enabled: true, chamfer: true }))
+    assert std.f64.abs(m.signed_volume() - fwd.signed_volume()) < 0.000001 * fwd.signed_volume()
+}
+
+test "profiles without a hollow floor, or holes that don't fit, are refused with a reason" {
+    let vase = Profile { drainage: Drainage { enabled: true }, ..Profile.sample() }
+    assert issue_of(vase) == .Some(.NoFloor)
+    let big = drained(Drainage { enabled: true, layout: .Ring, diameter_mm: 8.0, ring: 0.9 })
+    assert issue_of(big) is .Some(.NearWall { .. })
+    let crowded = drained(Drainage { enabled: true, layout: .Ring, count: 24, diameter_mm: 8.0, ring: 0.5 })
+    assert issue_of(crowded) == .Some(.HolesTouch)
+    let tight = drained(Drainage { enabled: true, count: 3, diameter_mm: 8.0, ring: 0.25 })
+    assert issue_of(tight) == .Some(.TouchesCentre)
+    let deep = drained(Drainage { enabled: true, chamfer: true, chamfer_mm: 5.0, diameter_mm: 2.0 })
+    assert issue_of(Profile { anchors: shallow_floor(), ..deep.clone() }) is .Some(.ChamferTooDeep { .. })
+    // Off, the same profiles build as before.
+    assert solid(Profile { drainage: Drainage {}, ..big.clone() }).is_ok()
+}
+
+priv fn issue_of(p: Profile) -> Option<DrainIssue> {
+    match solid(p) {
+        .Err(Problem.Drainage { issue }) => .Some(issue)
+        _ => .None
+    }
+}
+
+/// The planter with a 4 mm floor.
+priv fn shallow_floor() -> Vec<Anchor> {
+    let out: Vec<Anchor> = []
+    for a in drain_planter().anchors {
+        out.push(if a.y == 9.0 { Anchor { y: 4.0, ..a } } else { a })
+    }
+    out
+}
+
+test "the preview and thumbnails show the holes, and fall back to the plain shape when they don't fit" {
+    let p = drained(Drainage { enabled: true })
+    let pv = build_preview(p) ?? Preview {}
+    assert pv.mesh.is_closed()
+    let plain = build_preview(drain_planter()) ?? Preview {}
+    assert pv.mesh.signed_volume() < plain.mesh.signed_volume()
+    let th = thumb_preview(p) ?? Preview {}
+    assert th.mesh.is_closed()
+    let bad = build_preview(drained(Drainage { enabled: true, layout: .Ring, diameter_mm: 8.0, ring: 0.9 })) ?? Preview {}
+    assert std.f64.abs(bad.mesh.signed_volume() - plain.mesh.signed_volume()) < 0.000001 * plain.mesh.signed_volume()
+}
+
+test "old profile files load with drainage off" {
+    let p = std.json.decode<Profile>(r#"{"name":"old","anchors":[{"x":0,"y":0},{"x":10,"y":0},{"x":10,"y":10}]}"#) catch { std.json.Bad { .. } => Profile {} }
+    assert p.name == "old"
+    assert !p.drainage.enabled
+}

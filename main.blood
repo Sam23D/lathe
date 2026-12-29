@@ -72,16 +72,19 @@ pub fn load_profile(path: str) -> Profile needs { std.sys.Fs } fails { std.sys.I
 }
 
 priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } {
-    let profile_path = std.path.join(dir, "part.json")
-    let start = if std.sys.Fs.exists(profile_path) ?? false {
-        load_profile(profile_path) ?? Profile.sample()
-    } else {
-        Profile.sample()
+    // The collection: bring in an old part.json, then start on Home. LATHE_OPEN=1 opens the
+    // most recent profile in the editor instead (screenshots of the editor).
+    let _ = migrate_part(dir)
+    let _ = seed_defaults(dir)
+    let ed = Editor.new(Profile { name: "Untitled", ..Profile.sample() })
+    load_home(mut ed, dir)
+    ed.screen = .Home
+    ed.say("Collection: ${short_dir(dir)}", false)
+    if (std.sys.Env.var("LATHE_OPEN") ?? "") == "1" {
+        if ed.home.entries.get_view(0) is .Some(first) { ed.open(first.file, first.profile) } else { ed.start_new() }
     }
-    let ed = Editor.new(move start)
-    ed.say("Files save to $dir", false)
     // Screenshot mode (for docs and checks): LATHE_SHOT=out.png [LATHE_TAB=3d] [LATHE_YAW=rad]
-    // [LATHE_ACTION=export|save|menu|edit] (presses Export STL / Save profile / right-clicks at
+    // [LATHE_ACTION=export|save|saveas|menu|edit|below|search (LATHE_SEARCH=text)] (presses Export STL / Save profile / right-clicks at
     // LATHE_MENU_AT=x,y mm at launch; pair export
     // with LATHE_SAVE_AS=path|cancel to answer the Save sheet) [LATHE_SHOT_DELAY_MS=1500].
     let shot = std.sys.Env.var("LATHE_SHOT") ?? ""
@@ -103,21 +106,32 @@ priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } 
         let mx = if parts.len() > 0 { std.num.parse_f64(parts[0].trim()) ?? 40.0 } else { 40.0 }
         let my = if parts.len() > 1 { std.num.parse_f64(parts[1].trim()) ?? 60.0 } else { 60.0 }
         let ms = ed.to_screen(mx, my)
-        let first = if action == "export" { Msg.Export } else if action == "save" { Msg.Save } else if action == "menu" { Msg.Context { x: ms.x.to_f32(), y: ms.y.to_f32() } } else if action == "edit" {
+        let first = if action == "export" { Msg.Export } else if action == "save" { Msg.Save } else if action == "saveas" { Msg.SaveAs } else if action == "menu" { Msg.Context { x: ms.x.to_f32(), y: ms.y.to_f32() } } else if action == "edit" {
             // Opens the Twist value box (needs the swirl on).
-            Msg.BeginEdit { field: .Twist, id: ui.key("root").child("body").child("side_scroll").child("side").child("swirl_body").child("l_tw").child("edit") }
+            Msg.BeginEdit { field: .Twist, id: ui.key("root").child("main").child("body").child("side_scroll").child("side").child("swirl_body").child("l_tw").child("edit") }
+        } else if action == "below" {
+            Msg.ViewBelow
+        } else if action == "search" {
+            Msg.SearchText { text: std.sys.Env.var("LATHE_SEARCH") ?? "" }
         } else { Msg.ShowTab { preview: ed.preview_tab } }
         ui.dispatch_with(mut scene, mut ed, first, draw) { mut st, move msg, move cmds =>
             let out = on(mut st, move msg, move cmds)
             if do_pending(mut st, dir) { out.after(std.time.millis(SHEET_POLL_MS), Msg.ExportPoll) }
+            st.home.schedule(mut out)
             out.after(std.time.millis(shot_delay), Msg.Quit)
             out
         }
+    }
+    if shot.is_empty() {
+        // Start building Home's thumbnails right away.
+        ui.dispatch_with(mut scene, mut ed, Msg.BuildThumbs, draw) { mut st, move msg, move cmds => on(mut st, move msg, move cmds) }
     }
     sh.run_with(mut scene, mut ed, 16u64, draw) { mut st, move msg, move cmds =>
         let quit = msg == Msg.Quit
         let out = on(mut st, move msg, move cmds)
         if do_pending(mut st, dir) { out.after(std.time.millis(SHEET_POLL_MS), Msg.ExportPoll) }
+        // File work may have reloaded Home: build its new thumbnails.
+        st.home.schedule(mut out)
         if quit { out.quit() }
         out
     }
@@ -141,15 +155,107 @@ priv const SHEET_POLL_MS: i64 = 100
 /// Performs the file work `on` asked for and reports it on the status line. Returns true
 /// while the export sheet is open, so the caller polls it again shortly.
 priv fn do_pending(mut e: Editor, dir: str) -> bool needs { Files } {
-    let job = e.pending
-    e.pending = .Nothing
-    match job {
+    let job = std.mem.replace(mut e.pending, .Nothing)
+    match move job {
         Pending.Nothing => false
-        Pending.Save => {
-            let path = std.path.join(dir, "${e.profile.name}.json")
-            let text = std.json.format_pretty(std.json.encode(e.profile)) ?? std.json.encode(e.profile)
-            let rc = Files.write(std.bytes.of_str(path), std.bytes.of_str(text))
-            if rc != 0 { e.say("Could not write $path (errno $rc)", true) } else { e.say("Saved $path", false) }
+        Pending.Save { as_new } => {
+            let current = if as_new { "" } else { e.file.clone() }
+            match save_profile(dir, current, e.profile) {
+                .Ok(stem) => {
+                    e.say("Saved ${e.profile.name} (profiles/$stem.json)", false)
+                    e.saved_as(stem)
+                }
+                .Err(msg) => {
+                    e.after_save = .None
+                    e.say(msg, true)
+                }
+            }
+            // Leaving for Home after the save asks for a reload too.
+            if e.pending == .LoadHome {
+                e.pending = .Nothing
+                load_home(mut e, dir)
+            }
+            false
+        }
+        Pending.LoadHome => {
+            load_home(mut e, dir)
+            false
+        }
+        Pending.Rename { file, name } => {
+            let .Some(entry) = find_entry(e.home, file) else { return false }
+            let p = Profile { name: name.clone(), ..entry.profile.clone() }
+            match save_profile(dir, file, p) {
+                .Ok(stem) => {
+                    // Keep the editor's copy in step if that profile is the one open.
+                    if e.file == file {
+                        e.file = stem.clone()
+                        e.profile.name = name.clone()
+                        e.saved.name = name.clone()
+                    }
+                    e.say("Renamed to $name", false)
+                }
+                .Err(msg) => e.say(msg, true)
+            }
+            load_home(mut e, dir)
+            false
+        }
+        Pending.Duplicate { file } => {
+            let .Some(entry) = find_entry(e.home, file) else { return false }
+            let p = Profile { name: "${entry.profile.name} copy", ..entry.profile.clone() }
+            match save_profile(dir, "", p) {
+                .Ok(stem) => e.say("Duplicated as $stem", false)
+                .Err(msg) => e.say(msg, true)
+            }
+            load_home(mut e, dir)
+            false
+        }
+        Pending.Trash { file } => {
+            if Files.trash(std.bytes.of_str(profile_path(dir, file))) != 0 {
+                e.say("Could not move $file.json to the Trash", true)
+            } else {
+                // The editor's copy (if it was this one) is now unsaved.
+                if e.file == file { e.file = "" }
+                e.say("Moved $file to the Trash", false)
+            }
+            load_home(mut e, dir)
+            false
+        }
+        Pending.Reveal { profile, path } => {
+            let target = if profile.is_empty() { path.clone() } else { profile_path(dir, profile) }
+            if Files.reveal(std.bytes.of_str(target)) != 0 { e.say("Could not show $target in Finder", true) }
+            false
+        }
+        Pending.Reexport { index } => {
+            let .Some(row) = e.home.exports.get_view(index) else { return false }
+            let rec = row.rec.clone()
+            match export_stl(rec.settings) {
+                .Err(problem) => e.say(problem.message(), true)
+                .Ok(bytes) => {
+                    let rc = Files.write(std.bytes.of_str(rec.path), bytes.view_of())
+                    if rc != 0 {
+                        let why = if rc == 2 { " (its folder no longer exists)" } else { " (errno $rc)" }
+                        e.say("Could not write ${rec.path}$why", true)
+                    } else {
+                        let info = measure(rec.settings)
+                        let idx = load_index(dir)
+                        idx.record(ExportRecord { at: Files.now(), triangles: info.triangles, bytes: stl_size(info.triangles), ..rec.clone() })
+                        let _ = save_index(dir, idx)
+                        let (_, name) = export_target(rec.path)
+                        e.say("Exported $name.stl again (${info.triangles} triangles)", false)
+                    }
+                }
+            }
+            load_home(mut e, dir)
+            false
+        }
+        Pending.RemoveExport { path } => {
+            let old = load_index(dir)
+            let kept: Vec<ExportRecord> = []
+            for r in move old.exports {
+                if r.path != path { kept.push(r) }
+            }
+            let _ = save_index(dir, LibraryIndex { exports: kept })
+            load_home(mut e, dir)
             false
         }
         Pending.Export => {
@@ -169,7 +275,7 @@ priv fn do_pending(mut e: Editor, dir: str) -> bool needs { Files } {
                     false
                 }
                 SheetResult.Chosen { path } => {
-                    write_export(mut e, path)
+                    write_export(mut e, dir, path)
                     false
                 }
             }
@@ -177,8 +283,29 @@ priv fn do_pending(mut e: Editor, dir: str) -> bool needs { Files } {
     }
 }
 
+/// Reloads Home's lists: saved profiles, and recent exports marked when their file is gone.
+priv fn load_home(mut e: Editor, dir: str) needs { Files } {
+    e.home.entries = load_entries(dir)
+    let rows: Vec<ExportRow> = []
+    let idx = load_index(dir)
+    for r in move idx.exports {
+        let missing = !file_exists(r.path)
+        rows.push(ExportRow { rec: r, missing })
+    }
+    e.home.exports = rows
+    e.home.now = Files.now()
+    e.home.sync_thumbs()
+}
+
+priv fn find_entry(h: Home, file: str) -> Option<Entry> {
+    for entry in h.entries {
+        if entry.file == file { return .Some(entry.clone()) }
+    }
+    .None
+}
+
 /// Builds the STL and writes it to the path chosen in the Save sheet.
-priv fn write_export(mut e: Editor, path: str) needs { Files } {
+priv fn write_export(mut e: Editor, dir: str, path: str) needs { Files } {
     match export_stl(e.profile) {
         .Err(problem) => e.say(problem.message(), true)
         .Ok(bytes) => {
@@ -186,11 +313,23 @@ priv fn write_export(mut e: Editor, path: str) needs { Files } {
             if rc != 0 {
                 e.say("Could not write $path (errno $rc)", true)
             } else {
-                // Remember the folder and name for the next export and profile save.
+                // Remember the folder for the next export, and add it to the export history
+                // with the settings it was made from.
                 let (folder, name) = export_target(path)
                 e.export_dir = folder.clone()
-                if !name.is_empty() { e.profile.name = name.clone() }
-                e.say("Exported $name.stl to ${short_dir(folder)} (${e.info.triangles} triangles)", false)
+                let idx = load_index(dir)
+                idx.record(ExportRecord {
+                    path: path.clone()
+                    profile_file: e.file.clone()
+                    name: e.profile.name.clone()
+                    at: Files.now()
+                    triangles: e.info.triangles
+                    bytes: stl_size(e.info.triangles)
+                    settings: e.profile.clone()
+                })
+                let saved = save_index(dir, idx)
+                let note = if saved != 0 { " — could not update library.json (errno $saved)" } else { "" }
+                e.say("Exported $name.stl to ${short_dir(folder)} (${e.info.triangles} triangles)$note", saved != 0)
             }
         }
     }

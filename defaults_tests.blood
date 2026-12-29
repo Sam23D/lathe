@@ -1,0 +1,73 @@
+namespace lathe
+
+test "the default profiles are a vase, a planter and a highball glass, all valid closed solids" {
+    let ps = default_profiles()
+    assert ps.len() == 3
+    assert ps[0].name == "Vase" && ps[1].name == "Planter" && ps[2].name == "Highball glass"
+    for p in ps {
+        assert measure(p).problem.is_none()
+        let m = match solid(p) {
+            .Ok(m) => m
+            .Err(_) => Mesh {}
+        }
+        assert m.is_closed()
+        assert m.signed_volume() > 0.0
+    }
+}
+
+test "the planter and the glass are hollow: much less material than their filled outline" {
+    for p in [default_profiles()[1].clone(), default_profiles()[2].clone()] {
+        let pts = p.polyline()
+        // The same outer silhouette, filled: outer wall points only, closed to the axis.
+        let max_r: f64 = 0.0
+        let top: f64 = 0.0
+        for q in pts {
+            max_r = std.f64.max(max_r, q.x)
+            top = std.f64.max(top, q.y)
+        }
+        let filled = std.f64.PI * max_r * max_r * top
+        assert measure(p).volume_mm3 < 0.4 * filled
+    }
+}
+
+test "a new collection gets the defaults once; deleting one doesn't bring it back" {
+    provide { Files } {
+        let dir = scratch("seed")
+        assert seed_defaults(dir) == 3
+        let stems = profile_stems(dir)
+        assert stems.contains("Vase") && stems.contains("Planter") && stems.contains("Highball glass")
+        assert seed_defaults(dir) == 0
+        let _ = Files.remove(std.bytes.of_str(profile_path(dir, "Planter")))
+        assert seed_defaults(dir) == 0
+        assert !profile_stems(dir).contains("Planter")
+        cleanup(dir)
+    }
+}
+
+test "an existing collection gets the defaults whose names are free, keeping its own" {
+    provide { Files } {
+        let dir = scratch("seed2")
+        let mine = Profile { name: "vase", steps: 64, ..Profile.sample() }
+        let _ = save_profile(dir, "", mine)
+        // A library.json from before seeding existed (no `seeded` field).
+        let _ = write_text(index_path(dir), r#"{"version":1,"exports":[]}"#)
+        assert seed_defaults(dir) == 2
+        let entries = load_entries(dir)
+        assert entries.len() == 3
+        for e in entries {
+            if e.file == "vase" { assert e.profile == mine }
+        }
+        assert load_index(dir).seeded
+        cleanup(dir)
+    }
+}
+
+test "opening a tall profile zooms out so all of it fits; small ones keep the standard zoom" {
+    let e = Editor.new(Profile.sample())
+    e.open("Highball glass", default_profiles()[2].clone())
+    assert e.scale < DEFAULT_SCALE
+    let top = e.to_screen(34.0, 151.2)
+    assert top.y >= 0.0 && top.x <= CANVAS_W.to_f64()
+    e.open("Vase", default_profiles()[0].clone())
+    assert e.scale == DEFAULT_SCALE
+}

@@ -1,0 +1,468 @@
+namespace lathe
+
+/// Where the drainage holes go on the floor.
+@derive(Copy, Eq, Show, std.Json)
+pub enum HoleLayout { Centre, Ring, CentreRing }
+
+/// Round drainage holes straight down through a hollow part's floor: one in the centre
+/// and/or a ring of `count`, all `diameter_mm` wide. The ring sits at `ring` × the floor's
+/// room (centre to wall), turned by `rotation_deg`. With `chamfer`, each hole's bottom edge
+/// is bevelled `chamfer_mm` (wider at the base, so it prints cleanly and doesn't hold water).
+@derive(Copy, Eq, Show, std.Json)
+pub struct Drainage {
+    pub enabled: bool = false
+    pub layout: HoleLayout = .CentreRing
+    pub count: u64 = 6
+    pub diameter_mm: f64 = 6.0
+    pub ring: f64 = 0.6
+    pub rotation_deg: f64 = 0.0
+    pub chamfer: bool = false
+    pub chamfer_mm: f64 = 1.0
+}
+
+pub const MIN_HOLES: u64 = 3
+pub const MAX_HOLES: u64 = 24
+pub const MIN_HOLE_MM: f64 = 1.0
+pub const MAX_HOLE_MM: f64 = 40.0
+pub const MIN_RING: f64 = 0.1
+pub const MAX_RING: f64 = 0.95
+pub const MAX_CHAMFER_MM: f64 = 5.0
+/// Material kept between a hole and the wall, another hole, or the centre hole (mm).
+pub const CLEARANCE_MM: f64 = 1.2
+/// Straight hole length a chamfer must leave (mm).
+pub const MIN_STRAIGHT_MM: f64 = 0.4
+/// Target edge length around a hole (mm); holes get 16–64 sides.
+priv const HOLE_EDGE_MM: f64 = 0.6
+priv const FLAT_EPS: f64 = 0.000001
+
+/// Why the drainage holes can't be cut.
+@derive(Copy, Eq, Show)
+pub enum DrainIssue {
+    /// No flat base and flat inner floor that both reach the centre line.
+    NoFloor
+    /// The chamfer leaves no straight hole through the floor.
+    ChamferTooDeep { floor_mm: f64 }
+    /// Holes come closer than `CLEARANCE_MM` to the wall.
+    NearWall { room_mm: f64 }
+    /// Neighbouring ring holes come closer than `CLEARANCE_MM` to each other.
+    HolesTouch
+    /// Ring holes come closer than `CLEARANCE_MM` to the centre hole.
+    TouchesCentre
+}
+
+pub fn DrainIssue.message(i: DrainIssue) -> str {
+    match i {
+        DrainIssue.NoFloor => "Drainage needs a hollow floor: a flat base and a flat inner floor that both reach the centre line"
+        DrainIssue.ChamferTooDeep { floor_mm } => "The floor is ${fmt_mm(floor_mm)} mm thick: make the chamfer smaller"
+        DrainIssue.NearWall { room_mm } => "Holes reach the wall (the floor has ${fmt_mm(room_mm)} mm from the centre): make them smaller or move the ring in"
+        DrainIssue.HolesTouch => "Ring holes touch each other: use fewer or smaller holes, or move the ring out"
+        DrainIssue.TouchesCentre => "Ring holes touch the centre hole: move the ring out or make the holes smaller"
+    }
+}
+
+pub fn Drainage.active(d: Drainage) -> bool { d.enabled }
+
+pub fn Drainage.clamped(d: Drainage) -> Drainage {
+    Drainage {
+        count: std.num.clamp(d.count, MIN_HOLES, MAX_HOLES)
+        diameter_mm: std.f64.max(std.f64.min(d.diameter_mm, MAX_HOLE_MM), MIN_HOLE_MM)
+        ring: std.f64.max(std.f64.min(d.ring, MAX_RING), MIN_RING)
+        chamfer_mm: std.f64.max(std.f64.min(d.chamfer_mm, MAX_CHAMFER_MM), 0.1)
+        ..d
+    }
+}
+
+/// The floor slab of a hollow profile: between heights `lo` and `hi`, out to `cut` (where the
+/// rings are cut open for the discs), with `room` of usable radius before the wall.
+@derive(Copy, Eq, Show)
+pub struct Floor {
+    pub lo: f64
+    pub hi: f64
+    pub cut: f64
+    pub room: f64
+    /// The profile starts at the bottom of the floor (else at its top).
+    pub first_low: bool
+}
+
+/// Finds the floor: the profile must start and end on the axis with flat runs at two
+/// different heights. The room is the smaller run's radius, reduced where other parts of
+/// the curve come in between the two heights, by swirl creases, and by a pattern's depth.
+pub fn find_floor(pts: [math.DVec2], swirl: Swirl, pattern: Pattern) -> Option<Floor> {
+    let n = pts.len()
+    if n < 4 || !on_axis(pts[0]) || !on_axis(pts[n - 1]) { return .None }
+    let y0 = pts[0].y
+    let y1 = pts[n - 1].y
+    if std.f64.abs(y1 - y0) <= FLAT_EPS { return .None }
+    // The first run: points from the start at height y0.
+    let a: u64 = 0
+    loop {
+        if a + 1 >= n || std.f64.abs(pts[a + 1].y - y0) > FLAT_EPS { break }
+        a += 1
+    }
+    let b: u64 = n - 1
+    loop {
+        if b == 0 || std.f64.abs(pts[b - 1].y - y1) > FLAT_EPS { break }
+        b -= 1
+    }
+    if a == 0 || b == n - 1 || a >= b { return .None }
+    let cut = std.f64.min(pts[a].x, pts[b].x)
+    if cut <= FLAT_EPS { return .None }
+    let lo = std.f64.min(y0, y1)
+    let hi = std.f64.max(y0, y1)
+    let room = cut
+    for i in (a + 1)..b {
+        let q = pts[i]
+        if q.y > lo + FLAT_EPS && q.y < hi - FLAT_EPS { room = std.f64.min(room, q.x) }
+    }
+    if swirl.active() {
+        let (plo, phi) = height_range(pts)
+        let k = swirl.clamped().creases.to_f64()
+        let least: f64 = 1.0
+        for t in [norm_height(lo, plo, phi), norm_height(hi, plo, phi)] {
+            let d = swirl.depth_at(t)
+            for s in 0..720u64 {
+                least = std.f64.min(least, swirl.multiplier(k * 2.0 * std.f64.PI * s.to_f64() / 720.0, d))
+            }
+        }
+        room = room * least
+    }
+    if pattern.active() { room = room - pattern.clamped().depth_mm }
+    .Some(Floor { lo, hi, cut, room, first_low: y0 < y1 })
+}
+
+/// Where everything goes on the floor discs.
+@derive(Eq, Show)
+pub struct Plan {
+    pub centre: bool
+    /// Ring holes (0 without a ring).
+    pub count: u64
+    pub ring_r: f64
+    pub rotation: f64
+    /// Hole radius at the top, and the chamfer (0 without one).
+    pub hole_r: f64
+    pub chamfer: f64
+    /// The band of wedges holding the ring holes: from `band_in` to `band_out`.
+    pub band_in: f64
+    pub band_out: f64
+    /// Sides per hole, arc segments per wedge (inner and outer), points inside each wedge side.
+    pub sides: u64
+    pub arc_in: u64
+    pub arc_out: u64
+    pub side_pts: u64
+}
+
+/// The hole plan for a floor, or why the holes don't fit.
+pub fn Drainage.plan(d0: Drainage, f: Floor) -> Result<Plan, DrainIssue> {
+    let d = d0.clamped()
+    let h = d.diameter_mm / 2.0
+    let c = if d.chamfer { d.chamfer_mm } else { 0.0 }
+    if d.chamfer && c > f.hi - f.lo - MIN_STRAIGHT_MM { return .Err(.ChamferTooDeep { floor_mm: f.hi - f.lo }) }
+    // The bottom of a chamfered hole is the widest part.
+    let ho = h + c
+    let g = CLEARANCE_MM
+    let centre = d.layout != .Ring
+    let ring = d.layout != .Centre
+    let sides = std.num.clamp(((2.0 * std.f64.PI * ho / HOLE_EDGE_MM / 4.0).ceil().to_u64()) * 4, 16, 64)
+    let edge = 2.0 * std.f64.PI * ho / sides.to_f64()
+    if !ring {
+        if ho + g > f.room { return .Err(.NearWall { room_mm: std.f64.max(f.room, 0.0) }) }
+        return .Ok(Plan { centre, count: 0, ring_r: 0.0, rotation: 0.0, hole_r: h, chamfer: c, band_in: 0.0, band_out: 0.0, sides, arc_in: 0, arc_out: 0, side_pts: 0 })
+    }
+    let n = d.count
+    let rc = d.ring * f.room
+    let half = std.f64.PI / n.to_f64()
+    if rc + ho + g > f.room { return .Err(.NearWall { room_mm: std.f64.max(f.room, 0.0) }) }
+    if 2.0 * rc * std.f64.sin(half) < 2.0 * ho + g { return .Err(.HolesTouch) }
+    let centre_out = if centre { ho + g / 2.0 } else { 0.0 }
+    if centre && rc - ho - g / 2.0 <= centre_out { return .Err(.TouchesCentre) }
+    // The band edges sit between the holes and their neighbours; the inner edge stays close
+    // enough to the axis that every wedge is star-shaped around its hole (see `star_limit`).
+    let inner_room = rc - ho
+    let band_in = if centre { (centre_out + inner_room) / 2.0 } else { inner_room / 2.0 }
+    let band_out = (rc + ho + f.room + g) / 2.0
+    let band_out2 = std.f64.min(band_out, f.room)
+    let band_in2 = std.f64.min(band_in, star_limit(rc, half, band_out2))
+    if band_in2 <= centre_out + 0.01 { return .Err(.TouchesCentre) }
+    let arc_in = std.num.max((2.0 * half * band_in2 / edge).ceil().to_u64(), 2)
+    let arc_out = std.num.max((2.0 * half * band_out2 / edge).ceil().to_u64(), 2)
+    let side_pts = std.num.max(((band_out2 - band_in2) / edge).ceil().to_u64(), 2) - 1
+    .Ok(Plan {
+        centre
+        count: n
+        ring_r: rc
+        rotation: d.rotation_deg * std.f64.PI / 180.0
+        hole_r: h
+        chamfer: c
+        band_in: band_in2
+        band_out: band_out2
+        sides
+        arc_in
+        arc_out
+        side_pts
+    })
+}
+
+/// Largest inner band radius keeping a wedge (half-angle `half`, out to `r_out`) visible from
+/// its hole centre at radius `rc`: below `rc·cos(half)`, and inside the closest approach to
+/// the axis of the lines from the hole to the wedge's outer corners.
+priv fn star_limit(rc: f64, half: f64, r_out: f64) -> f64 {
+    let hx = rc
+    let (s, cs) = std.f64.sin_cos(half)
+    let qx = r_out * cs
+    let qy = r_out * s
+    let dx = qx - hx
+    let len = std.f64.hypot(dx, qy)
+    let reach = if len > 0.0 { std.f64.abs(hx * qy) / len } else { rc }
+    0.95 * std.f64.min(rc * cs, reach)
+}
+
+/// The floor and plan for these rings, or the issue (for validation and building alike).
+pub fn Drainage.layout_for(d: Drainage, pts: [math.DVec2], swirl: Swirl, pattern: Pattern) -> Result<(Floor, Plan), DrainIssue> {
+    let .Some(f) = find_floor(pts, swirl, pattern) else { return .Err(.NoFloor) }
+    match d.plan(f) {
+        .Ok(plan) => .Ok((f, plan))
+        .Err(issue) => .Err(issue)
+    }
+}
+
+/// The rings with the inside of the floor removed: the first and last points move out to
+/// the cut radius, so the revolved wall ends in two rings the floor discs close.
+pub fn cut_floor(pts: [math.DVec2], f: Floor) -> Vec<math.DVec2> {
+    let n = pts.len()
+    let y0 = pts[0].y
+    let y1 = pts[n - 1].y
+    let out: Vec<math.DVec2> = [math.DVec2.new(f.cut, y0)]
+    let i: u64 = 1
+    // Skip the first run inside the cut.
+    loop {
+        if i >= n - 1 || !(std.f64.abs(pts[i].y - y0) <= FLAT_EPS && pts[i].x <= f.cut + FLAT_EPS) { break }
+        i += 1
+    }
+    let j: u64 = n - 2
+    loop {
+        if j <= i || !(std.f64.abs(pts[j].y - y1) <= FLAT_EPS && pts[j].x <= f.cut + FLAT_EPS) { break }
+        j -= 1
+    }
+    for k in i..=j { out.push(pts[k]) }
+    out.push(math.DVec2.new(f.cut, y1))
+    out
+}
+
+/// Triangles the floor discs and hole walls add for a wall ring of `n` vertices.
+pub fn Plan.tris(p: Plan, n: u64) -> u64 {
+    let m = p.sides
+    let disc = if p.count == 0 {
+        m + n
+    } else {
+        let k = p.count
+        let centre_zone = if p.centre { m + k * p.arc_in } else { k * p.arc_in }
+        let outer_zone = k * p.arc_out + n
+        let wedges = k * (m + p.arc_out + 1 + p.side_pts + p.arc_in + 1 + p.side_pts)
+        centre_zone + outer_zone + wedges
+    }
+    let holes = p.count + (if p.centre { 1 } else { 0 })
+    let strips: u64 = if p.chamfer > 0.0 { 2 } else { 1 }
+    2 * disc + holes * strips * 2 * m
+}
+
+/// Adds the floor discs and hole walls to a wall mesh whose first ring starts at vertex 0 and
+/// whose last ring is its last `n` vertices (`revolve_body` without caps), wound like the
+/// wall's raw strips (a bottom ring's edges run with the strips, so its disc faces down).
+pub fn add_floor(mut m: Mesh, n: u64, f: Floor, p: Plan) {
+    let first: Vec<u32> = []
+    for j in 0..n { first.push(j.to_u32()) }
+    let last_start = m.verts.len() - n
+    let last: Vec<u32> = []
+    for j in 0..n { last.push((last_start + j).to_u32()) }
+    let (ring_lo, ring_hi) = if f.first_low { (first, last) } else { (last, first) }
+    let start = m.tris.len()
+    let bottom_r = p.hole_r + p.chamfer
+    // The bottom disc faces down: built facing up, then flipped.
+    let lo_holes = disc(mut m, f.lo, ring_lo, p, bottom_r)
+    flip_from(mut m, start)
+    let hi_holes = disc(mut m, f.hi, ring_hi, p, p.hole_r)
+    for k in 0..lo_holes.len() {
+        let (cx, cy) = hole_centre(p, k)
+        if p.chamfer > 0.0 {
+            let mid = circle(mut m, cx, cy, p.hole_r, p.sides, f.lo + p.chamfer)
+            strip(mut m, lo_holes[k], mid)
+            strip(mut m, mid, hi_holes[k])
+        } else {
+            strip(mut m, lo_holes[k], hi_holes[k])
+        }
+    }
+    // A profile drawn from the floor's top has inside-out raw strips: match them (the final
+    // winding fix then turns everything outward together).
+    if !f.first_low { flip_from(mut m, start) }
+}
+
+/// Centre of hole `k` (the centre hole first, then the ring in order).
+priv fn hole_centre(p: Plan, k: u64) -> (f64, f64) {
+    if p.centre {
+        if k == 0 { return (0.0, 0.0) }
+        return ring_centre(p, k - 1)
+    }
+    ring_centre(p, k)
+}
+
+priv fn ring_centre(p: Plan, k: u64) -> (f64, f64) {
+    let a = p.rotation + 2.0 * std.f64.PI * k.to_f64() / p.count.to_f64()
+    let (s, c) = std.f64.sin_cos(a)
+    (p.ring_r * c, p.ring_r * s)
+}
+
+/// One floor disc at height `z`, facing up, closing the wall ring `outer`, with holes of
+/// radius `hole_r`. Returns each hole's edge loop (counter-clockwise from its +x side).
+priv fn disc(mut m: Mesh, z: f64, outer: [u32], p: Plan, hole_r: f64) -> Vec<Vec<u32>> {
+    let holes: Vec<Vec<u32>> = []
+    let centre: Vec<u32> = if p.centre { circle(mut m, 0.0, 0.0, hole_r, p.sides, z) } else { [] }
+    if p.count == 0 {
+        zipper(mut m, centre, outer, 0.0, 0.0)
+        holes.push(centre)
+        return holes
+    }
+    let k = p.count
+    let half = std.f64.PI / k.to_f64()
+    let a0 = p.rotation - half
+    let inner = arc_circle(mut m, p.band_in, k * p.arc_in, a0, z)
+    let outer_band = arc_circle(mut m, p.band_out, k * p.arc_out, a0, z)
+    // sides[s]: points inside wedge side s (at angle a0 + 2π s / k), from the inside out.
+    let sides: Vec<Vec<u32>> = []
+    for s in 0..k {
+        let (sn, cs) = std.f64.sin_cos(a0 + 2.0 * std.f64.PI * s.to_f64() / k.to_f64())
+        let side: Vec<u32> = []
+        for t in 1..=p.side_pts {
+            let r = p.band_in + (p.band_out - p.band_in) * t.to_f64() / (p.side_pts + 1).to_f64()
+            side.push(m.verts.len().to_u32())
+            m.verts.push(math.DVec3.new(r * cs, r * sn, z))
+        }
+        sides.push(side)
+    }
+    if p.centre {
+        zipper(mut m, centre, inner, 0.0, 0.0)
+        holes.push(centre)
+    } else {
+        fan(mut m, inner, z)
+    }
+    zipper(mut m, outer_band, outer, 0.0, 0.0)
+    let ni = k * p.arc_in
+    let no = k * p.arc_out
+    for w in 0..k {
+        let (cx, cy) = ring_centre(p, w)
+        let hole = circle(mut m, cx, cy, hole_r, p.sides, z)
+        // The wedge's edge, counter-clockwise around the hole: outer arc, next side inwards,
+        // inner arc backwards, this side outwards.
+        let edge: Vec<u32> = []
+        for t in 0..=p.arc_out { edge.push(outer_band[(w * p.arc_out + t) % no]) }
+        let next = sides[(w + 1) % k].clone()
+        for t in 0..next.len() { edge.push(next[next.len() - 1 - t]) }
+        for t in 0..=p.arc_in { edge.push(inner[(w * p.arc_in + p.arc_in - t) % ni]) }
+        for v in sides[w] { edge.push(v) }
+        zipper(mut m, hole, edge, cx, cy)
+        holes.push(hole)
+    }
+    holes
+}
+
+/// `count` points on a circle around (cx, cy), counter-clockwise from its +x side.
+priv fn circle(mut m: Mesh, cx: f64, cy: f64, r: f64, count: u64, z: f64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for j in 0..count {
+        let (s, c) = std.f64.sin_cos(2.0 * std.f64.PI * j.to_f64() / count.to_f64())
+        out.push(m.verts.len().to_u32())
+        m.verts.push(math.DVec3.new(cx + r * c, cy + r * s, z))
+    }
+    out
+}
+
+/// `count` points on a circle around the axis, counter-clockwise from angle `a0`.
+priv fn arc_circle(mut m: Mesh, r: f64, count: u64, a0: f64, z: f64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for j in 0..count {
+        let (s, c) = std.f64.sin_cos(a0 + 2.0 * std.f64.PI * j.to_f64() / count.to_f64())
+        out.push(m.verts.len().to_u32())
+        m.verts.push(math.DVec3.new(r * c, r * s, z))
+    }
+    out
+}
+
+/// Fills a loop around the axis from a centre vertex, facing up.
+priv fn fan(mut m: Mesh, lp: [u32], z: f64) {
+    let c = m.verts.len().to_u32()
+    m.verts.push(math.DVec3.new(0.0, 0.0, z))
+    let n = lp.len()
+    for j in 0..n { m.tris.push((c, lp[j], lp[(j + 1) % n])) }
+}
+
+/// Fills the flat band between two closed loops around (cx, cy), `inner` inside `outer`,
+/// both counter-clockwise and seen as star-shaped from the centre, facing up: walks both by
+/// angle, always stepping the loop whose next vertex comes first. Uses the outer loop's
+/// edges counter-clockwise and the inner loop's clockwise.
+priv fn zipper(mut m: Mesh, inner: [u32], outer: [u32], cx: f64, cy: f64) {
+    let ni = inner.len()
+    let no = outer.len()
+    let (si, ai) = unwrapped(m, inner, cx, cy)
+    let (so, ao) = unwrapped(m, outer, cx, cy)
+    let i: u64 = 0
+    let j: u64 = 0
+    loop {
+        if i >= ni && j >= no { break }
+        let a = inner[(si + i) % ni]
+        let b = outer[(so + j) % no]
+        let step_inner = j >= no || (i < ni && ai[i + 1] <= ao[j + 1])
+        if step_inner {
+            m.tris.push((a, b, inner[(si + i + 1) % ni]))
+            i += 1
+        } else {
+            m.tris.push((a, b, outer[(so + j + 1) % no]))
+            j += 1
+        }
+    }
+}
+
+/// The loop's start (its vertex of least angle around (cx, cy)) and the angles from there,
+/// increasing, one past the end (back at the start, a full turn on).
+priv fn unwrapped(m: Mesh, lp: [u32], cx: f64, cy: f64) -> (u64, Vec<f64>) {
+    let n = lp.len()
+    let raw: Vec<f64> = []
+    for v in lp {
+        let q = m.verts[v.to_u64()]
+        raw.push(std.f64.atan2(q.y - cy, q.x - cx))
+    }
+    let start: u64 = 0
+    for k in 1..n {
+        if raw[k] < raw[start] { start = k }
+    }
+    let out: Vec<f64> = [raw[start]]
+    let acc = raw[start]
+    let prev = raw[start]
+    for k in 1..=n {
+        let a = raw[(start + k) % n]
+        let d = a - prev
+        if d <= 0.0 { d += 2.0 * std.f64.PI }
+        acc += d
+        out.push(acc)
+        prev = a
+    }
+    (start, out)
+}
+
+/// The wall between two loops of equal size (`lower` below `upper`, vertex j above vertex j),
+/// facing the hole's axis.
+priv fn strip(mut m: Mesh, lower: [u32], upper: [u32]) {
+    let n = lower.len()
+    for j in 0..n {
+        let k = (j + 1) % n
+        m.tris.push((lower[k], lower[j], upper[j]))
+        m.tris.push((lower[k], upper[j], upper[k]))
+    }
+}
+
+priv fn flip_from(mut m: Mesh, start: u64) {
+    for t in 0..m.tris.len() {
+        if t >= start {
+            let (a, b, c) = m.tris[t]
+            let _ = m.tris.replace(t, (a, c, b)) catch { NotFound => (a, b, c) }
+        }
+    }
+}

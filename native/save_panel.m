@@ -99,3 +99,24 @@ int64_t lathe_export_sheet_poll(uint8_t *out, size_t out_cap) {
         default: return -3;
     }
 }
+
+// Moves a file to the Trash (recoverable from Finder). Returns 0, or -1 when it failed.
+int32_t lathe_trash(const uint8_t *path, size_t path_len) {
+    @autoreleasepool {
+        NSString *p = [[NSString alloc] initWithBytes:path length:path_len encoding:NSUTF8StringEncoding];
+        if (!p) return -1;
+        NSError *err = nil;
+        BOOL ok = [[NSFileManager defaultManager] trashItemAtURL:[NSURL fileURLWithPath:p] resultingItemURL:nil error:&err];
+        return ok ? 0 : -1;
+    }
+}
+
+// Shows a file selected in a Finder window. Returns 0, or -1 when the path is unusable.
+int32_t lathe_reveal(const uint8_t *path, size_t path_len) {
+    @autoreleasepool {
+        NSString *p = [[NSString alloc] initWithBytes:path length:path_len encoding:NSUTF8StringEncoding];
+        if (!p) return -1;
+        [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:p]]];
+        return 0;
+    }
+}

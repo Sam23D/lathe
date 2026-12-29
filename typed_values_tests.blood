@@ -80,7 +80,7 @@ test "clicking a value opens a focused box; typing and Enter apply it" {
     let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let row = ui.key("root").child("body").child("side_scroll").child("side").child("swirl_body").child("l_tw")
+    let row = ui.key("root").child("main").child("body").child("side_scroll").child("side").child("swirl_body").child("l_tw")
     w.input_with(mut s, .Activate { id: row.child("edit") }, draw, on)
     assert s.editing == .Some(Field.Twist)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)

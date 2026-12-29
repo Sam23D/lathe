@@ -9,7 +9,7 @@ priv fn swirl_scene(s: Editor) -> ui.Scene<Msg> {
 }
 
 priv fn slider_id(name: str) -> ui.Id {
-    ui.key("root").child("body").child("side_scroll").child("side").child("swirl_body").child(name).child("action")
+    ui.key("root").child("main").child("body").child("side_scroll").child("side").child("swirl_body").child(name).child("action")
 }
 
 test "the palette is Hufflepuff: gold accent on brown and black" {

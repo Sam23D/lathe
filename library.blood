@@ -1,0 +1,192 @@
+namespace lathe
+
+// The collection in a project folder:
+//   <dir>/profiles/<name>.json   one saved profile per file
+//   <dir>/library.json           export history (newest first)
+// A profile's identity is its file name without `.json` (its "stem").
+
+/// Most exports kept in the history.
+pub const MAX_EXPORTS: u64 = 50
+/// Longest file stem, in bytes.
+priv const MAX_STEM: u64 = 100
+
+/// One STL exported from the app.
+@derive(Eq, Show, std.Json)
+pub struct ExportRecord {
+    /// Absolute path of the STL.
+    pub path: str = ""
+    /// Stem of the profile it came from ("" if the profile was never saved).
+    pub profile_file: str = ""
+    /// The profile's name at export time.
+    pub name: str = ""
+    /// Unix seconds.
+    pub at: i64 = 0
+    pub triangles: u64 = 0
+    pub bytes: u64 = 0
+    /// The profile exactly as exported, to recreate the file after later edits.
+    pub settings: Profile = Profile {}
+}
+
+/// `library.json`.
+@derive(Eq, Show, std.Json)
+pub struct LibraryIndex {
+    pub version: u64 = 1
+    pub exports: Vec<ExportRecord> = []
+    /// The default profiles have been added (once per collection).
+    pub seeded: bool = false
+}
+
+/// A saved profile in the collection.
+@derive(Eq, Show)
+pub struct Entry {
+    pub file: str
+    pub profile: Profile
+    /// Unix seconds the file was last written.
+    pub modified: i64 = 0
+}
+
+pub fn profiles_dir(dir: str) -> str { std.path.join(dir, "profiles") }
+pub fn index_path(dir: str) -> str { std.path.join(dir, "library.json") }
+pub fn profile_path(dir: str, stem: str) -> str { std.path.join(profiles_dir(dir), "$stem.json") }
+
+/// A file stem for a profile name: characters macOS or Finder dislike (`/`, `:`, `\`, control
+/// characters) become `-`, outer spaces and dots are dropped, and it is cut to `MAX_STEM`
+/// bytes. An empty result is "Untitled".
+pub fn file_stem(name: str) -> str {
+    // Only ASCII bytes are replaced, so the result stays valid UTF-8.
+    let b = std.bytes.Bytes.with_capacity(name.len())
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c < 32 || c == 127 || c == '/' || c == ':' || c == '\\' { b.push_byte('-') } else { b.push_byte(c) }
+    }
+    let cleaned = b.to_str() ?? "Untitled"
+    let trimmed = trim_dots(cleaned.trim())
+    let cut = if trimmed.len() > MAX_STEM { trim_dots(trimmed[0..trimmed.floor_char_boundary(MAX_STEM)].trim()) } else { trimmed }
+    if cut.is_empty() { "Untitled" } else { cut }
+}
+
+/// Drops leading and trailing dots (hidden files, Finder's extension handling).
+priv fn trim_dots(s: str) -> str {
+    let a: u64 = 0
+    let b = s.len()
+    loop {
+        if a >= b || s.byte(a) != '.' { break }
+        a += 1
+    }
+    loop {
+        if b <= a || s.byte(b - 1) != '.' { break }
+        b -= 1
+    }
+    s[a..b].trim()
+}
+
+/// `want`, or "want (2)", "want (3)"… — the first not in `taken` (compared ignoring ASCII
+/// case, like the macOS file system).
+pub fn unique_stem(taken: [str], want: str) -> str {
+    if !stem_taken(taken, want) { return want.clone() }
+    loop (n: u64 = 2) {
+        let candidate = "$want ($n)"
+        if !stem_taken(taken, candidate) { return candidate }
+        continue(n + 1)
+    }
+}
+
+priv fn stem_taken(taken: [str], s: str) -> bool {
+    for t in taken {
+        if std.text.eq_ignore_ascii_case(t, s) { return true }
+    }
+    false
+}
+
+/// Adds an export at the front (replacing an older entry for the same file) and keeps the
+/// newest `MAX_EXPORTS`.
+pub fn LibraryIndex.record(mut idx: LibraryIndex, move rec: ExportRecord) {
+    let old = std.mem.take(mut idx.exports)
+    let path = rec.path.clone()
+    idx.exports.push(rec)
+    for r in move old {
+        if r.path != path && idx.exports.len() < MAX_EXPORTS { idx.exports.push(r) }
+    }
+}
+
+/// Reads `library.json`; a missing or damaged file gives an empty history.
+pub fn LibraryIndex.parse(text: str) -> LibraryIndex {
+    std.json.decode<LibraryIndex>(text) ?? LibraryIndex {}
+}
+
+/// Stems of the profiles in the collection.
+pub fn profile_stems(dir: str) -> Vec<str> needs { Files } {
+    let out: Vec<str> = []
+    for f in list_files(profiles_dir(dir)) {
+        if f.ends_with(".json") { out.push(f[0..f.len() - 5].clone()) }
+    }
+    out
+}
+
+/// Every profile that loads, most recently modified first. Files that aren't valid profiles
+/// are skipped.
+pub fn load_entries(dir: str) -> Vec<Entry> needs { Files } {
+    let out: Vec<Entry> = []
+    for stem in profile_stems(dir) {
+        let path = profile_path(dir, stem)
+        let .Some(text) = read_text(path) else { continue }
+        let .Some(p) = (try std.json.decode<Profile>(text)).ok() else { continue }
+        out.push(Entry { file: stem.clone(), profile: p, modified: Files.mtime(std.bytes.of_str(path)) })
+    }
+    out.sort_by { a, b => if a.modified > b.modified { Ordering.Less } else if a.modified < b.modified { Ordering.Greater } else { Ordering.Equal } }
+    out
+}
+
+pub fn load_index(dir: str) -> LibraryIndex needs { Files } {
+    let .Some(text) = read_text(index_path(dir)) else { return LibraryIndex {} }
+    LibraryIndex.parse(text)
+}
+
+pub fn save_index(dir: str, idx: LibraryIndex) -> i32 needs { Files } {
+    write_text(index_path(dir), std.json.format_pretty(std.json.encode(idx)) ?? std.json.encode(idx))
+}
+
+priv fn profile_json(p: Profile) -> str { std.json.format_pretty(std.json.encode(p)) ?? std.json.encode(p) }
+
+/// First run with a collection: when `profiles/` has no profiles but the folder has the
+/// editor's old `part.json`, copies it in under its own name (the original stays). Returns
+/// the new stem.
+pub fn migrate_part(dir: str) -> Option<str> needs { Files } {
+    if !profile_stems(dir).is_empty() { return .None }
+    let .Some(text) = read_text(std.path.join(dir, "part.json")) else { return .None }
+    let .Some(p) = (try std.json.decode<Profile>(text)).ok() else { return .None }
+    if Files.make_dirs(std.bytes.of_str(profiles_dir(dir))) != 0 { return .None }
+    let stem = file_stem(p.name)
+    if write_text(profile_path(dir, stem), profile_json(p)) != 0 { return .None }
+    .Some(stem)
+}
+
+/// Where a save should go: the stem for `p.name`, unique among the other profiles. `current`
+/// is the profile's own stem ("" when it was never saved), so saving without renaming keeps
+/// its file.
+pub fn save_target(taken: [str], current: str, name: str) -> str {
+    let want = file_stem(name)
+    if !current.is_empty() && std.text.eq_ignore_ascii_case(current, want) { return current.clone() }
+    let others: Vec<str> = []
+    for t in taken {
+        if t != current { others.push(t.clone()) }
+    }
+    unique_stem(others.view_of(), want)
+}
+
+/// Saves `p` into the collection and returns its stem. A renamed profile moves its file to
+/// the new name first, so it never leaves a stale copy behind.
+pub fn save_profile(dir: str, current: str, p: Profile) -> Result<str, str> needs { Files } {
+    let folder = profiles_dir(dir)
+    let rc = Files.make_dirs(std.bytes.of_str(folder))
+    if rc != 0 { return .Err("Could not create $folder (errno ${-rc})") }
+    let stem = save_target(profile_stems(dir).view_of(), current, p.name)
+    let path = profile_path(dir, stem)
+    if !current.is_empty() && stem != current && file_exists(profile_path(dir, current)) {
+        let mv = Files.rename(std.bytes.of_str(profile_path(dir, current)), std.bytes.of_str(path))
+        if mv != 0 { return .Err("Could not rename ${current}.json (errno ${-mv})") }
+    }
+    let w = write_text(path, profile_json(p))
+    if w != 0 { return .Err("Could not write $path (errno $w)") }
+    .Ok(stem)
+}

@@ -9,7 +9,66 @@ pub extern service Files {
     fn sheet_begin(dir: [u8], name: [u8]) -> i32 = "lathe_export_sheet_begin"
     /// Polls the sheet: -2 open, -3 none, 0 cancelled, n > 0 = chosen path length in `out`.
     fn sheet_poll(mut out: [u8]) -> i64 = "lathe_export_sheet_poll"
+    /// Size of a regular file, or -errno (-2 = missing).
+    fn size(path: [u8]) -> i64 = "lathe_file_size"
+    /// Last-modified time (Unix seconds), or -errno.
+    fn mtime(path: [u8]) -> i64 = "lathe_file_mtime"
+    /// Reads a file into `out`: byte count, -34 (ERANGE) if it doesn't fit, or -errno.
+    fn read(path: [u8], mut out: [u8]) -> i64 = "lathe_read_file"
+    /// Regular file names in a folder, newline-separated: length, -34 if they don't fit, -errno.
+    fn list(path: [u8], mut out: [u8]) -> i64 = "lathe_list_dir"
+    /// mkdir -p: 0 or -errno.
+    fn make_dirs(path: [u8]) -> i32 = "lathe_make_dirs"
+    /// Renames without replacing an existing file: 0, -17 (EEXIST), or -errno.
+    fn rename(from: [u8], to: [u8]) -> i32 = "lathe_rename"
+    /// Moves a file to the Trash: 0 or -1.
+    fn trash(path: [u8]) -> i32 = "lathe_trash"
+    /// Shows a file selected in Finder: 0 or -1.
+    fn reveal(path: [u8]) -> i32 = "lathe_reveal"
+    /// Removes a file or an empty folder: 0 or -errno.
+    fn remove(path: [u8]) -> i32 = "lathe_remove"
+    /// Unix time in seconds.
+    fn now() -> i64 = "lathe_now"
 }
+
+/// Errno values the helpers return (negated).
+pub const ENOENT: i64 = 2
+pub const EEXIST: i64 = 17
+pub const ERANGE: i64 = 34
+
+/// Reads a whole UTF-8 file through `Files`, growing the buffer as needed.
+pub fn read_text(path: str) -> Option<str> needs { Files } {
+    let size = Files.size(std.bytes.of_str(path))
+    if size < 0 { return .None }
+    let cap = size.to_u64() + 1
+    let buf = Vec.filled(cap, 0u8)
+    let n = Files.read(std.bytes.of_str(path), mut buf.view_of_mut())
+    if n < 0 { return .None }
+    (try std.text.from_utf8_slice(buf.slice(0, n.to_u64()).view_of())).ok()
+}
+
+/// Writes UTF-8 text atomically; returns 0 or an errno.
+pub fn write_text(path: str, text: str) -> i32 needs { Files } {
+    Files.write(std.bytes.of_str(path), std.bytes.of_str(text))
+}
+
+/// File names in a folder (empty when it is missing).
+pub fn list_files(dir: str) -> Vec<str> needs { Files } {
+    loop (cap: u64 = 65536) {
+        let buf = Vec.filled(cap, 0u8)
+        let n = Files.list(std.bytes.of_str(dir), mut buf.view_of_mut())
+        if n == -ERANGE && cap < 1 << 26 { continue(cap * 4) }
+        if n <= 0 { return [] }
+        let text = std.text.from_utf8_slice(buf.slice(0, n.to_u64()).view_of()) ?? ""
+        let out: Vec<str> = []
+        for line in text.split("\n") {
+            if !line.is_empty() { out.push(line.clone()) }
+        }
+        return out
+    }
+}
+
+pub fn file_exists(path: str) -> bool needs { Files } { Files.size(std.bytes.of_str(path)) >= 0 }
 
 /// Result of polling the export sheet.
 pub enum SheetResult {

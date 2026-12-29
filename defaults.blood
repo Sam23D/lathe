@@ -1,0 +1,68 @@
+namespace lathe
+
+/// The profiles a new collection starts with: the sample vase, a planter and a highball glass.
+/// The planter and glass are hollow (outer wall, rim, inner wall, floor) and print as one piece;
+/// the planter has drainage holes.
+pub fn default_profiles() -> Vec<Profile> {
+    [
+        Profile { name: "Vase", ..Profile.sample() }
+        Profile {
+            name: "Planter"
+            samples: 24
+            drainage: Drainage { enabled: true, layout: .CentreRing, count: 6, diameter_mm: 6.0, ring: 0.6, chamfer: true, chamfer_mm: 1.0 }
+            anchors: [
+                Anchor { x: 0.0, y: 0.0 }
+                Anchor { x: 44.0, y: 0.0 }
+                Anchor { x: 46.0, y: 3.0, in_dx: -1.0, in_dy: -2.0, out_dx: 1.0, out_dy: 2.0 }
+                Anchor { x: 58.0, y: 80.0, in_dx: -2.0, in_dy: -20.0, out_dx: 1.0, out_dy: 4.0, smooth: true }
+                Anchor { x: 62.0, y: 86.0, in_dx: -1.5, in_dy: -1.0 }
+                Anchor { x: 62.0, y: 94.0 }
+                Anchor { x: 55.0, y: 94.0 }
+                Anchor { x: 52.0, y: 88.0, in_dx: 1.0, in_dy: 3.0, out_dx: -1.0, out_dy: -4.0, smooth: true }
+                Anchor { x: 42.0, y: 14.0, in_dx: 2.0, in_dy: 20.0, out_dx: -1.0, out_dy: -4.0, smooth: true }
+                Anchor { x: 36.0, y: 9.0, in_dx: 3.0, in_dy: 1.0, out_dx: -3.0 }
+                Anchor { x: 0.0, y: 9.0 }
+            ]
+        }
+        Profile {
+            name: "Highball glass"
+            samples: 24
+            anchors: [
+                Anchor { x: 0.0, y: 0.0 }
+                Anchor { x: 31.0, y: 0.0 }
+                Anchor { x: 33.0, y: 3.0, in_dx: -0.5, in_dy: -2.0 }
+                Anchor { x: 34.0, y: 150.0 }
+                Anchor { x: 33.3, y: 151.2, in_dx: 0.6, out_dx: -0.4 }
+                Anchor { x: 31.6, y: 150.0 }
+                Anchor { x: 30.6, y: 12.0 }
+                Anchor { x: 26.0, y: 9.0, in_dx: 1.0, in_dy: 2.0, out_dx: -2.0 }
+                Anchor { x: 0.0, y: 9.0 }
+            ]
+        }
+    ]
+}
+
+/// Adds the default profiles to a collection once (the first launch of a new collection, or
+/// the first launch of this version for an existing one). Defaults whose names are already
+/// taken are skipped, and removing them later doesn't bring them back. Returns how many were
+/// added.
+pub fn seed_defaults(dir: str) -> u64 needs { Files } {
+    let idx = load_index(dir)
+    if idx.seeded { return 0 }
+    let added: u64 = 0
+    for p in default_profiles() {
+        let taken = profile_stems(dir)
+        let want = file_stem(p.name)
+        let exists = {
+            let found: bool = false
+            for t in taken {
+                if std.text.eq_ignore_ascii_case(t, want) { found = true }
+            }
+            found
+        }
+        if !exists && save_profile(dir, "", p).is_ok() { added += 1 }
+    }
+    idx.seeded = true
+    let _ = save_index(dir, idx)
+    added
+}

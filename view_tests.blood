@@ -32,6 +32,6 @@ test "toolbar export button requests an export" {
     let w = ui.Scene.open<Msg>(512, 1060.0, 740.0)
     let sh = ui.FakeShell {}
     frame(s, mut w, mut sh)
-    w.input_with(mut s, .Activate { id: ui.key("root").child("toolbar").child("export") }, draw, on)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("toolbar").child("export") }, draw, on)
     assert s.pending == .Export
 }

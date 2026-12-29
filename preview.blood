@@ -16,8 +16,8 @@ priv const CREASE_COS: f64 = 0.8
 pub struct Preview {
     pub mesh: Mesh = Mesh {}
     pub normals: Vec<math.DVec3> = []
-    /// Per triangle: true when it lies in an odd turntable band (drawn slightly darker;
-    /// all false with a swirl, whose creases already show the rotation).
+    /// Per triangle: true when it lies in an odd turntable band (drawn slightly darker; all
+    /// false on flat faces and with a swirl, whose creases already show the rotation).
     pub band: Vec<bool> = []
     pub center: math.DVec3 = math.DVec3.ZERO
     pub radius: f64 = 1.0
@@ -34,18 +34,21 @@ pub struct Orbit {
 /// Profile rings and steps around for the preview, kept under `PREVIEW_MAX_TRIS`.
 /// Without a swirl, steps are a multiple of the band count so band edges follow mesh
 /// meridians; with one, a multiple of 2·creases (the creases themselves show the spin).
-pub fn preview_layout(pts: [math.DVec2], want: u64, sw: Swirl) -> (Vec<math.DVec2>, u64) {
+pub fn preview_layout(pts: [math.DVec2], want: u64, sw: Swirl) -> (Vec<math.DVec2>, u64) { layout_within(pts, want, sw, PREVIEW_MAX_TRIS, LIVE_TWIST_RINGS) }
+
+/// `preview_layout` with a triangle budget and a cap on the rings a twist may add.
+priv fn layout_within(pts: [math.DVec2], want: u64, sw: Swirl, budget: u64, max_rings: f64) -> (Vec<math.DVec2>, u64) {
     if !sw.active() {
         let bands = BANDS.to_u64()
-        let fit = std.num.min(want, PREVIEW_MAX_TRIS / (2 * pts.len()))
+        let fit = std.num.min(want, budget / (2 * pts.len()))
         let steps = std.num.max((fit + bands / 2) / bands * bands, bands)
         return (pts.to_vec(), steps)
     }
     let unit = 2 * sw.clamped().creases
     let steps = sw.steps_for(want)
     loop {
-        let rings = sw.refine(pts, steps, LIVE_TWIST_RINGS)
-        if 2 * steps * rings.len() <= PREVIEW_MAX_TRIS || steps <= unit { return (rings, steps) }
+        let rings = sw.refine(pts, steps, max_rings)
+        if 2 * steps * rings.len() <= budget || steps <= unit { return (rings, steps) }
         steps = std.num.max((steps / 2 + unit - 1) / unit * unit, unit)
     }
 }
@@ -54,16 +57,20 @@ pub fn preview_layout(pts: [math.DVec2], want: u64, sw: Swirl) -> (Vec<math.DVec
 priv const PATTERN_PREVIEW_TRIS: u64 = 120000
 
 /// The patterned preview mesh: fewer samples per cell (down to 2) until under the budget.
-priv fn pattern_preview_mesh(p: Profile, pts: [math.DVec2]) -> Mesh {
+priv fn pattern_preview_mesh(p: Profile, pts: [math.DVec2]) -> Mesh { pattern_mesh_within(p, pts, PATTERN_PREVIEW_TRIS, 8, 2) }
+
+/// The patterned mesh at most `start` samples per cell, fewer (down to `least`) until under
+/// `budget` triangles.
+priv fn pattern_mesh_within(p: Profile, pts: [math.DVec2], budget: u64, start: u64, least: u64) -> Mesh {
     let pat = p.pattern.clamped()
     let lay = pat.layout(pts)
-    let sp = std.num.min(pat.samples, 8)
+    let sp = std.num.min(pat.samples, start)
     loop {
         let coarse = Layout { spacing: lay.w_ref / sp.to_f64(), ..lay }
         let n = pat.cells * sp
         let rings = p.swirl.refine(pat.refine(coarse, pts), n, LIVE_TWIST_RINGS)
-        if 2 * n * rings.len() <= PATTERN_PREVIEW_TRIS || sp <= 2 {
-            return revolve_full(rings, n, p.swirl, pat)
+        if 2 * n * rings.len() <= budget || sp <= least {
+            return revolve_with(rings, n, p.swirl, pat, p.drainage)
         }
         sp -= 1
     }
@@ -79,7 +86,7 @@ pub fn build_preview(p: Profile) -> Option<Preview> {
         pattern_preview_mesh(coarse, pts)
     } else {
         let (rings, steps) = preview_layout(pts, p.steps, sw)
-        revolve_shaped(rings, steps, sw)
+        revolve_with(rings, steps, sw, Pattern {}, p.drainage)
     }
     .Some(Preview.of(move mesh, !sw.active() && !p.pattern.active()))
 }
@@ -108,7 +115,9 @@ pub fn Preview.of(move mesh: Mesh, bands: bool) -> Preview {
         let fnrm = face_n[i]
         let mid = mesh.verts[ia.to_u64()].add(mesh.verts[ib.to_u64()]).add(mesh.verts[ic.to_u64()])
         let turn = (std.f64.atan2(mid.y, mid.x) + std.f64.PI) / (2.0 * std.f64.PI)
-        band.push(bands && std.f64.floor(turn * BANDS).to_u64() % 2 == 1)
+        // Flat (floor, cap) faces stay plain: bands there show nothing about the rotation,
+        // and long thin floor triangles would make them ragged.
+        band.push(bands && std.f64.abs(fnrm.z) < 0.99 && std.f64.floor(turn * BANDS).to_u64() % 2 == 1)
         for ix in [ia, ib, ic] {
             let vn = vert_n[ix.to_u64()].normalize_or_zero()
             normals.push(if vn.dot(fnrm) >= CREASE_COS { vn } else { fnrm })
@@ -123,6 +132,27 @@ pub fn Preview.of(move mesh: Mesh, bands: bool) -> Preview {
     let center = lo.add(hi).scale(0.5)
     let radius = std.f64.max(hi.sub(lo).length() / 2.0, 0.001)
     Preview { mesh, normals, band, center, radius }
+}
+
+/// Most triangles in a Home card thumbnail.
+pub const THUMB_TRIS: u64 = 16000
+
+/// Most rings a twist may add to a thumbnail (a thumbnail is ~150 pt tall).
+priv const THUMB_TWIST_RINGS: f64 = 48.0
+
+/// A small mesh for a Home card thumbnail (`.None` when the profile isn't a valid solid).
+pub fn thumb_preview(p: Profile) -> Option<Preview> {
+    let coarse = Profile { samples: std.num.min(p.samples, 8), ..p.clone() }
+    let pts = coarse.polyline()
+    if validate(pts).is_some() { return .None }
+    let mesh = if p.pattern.active() {
+        if p.pattern.problem(p.pattern.refine(p.pattern.layout(pts), pts)).is_some() { return .None }
+        pattern_mesh_within(coarse, pts, THUMB_TRIS, 6, 1)
+    } else {
+        let (rings, steps) = layout_within(pts, std.num.min(p.steps, 72), p.swirl, THUMB_TRIS, THUMB_TWIST_RINGS)
+        revolve_with(rings, steps, p.swirl, Pattern {}, p.drainage)
+    }
+    .Some(Preview.of(move mesh, false))
 }
 
 /// Most triangles the full-detail preview may have (memory and draw time grow with it).

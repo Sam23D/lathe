@@ -1,0 +1,380 @@
+namespace lathe
+
+/// Which screen the window shows.
+@derive(Copy, Eq, Show)
+pub enum Screen { Home, Editor }
+
+/// Where to go after the unsaved-changes prompt (or the save it triggers).
+@derive(Copy, Eq, Show)
+pub enum Next { Home, New }
+
+/// A recent export as Home shows it.
+@derive(Eq, Show)
+pub struct ExportRow {
+    pub rec: ExportRecord
+    /// The STL is no longer where it was written.
+    pub missing: bool = false
+}
+
+/// What a Home right-click menu is about.
+@derive(Copy, Eq, Show)
+pub enum HomeTarget {
+    Profile { index: u64 }
+    Export { index: u64 }
+}
+
+/// Items in Home's right-click menus.
+@derive(Copy, Eq, Show)
+pub enum HomeItem { Open, Rename, Duplicate, ExportStl, RevealProfile, Delete, OpenProfile, OpenExportCopy, Reexport, RevealExport, RemoveExport }
+
+/// Card order on Home.
+@derive(Copy, Eq, Show)
+pub enum SortBy { Recent, Name }
+
+/// An open Home menu, at window coordinates.
+@derive(Copy, Eq, Show)
+pub struct HomeMenu {
+    pub target: HomeTarget
+    pub x: f32
+    pub y: f32
+}
+
+/// Thumbnail size inside a card.
+pub const THUMB_W: f32 = 212.0
+pub const THUMB_H: f32 = 150.0
+/// Thumbnails built per `BuildThumbs` message (the rest follow in later messages, so a big
+/// collection doesn't freeze the window).
+pub const THUMBS_PER_STEP: u64 = 3
+/// Hover spin: frame interval and turn per frame (about a third of a turn per second... a
+/// slow turntable).
+pub const SPIN_MS: i64 = 33
+pub const SPIN_STEP: f64 = 0.06
+/// Thumbnail camera.
+priv const THUMB_YAW: f64 = 0.6
+priv const THUMB_PITCH: f64 = 0.35
+
+/// A card's 3D thumbnail, cached for one version of one profile.
+pub struct Thumb {
+    pub file: str
+    /// The profile it was built from; a different profile means it is stale.
+    pub profile: Profile
+    /// `.None` when the profile isn't a valid solid.
+    pub preview: Option<Preview> = .None
+    /// The rendered frame.
+    pub shot: Vec<ui.engine.TriInst> = []
+    pub yaw: f64 = THUMB_YAW
+}
+
+/// The Home screen's data: saved profiles (newest first) and recent exports, loaded by `main`.
+pub struct Home {
+    pub entries: Vec<Entry> = []
+    pub exports: Vec<ExportRow> = []
+    /// Unix seconds when the lists were loaded (for "2 h ago").
+    pub now: i64 = 0
+    pub menu: Option<HomeMenu> = .None
+    /// Search text (matches profile names, ignoring case) and card order.
+    pub search: str = ""
+    pub sort: SortBy = .Recent
+    pub thumbs: Vec<Thumb> = []
+    /// The card under the pointer (its thumbnail spins).
+    pub hover: Option<u64> = .None
+    /// Set when `on` should schedule thumbnail building / the next spin frame.
+    pub build_due: bool = false
+    pub spin_due: bool = false
+    /// A spin frame / a build step is already scheduled.
+    pub spinning: bool = false
+    pub building: bool = false
+}
+
+/// Renders a thumbnail's frame at its current angle.
+pub fn Thumb.render(mut t: Thumb) {
+    let base = ui.Color.from_rgb(HP_GOLD, 1.0)
+    let shadow = ui.Color.from_rgb(HP_BROWN, 1.0)
+    t.shot = if t.preview is .Some(pv) { render_preview(pv, Orbit { yaw: t.yaw, pitch: THUMB_PITCH }, THUMB_W, THUMB_H, base, shadow) } else { [] }
+}
+
+/// The cached thumbnail for a profile file, if it is built and current.
+pub fn Home.thumb(h: Home, file: str) -> Option<view Thumb> {
+    for t in h.thumbs {
+        if t.file == file { return .Some(t) }
+    }
+    .None
+}
+
+/// After the lists reload: keeps thumbnails whose profile is unchanged, drops the rest, and
+/// asks for the missing ones to be built.
+pub fn Home.sync_thumbs(mut h: Home) {
+    let old = std.mem.take(mut h.thumbs)
+    for t in move old {
+        let keep = {
+            let found: bool = false
+            for entry in h.entries {
+                if entry.file == t.file && entry.profile == t.profile { found = true }
+            }
+            found
+        }
+        if keep { h.thumbs.push(t) }
+    }
+    h.hover = .None
+    h.build_due = h.thumbs.len() < h.entries.len()
+}
+
+/// Schedules the thumbnail work `Home` asked for: the next build step and spin frame.
+pub fn Home.schedule(mut h: Home, mut c: ui.Cmds<Msg>) {
+    if h.build_due && !h.building {
+        h.build_due = false
+        h.building = true
+        c.after(std.time.millis(1), Msg.BuildThumbs)
+    }
+    if h.spin_due && !h.spinning {
+        h.spin_due = false
+        h.spinning = true
+        c.after(std.time.millis(SPIN_MS), Msg.Spin)
+    }
+}
+
+/// Builds up to `THUMBS_PER_STEP` missing thumbnails, in card order; asks for another step
+/// while some are still missing.
+pub fn Home.build_thumbs(mut h: Home) {
+    h.building = false
+    let built: u64 = 0
+    for entry in h.entries {
+        if built >= THUMBS_PER_STEP { break }
+        if h.thumb(entry.file).is_some() { continue }
+        let t = Thumb { file: entry.file.clone(), profile: entry.profile.clone(), preview: thumb_preview(entry.profile) }
+        t.render()
+        h.thumbs.push(t)
+        built += 1
+    }
+    h.build_due = h.thumbs.len() < h.entries.len()
+}
+
+/// The pointer moved onto (or off) a card: start (or stop) its spin. A card that stops
+/// spinning goes back to the standard angle.
+pub fn Home.set_hover(mut h: Home, card: Option<u64>) {
+    if h.hover == card { return }
+    if h.hover is .Some(old) { h.turn(old, .None) }
+    h.hover = card
+    if card.is_some() && !h.spinning { h.spin_due = true }
+}
+
+/// One spin frame for the hovered card.
+pub fn Home.spin(mut h: Home) {
+    h.spinning = false
+    let .Some(i) = h.hover else { return }
+    h.turn(i, .Some(SPIN_STEP))
+    h.spin_due = true
+}
+
+/// Turns card `i`'s thumbnail by `by`, or (`.None`) back to the standard angle.
+priv fn Home.turn(mut h: Home, i: u64, by: Option<f64>) {
+    let .Some(entry) = h.entries.get_view(i) else { return }
+    let file = entry.file.clone()
+    for k in 0..h.thumbs.len() {
+        if h.thumbs[k].file == file {
+            let t = h.thumbs.replace(k, Thumb { file: "", profile: Profile {} }) catch { NotFound => return }
+            t.yaw = if by is .Some(d) { t.yaw + d } else { THUMB_YAW }
+            t.render()
+            let _ = h.thumbs.replace(k, move t) catch { NotFound => Thumb { file: "", profile: Profile {} } }
+            return
+        }
+    }
+}
+
+/// Menu entries for a target, in display order. A missing export can't be shown in Finder.
+pub fn Home.items(h: Home, t: HomeTarget) -> Vec<(HomeItem, str)> {
+    match t {
+        HomeTarget.Profile { .. } => [
+            (HomeItem.Open, "Open"),
+            (HomeItem.Rename, "Rename…"),
+            (HomeItem.Duplicate, "Duplicate"),
+            (HomeItem.ExportStl, "Export STL…"),
+            (HomeItem.RevealProfile, "Show in Finder"),
+            (HomeItem.Delete, "Move to Trash"),
+        ]
+        HomeTarget.Export { index } => {
+            let missing = if h.exports.get_view(index) is .Some(r) { r.missing } else { true }
+            let out: Vec<(HomeItem, str)> = [
+                (HomeItem.OpenProfile, "Open profile"),
+                (HomeItem.OpenExportCopy, "Open settings from this export"),
+                (HomeItem.Reexport, if missing { "Export again (file is missing)" } else { "Export again" }),
+            ]
+            if !missing { out.push((HomeItem.RevealExport, "Show in Finder")) }
+            out.push((HomeItem.RemoveExport, "Remove from list"))
+            out
+        }
+    }
+}
+
+/// Indices of the cards to show: names matching the search (ignoring case), in the chosen
+/// order (newest first, or by name A–Z).
+pub fn Home.visible(h: Home) -> Vec<u64> {
+    let q = std.text.ascii_lower_str(h.search.trim())
+    let out: Vec<u64> = []
+    for i in 0..h.entries.len() {
+        if q.is_empty() || std.text.ascii_lower_str(h.entries[i].profile.name).contains(q) { out.push(i) }
+    }
+    if h.sort == .Name {
+        out.sort_by { a, b =>
+            let x = std.text.ascii_lower_str(h.entries[a].profile.name)
+            let y = std.text.ascii_lower_str(h.entries[b].profile.name)
+            if x < y { Ordering.Less } else if x > y { Ordering.Greater } else { Ordering.Equal }
+        }
+    }
+    out
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago", or a date ("Dec 28", with the year when
+/// it isn't this year's).
+pub fn ago(now: i64, then: i64) -> str {
+    let d = now - then
+    if d < 60 { return "just now" }
+    if d < 3600 { return "${d / 60} min ago" }
+    if d < 86400 { return "${d / 3600} h ago" }
+    if d < 7 * 86400 {
+        let days = d / 86400
+        return if days == 1 { "yesterday" } else { "$days days ago" }
+    }
+    let (y, m, day) = civil(then / 86400)
+    let (ny, _, _) = civil(now / 86400)
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let month = months[(m - 1).to_u64()]
+    if y == ny { "$month $day" } else { "$month $day, $y" }
+}
+
+/// (year, month 1–12, day) for days since 1970-01-01 (UTC), after Howard Hinnant's
+/// civil_from_days.
+pub fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
+    (y, m, d)
+}
+
+/// Opens a profile in the editor (as saved: clean, nothing selected).
+pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
+    e.profile = p.clone()
+    e.saved = p.clone()
+    e.file = file.clone()
+    e.sel = .None
+    e.drag = .None
+    e.menu = .None
+    e.editing = .None
+    e.dialog = .None
+    e.preview_tab = false
+    e.preview_dirty = true
+    e.full = .None
+    e.gen += 1
+    e.info = measure(e.profile)
+    e.fit_view()
+    e.screen = .Editor
+    e.home.hover = .None
+    // Effects that are on start expanded.
+    e.swirl_open = p.swirl.enabled
+    e.pattern_open = p.pattern.enabled
+    e.drain_open = p.drainage.enabled
+    e.say("Opened ${p.name}", false)
+}
+
+/// Zooms the Profile tab so the whole profile fits (at most the default zoom).
+pub fn Editor.fit_view(mut e: Editor) {
+    let max_x: f64 = 1.0
+    let max_y: f64 = 1.0
+    for a in e.profile.anchors {
+        max_x = std.f64.max(max_x, std.f64.abs(a.x))
+        max_y = std.f64.max(max_y, a.y)
+    }
+    // The origin sits 40 pt above the bottom, the axis in the middle; keep 30 pt spare.
+    let fit_y = (CANVAS_H.to_f64() - 40.0 - 30.0) / max_y
+    let fit_x = (CANVAS_W.to_f64() / 2.0 - 30.0) / max_x
+    e.scale = std.f64.max(std.f64.min(std.f64.min(fit_x, fit_y), DEFAULT_SCALE), 1.0)
+}
+
+/// Starts a new, unsaved profile in the editor.
+pub fn Editor.start_new(mut e: Editor) {
+    e.open("", Profile { name: "Untitled", ..Profile.sample() })
+    e.say("New profile", false)
+}
+
+/// Leaves the editor for `next` — after asking, when there are unsaved changes.
+pub fn Editor.leave(mut e: Editor, next: Next) {
+    if e.dirty() {
+        e.dialog = .Unsaved { next }
+        return
+    }
+    e.go(next)
+}
+
+/// Goes to `next` without asking.
+pub fn Editor.go(mut e: Editor, next: Next) {
+    match next {
+        Next.Home => {
+            e.screen = .Home
+            e.home.menu = .None
+            e.pending = .LoadHome
+        }
+        Next.New => e.start_new()
+    }
+}
+
+/// Opens the profile a recent export came from (its current version), or, when that profile
+/// is gone, the export's own settings as a new unsaved profile.
+pub fn Editor.open_export(mut e: Editor, index: u64, copy: bool) {
+    let .Some(row) = e.home.exports.get_view(index) else { return }
+    let rec = row.rec.clone()
+    if !copy {
+        for entry in e.home.entries {
+            if entry.file == rec.profile_file {
+                e.open(entry.file, entry.profile)
+                return
+            }
+        }
+    }
+    e.open("", Profile { name: "${rec.name} (exported)", ..rec.settings.clone() })
+    e.say("Opened the settings ${rec.name} was exported with (not saved yet)", false)
+}
+
+/// Handles a Home menu choice.
+pub fn Editor.home_pick(mut e: Editor, item: HomeItem) {
+    let .Some(m) = e.home.menu else { return }
+    e.home.menu = .None
+    match m.target {
+        HomeTarget.Profile { index } => {
+            let .Some(entry) = e.home.entries.get_view(index) else { return }
+            let file = entry.file.clone()
+            let name = entry.profile.name.clone()
+            match item {
+                HomeItem.Open => e.open(file, entry.profile)
+                HomeItem.Rename => e.dialog = .Rename { file, text: name }
+                HomeItem.Duplicate => e.pending = .Duplicate { file }
+                HomeItem.ExportStl => {
+                    e.open(file, entry.profile)
+                    e.apply(Msg.Export)
+                }
+                HomeItem.Delete => e.dialog = .ConfirmDelete { file, name }
+                HomeItem.RevealProfile => e.pending = .Reveal { profile: file, path: "" }
+                _ => {}
+            }
+        }
+        HomeTarget.Export { index } => {
+            match item {
+                HomeItem.OpenProfile => e.open_export(index, false)
+                HomeItem.OpenExportCopy => e.open_export(index, true)
+                HomeItem.RemoveExport => {
+                    if e.home.exports.get_view(index) is .Some(row) { e.pending = .RemoveExport { path: row.rec.path.clone() } }
+                }
+                HomeItem.Reexport => e.pending = .Reexport { index }
+                HomeItem.RevealExport => {
+                    if e.home.exports.get_view(index) is .Some(row) { e.pending = .Reveal { profile: "", path: row.rec.path.clone() } }
+                }
+                _ => {}
+            }
+        }
+    }
+}

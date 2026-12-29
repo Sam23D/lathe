@@ -13,24 +13,55 @@ pub struct Mesh {
 /// The editor's (x = radius, y = height) maps to STL space with Z up, as slicers expect:
 /// a profile point (r, h) at angle θ becomes (r·cos θ, r·sin θ, h). End points on the axis
 /// become single pole vertices; ends off the axis get a flat disc cap.
-/// Revolves with `swirl` creases (a disabled swirl gives the plain solid of revolution). `pts` should already be refined with
-/// `Swirl.refine` and `steps` rounded with `Swirl.steps_for` (see `solid`).
+/// Revolves with `swirl` creases (a disabled swirl gives the plain solid of revolution). `pts`
+/// should already be refined with `Swirl.refine` and `steps` rounded with `Swirl.steps_for`
+/// (see `solid`).
 ///
 /// Each ring is rotated by its twist so crease j always sits on the same mesh columns:
 /// vertex j of a ring is at angle 2πj/n + twist(t), at crease phase creases·2πj/n.
-pub fn revolve_shaped(pts: [math.DVec2], steps: u64, swirl: Swirl) -> Mesh { revolve_full(pts, steps, swirl, Pattern {}) }
-
-/// `revolve_shaped` plus a surface `pattern`: each ring point first moves along its radius by
+///
+/// With a surface `pattern`, each ring point first moves along its radius by
 /// the pattern offset, then the swirl scales and rotates it. The pattern's angle is the
 /// column angle when it follows the swirl's twist, otherwise the final world angle.
-pub fn revolve_full(pts: [math.DVec2], steps: u64, swirl: Swirl, pattern: Pattern) -> Mesh {
+/// With drainage holes, when they fit, the floor's inside is cut out of
+/// the rings and replaced by flat discs with holes (see `add_floor`); otherwise the plain solid.
+pub fn revolve_with(pts: [math.DVec2], steps: u64, swirl: Swirl, pattern: Pattern, drain: Drainage) -> Mesh {
     let n = std.num.max(steps, 3)
+    let m = if drain.active() && drain.layout_for(pts, swirl, pattern) is .Ok((f, plan)) {
+        // The pattern keeps measuring along the whole curve (from the axis), and the cut
+        // ends are floor, so they stay unpatterned like the flat run they were on.
+        let body = revolve_body(cut_floor(pts, f), n, swirl, pattern, false, f.cut - pts[0].x)
+        add_floor(mut body, n, f, plan)
+        body
+    } else {
+        revolve_body(pts, n, swirl, pattern, true, 0.0)
+    }
+    // Winding so far depends on which way the profile was drawn: make the normals point out.
+    if m.signed_volume() < 0.0 {
+        for t in mut m.tris {
+            let (a, b, c) = t
+            t = (a, c, b)
+        }
+    }
+    m
+}
+
+/// The revolved wall: strips between rings, plus (`caps`) poles or flat caps at the ends.
+/// Raw winding: depends on the drawing direction (`revolve_with` fixes it). Without caps the
+/// ends are a cut-open floor: arc lengths start at `arc0` and the ends get no pattern.
+priv fn revolve_body(pts: [math.DVec2], n: u64, swirl: Swirl, pattern: Pattern, caps: bool, arc0: f64) -> Mesh {
     let m = Mesh {}
     let (lo, hi) = height_range(pts)
     let k = swirl.clamped().creases.to_f64()
     let pat = pattern.active()
     let lay = pattern.layout(pts)
-    let (arc, wall) = frames(pts)
+    let (arc1, wall) = frames(pts)
+    let arc: Vec<f64> = []
+    for s in arc1 { arc.push(s + arc0) }
+    if !caps {
+        let _ = wall.replace(0, 0.0) catch { NotFound => 0.0 }
+        let _ = wall.replace(wall.len() - 1, 0.0) catch { NotFound => 0.0 }
+    }
     let ix: u64 = 0
     // Pattern offset of every vertex: picks the quad diagonal that follows tile edges.
     let hv: Vec<f64> = []
@@ -85,7 +116,7 @@ pub fn revolve_full(pts: [math.DVec2], steps: u64, swirl: Swirl, pattern: Patter
     }
     // Caps: the strips walk the first ring in +j and the last ring in -j, so the caps
     // walk them the other way to keep every shared edge oppositely directed.
-    if !on_axis(pts[0]) {
+    if caps && !on_axis(pts[0]) {
         let c = m.verts.len().to_u32()
         m.verts.push(math.DVec3.new(0.0, 0.0, pts[0].y))
         for j in 0..n {
@@ -93,18 +124,11 @@ pub fn revolve_full(pts: [math.DVec2], steps: u64, swirl: Swirl, pattern: Patter
         }
     }
     let last = count - 1
-    if !on_axis(pts[last]) {
+    if caps && !on_axis(pts[last]) {
         let c = m.verts.len().to_u32()
         m.verts.push(math.DVec3.new(0.0, 0.0, pts[last].y))
         for j in 0..n {
             m.tris.push((c, vix(ring, last, false, j), vix(ring, last, false, (j + 1) % n)))
-        }
-    }
-    // Winding so far depends on which way the profile was drawn: make the normals point out.
-    if m.signed_volume() < 0.0 {
-        for t in mut m.tris {
-            let (a, b, c) = t
-            t = (a, c, b)
         }
     }
     m
@@ -179,7 +203,11 @@ pub fn solid_with(p: Profile, max_rings: f64) -> Result<Mesh, Problem> {
     let n = columns(p)
     let patterned = p.pattern.refine(p.pattern.layout(pts), pts)
     if p.pattern.problem(patterned) is .Some(problem) { return .Err(problem) }
-    .Ok(revolve_full(trim_near_axis(p.swirl.refine(patterned, n, max_rings), n), n, p.swirl, p.pattern))
+    let rings = trim_near_axis(p.swirl.refine(patterned, n, max_rings), n)
+    if p.drainage.active() {
+        if p.drainage.layout_for(rings, p.swirl, p.pattern) is .Err(issue) { return .Err(.Drainage { issue }) }
+    }
+    .Ok(revolve_with(rings, n, p.swirl, p.pattern, p.drainage))
 }
 
 priv fn tight(q: math.DVec2, r_min: f64) -> bool { !on_axis(q) && q.x < r_min }
@@ -251,13 +279,16 @@ priv fn lcm(a: u64, b: u64) -> u64 { a / gcd(a, b) * b }
 pub fn export_triangles(p: Profile) -> u64 {
     let pts = p.polyline()
     if pts.len() < 2 { return 0 }
-    let (rings, n) = prepared(p, pts, EXPORT_TWIST_RINGS)
+    let (rings0, n) = prepared(p, pts, EXPORT_TWIST_RINGS)
+    let floor = if p.drainage.active() && p.drainage.layout_for(rings0, p.swirl, p.pattern) is .Ok((f, plan)) { Option.Some((f, plan)) } else { Option.None<(Floor, Plan)> }
+    let rings = if floor is .Some((f, _)) { cut_floor(rings0, f) } else { rings0 }
     let last = rings.len() - 1
     let tris: u64 = 0
     for i in 0..last {
         if !on_axis(rings[i]) { tris += n }
         if !on_axis(rings[i + 1]) { tris += n }
     }
+    if floor is .Some((_, plan)) { return tris + plan.tris(n) }
     if !on_axis(rings[0]) { tris += n }
     if !on_axis(rings[last]) { tris += n }
     tris

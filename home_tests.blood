@@ -1,0 +1,257 @@
+namespace lathe
+
+priv const DAY: i64 = 86400
+/// 2026-12-28 00:00 UTC.
+priv const DEC28: i64 = 20815 * 86400
+
+test "dates come from day numbers" {
+    assert civil(20815) == (2026, 12, 28)
+    assert civil(11016) == (2000, 2, 29)
+    assert civil(0) == (1970, 1, 1)
+    assert civil(-1) == (1969, 12, 31)
+}
+
+test "times read as how long ago" {
+    let now = DEC28 + 12 * 3600
+    assert ago(now, now - 5) == "just now"
+    assert ago(now, now - 300) == "5 min ago"
+    assert ago(now, now - 3 * 3600) == "3 h ago"
+    assert ago(now, now - DAY - 10) == "yesterday"
+    assert ago(now, now - 4 * DAY) == "4 days ago"
+    assert ago(now, DEC28 - 20 * DAY) == "Dec 8"
+    assert ago(now, DEC28 - 400 * DAY) == "Nov 23, 2025"
+}
+
+/// An editor on Home with two saved profiles and two exports (one of an unsaved profile, one
+/// whose file is gone).
+priv fn on_home() -> Editor {
+    let e = Editor.new(Profile.sample())
+    e.screen = .Home
+    e.home.now = DEC28
+    e.home.entries = [
+        Entry { file: "Vase", profile: Profile { name: "Vase", ..Profile.sample() }, modified: DEC28 - 60 }
+        Entry { file: "Bowl", profile: Profile { name: "Bowl", steps: 64, ..Profile.sample() }, modified: DEC28 - DAY }
+    ]
+    e.home.exports = [
+        ExportRow { rec: ExportRecord { path: "/x/vase.stl", profile_file: "Vase", name: "Vase", settings: Profile { name: "Vase", steps: 32, ..Profile.sample() } } }
+        ExportRow { rec: ExportRecord { path: "/x/old.stl", profile_file: "Gone", name: "Old", settings: Profile { name: "Old", steps: 256, ..Profile.sample() } }, missing: true }
+    ]
+    e
+}
+
+test "clicking a card opens that profile, clean" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 1 })
+    assert e.screen == .Editor
+    assert e.file == "Bowl"
+    assert e.profile.steps == 64
+    assert !e.dirty()
+}
+
+test "a recent export opens its profile as it is now" {
+    let e = on_home()
+    e.apply(Msg.OpenExport { index: 0 })
+    assert e.file == "Vase"
+    assert e.profile.steps == 128
+}
+
+test "an export whose profile is gone opens its settings as a new profile" {
+    let e = on_home()
+    e.apply(Msg.OpenExport { index: 1 })
+    assert e.screen == .Editor
+    assert e.file == ""
+    assert e.profile.name == "Old (exported)"
+    assert e.profile.steps == 256
+}
+
+test "the export menu can open the settings an export was made with" {
+    let e = on_home()
+    e.apply(Msg.HomeContext { target: .Export { index: 0 }, x: 10.0, y: 10.0 })
+    e.apply(Msg.HomePick { item: .OpenExportCopy })
+    assert e.file == ""
+    assert e.profile.steps == 32
+    assert e.profile.name == "Vase (exported)"
+}
+
+test "Home menus: rename, duplicate, trash and remove ask main to do the file work" {
+    let e = on_home()
+    e.apply(Msg.HomeContext { target: .Profile { index: 0 }, x: 10.0, y: 10.0 })
+    assert e.home.menu.is_some()
+    e.apply(Msg.HomePick { item: .Rename })
+    assert e.home.menu.is_none()
+    assert e.dialog == .Rename { file: "Vase", text: "Vase" }
+    e.apply(Msg.DialogText { text: "Tall vase" })
+    e.apply(Msg.DialogConfirm)
+    assert e.pending == .Rename { file: "Vase", name: "Tall vase" }
+
+    e.pending = .Nothing
+    e.apply(Msg.HomeContext { target: .Profile { index: 1 }, x: 10.0, y: 10.0 })
+    e.apply(Msg.HomePick { item: .Duplicate })
+    assert e.pending == .Duplicate { file: "Bowl" }
+
+    e.pending = .Nothing
+    e.apply(Msg.HomeContext { target: .Profile { index: 1 }, x: 10.0, y: 10.0 })
+    e.apply(Msg.HomePick { item: .Delete })
+    assert e.dialog == .ConfirmDelete { file: "Bowl", name: "Bowl" }
+    // Cancel leaves it alone; confirming moves it to the Trash.
+    e.apply(Msg.DialogCancel)
+    assert e.pending == .Nothing
+    e.apply(Msg.HomeContext { target: .Profile { index: 1 }, x: 10.0, y: 10.0 })
+    e.apply(Msg.HomePick { item: .Delete })
+    e.apply(Msg.DialogConfirm)
+    assert e.pending == .Trash { file: "Bowl" }
+
+    e.pending = .Nothing
+    e.apply(Msg.HomeContext { target: .Export { index: 1 }, x: 10.0, y: 10.0 })
+    e.apply(Msg.HomePick { item: .RemoveExport })
+    assert e.pending == .RemoveExport { path: "/x/old.stl" }
+}
+
+test "Export STL from a card opens the profile and starts the export" {
+    let e = on_home()
+    e.apply(Msg.HomeContext { target: .Profile { index: 0 }, x: 10.0, y: 10.0 })
+    e.apply(Msg.HomePick { item: .ExportStl })
+    assert e.screen == .Editor
+    assert e.file == "Vase"
+    assert e.pending == .Export
+}
+
+test "going Home with no unsaved changes goes straight there" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 0 })
+    e.apply(Msg.GoHome)
+    assert e.screen == .Home
+    assert e.pending == .LoadHome
+}
+
+test "going Home with unsaved changes asks; Cancel stays, Don't save leaves" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 0 })
+    e.apply(Msg.StepsUp)
+    e.apply(Msg.GoHome)
+    assert e.screen == .Editor
+    assert e.dialog == .Unsaved { next: .Home }
+    e.apply(Msg.DialogCancel)
+    assert e.screen == .Editor && e.dialog == .None && e.dirty()
+    e.apply(Msg.GoHome)
+    e.apply(Msg.DialogDiscard)
+    assert e.screen == .Home
+    assert e.pending == .LoadHome
+}
+
+test "Save in the prompt saves first, then leaves" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 0 })
+    e.apply(Msg.StepsUp)
+    e.apply(Msg.Reset)
+    assert e.dialog == .Unsaved { next: .New }
+    e.apply(Msg.DialogConfirm)
+    assert e.pending == .Save { as_new: false }
+    assert e.screen == .Editor
+    // main reports the save; the editor then continues to a new profile.
+    e.pending = .Nothing
+    e.saved_as("Vase")
+    assert e.file == ""
+    assert e.profile.name == "Untitled"
+}
+
+priv fn home_scene(s: Editor) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w
+}
+
+priv fn home_id(name: str) -> ui.Id { ui.key("root").child("main").child("home_scroll").child("home").child(name) }
+
+test "Home shows a card per profile and a row per export; clicking a card opens it" {
+    let s = on_home()
+    let w = home_scene(s)
+    assert w.rect_of(home_id("cards_0").child("card_0")).is_some()
+    assert w.rect_of(home_id("cards_0").child("card_1")).is_some()
+    assert w.rect_of(home_id("export_1").child("missing")).is_some()
+    assert w.rect_of(home_id("export_0").child("missing")).is_none()
+    w.input_with(mut s, .Activate { id: home_id("cards_0").child("card_1") }, draw, on)
+    assert s.screen == .Editor
+    assert s.file == "Bowl"
+}
+
+test "a real right-click on a card opens its menu at the pointer" {
+    provide { ui.WindowHost } {
+        let s = on_home()
+        let sh = ui.Window.headless(.Dark)
+        let w = ui.Scene.open<Msg>(1024, 1060.0, 740.0)
+        w.prefer(.Instant)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let r = w.rect_of(home_id("cards_0").child("card_1")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+        let x = r.x + 40.0
+        let y = r.y + 30.0
+        let right = 1u32 << ui.engine.BUTTON_SHIFT
+        w.input_with(mut s, .Move { x, y }, draw, on)
+        assert sh.route_event_with(host(ui.engine.EV_DOWN, right, x, y), mut w, mut s, draw, on)
+        let m = s.home.menu ?? HomeMenu { target: .Profile { index: 99 }, x: 0.0, y: 0.0 }
+        assert m.target == .Profile { index: 1 }
+        assert std.f32.abs(m.x - x) < 1.0 && std.f32.abs(m.y - y) < 1.0
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        // The menu is drawn and its first item opens the profile.
+        w.input_with(mut s, .Activate { id: ui.key("root").child("home_menu").child("place").child("menu").child("item_0") }, draw, on)
+        assert s.screen == .Editor
+        assert s.file == "Bowl"
+    }
+}
+
+test "the Home button in the editor goes back" {
+    let s = on_home()
+    s.apply(Msg.OpenProfile { index: 0 })
+    let w = home_scene(s)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("toolbar").child("home") }, draw, on)
+    assert s.screen == .Home
+}
+
+test "the Rename dialog focuses its name box" {
+    let e = on_home()
+    let _ = on(mut e, Msg.HomeContext { target: .Profile { index: 0 }, x: 1.0, y: 1.0 }, ui.Cmds.new<Msg>())
+    let c = on(mut e, Msg.HomePick { item: .Rename }, ui.Cmds.new<Msg>())
+    assert c.len() == 1
+}
+
+test "Home's rename, duplicate and remove-from-list change the collection on disk" {
+    provide { Files } {
+        let dir = scratch("home")
+        let _ = save_profile(dir, "", Profile { name: "Vase", ..Profile.sample() })
+        let _ = save_profile(dir, "", Profile { name: "Bowl", ..Profile.sample() })
+        let idx = LibraryIndex {}
+        idx.record(ExportRecord { path: "/nowhere/a.stl", profile_file: "Vase", name: "Vase" })
+        let _ = save_index(dir, idx)
+
+        let e = Editor.new(Profile.sample())
+        e.pending = .LoadHome
+        let _ = do_pending(mut e, dir)
+        assert e.home.entries.len() == 2
+        assert e.home.exports.len() == 1
+        assert e.home.exports[0].missing
+
+        // Rename the open profile: its file moves and the editor follows.
+        e.open("Vase", e.home.entries[0].profile)
+        if e.home.entries[0].file != "Vase" { e.open("Vase", e.home.entries[1].profile) }
+        e.pending = .Rename { file: "Vase", name: "Tall vase" }
+        let _ = do_pending(mut e, dir)
+        let stems = profile_stems(dir)
+        assert stems.contains("Tall vase") && !stems.contains("Vase")
+        assert e.file == "Tall vase"
+        assert e.profile.name == "Tall vase"
+        assert !e.dirty()
+
+        e.pending = .Duplicate { file: "Bowl" }
+        let _ = do_pending(mut e, dir)
+        assert profile_stems(dir).contains("Bowl copy")
+        assert e.home.entries.len() == 3
+
+        e.pending = .RemoveExport { path: "/nowhere/a.stl" }
+        let _ = do_pending(mut e, dir)
+        assert e.home.exports.is_empty()
+        assert load_index(dir).exports.is_empty()
+        cleanup(dir)
+    }
+}

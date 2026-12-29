@@ -1,0 +1,141 @@
+namespace lathe
+
+test "profile names become safe file names" {
+    assert file_stem("Vase") == "Vase"
+    assert file_stem("  goblet v2  ") == "goblet v2"
+    assert file_stem("a/b:c\\d") == "a-b-c-d"
+    assert file_stem("...hidden..") == "hidden"
+    assert file_stem("") == "Untitled"
+    assert file_stem("   ") == "Untitled"
+    assert file_stem("jarrón ñ") == "jarrón ñ"
+    let long = file_stem("é".repeat(80))
+    assert long.len() <= 100
+    assert (try std.text.from_utf8_slice(std.bytes.of_str(long).view_of())).is_ok()
+}
+
+test "new names get a number when taken, ignoring case" {
+    let taken: Vec<str> = ["Vase", "vase (2)", "Bowl"]
+    assert unique_stem(taken, "Goblet") == "Goblet"
+    assert unique_stem(taken, "vase") == "vase (3)"
+    assert unique_stem(taken, "BOWL") == "BOWL (2)"
+}
+
+test "saving keeps a profile's own file unless it is renamed onto another one" {
+    let taken: Vec<str> = ["Vase", "Bowl"]
+    assert save_target(taken, "Vase", "Vase") == "Vase"
+    assert save_target(taken, "Vase", "vase") == "Vase"
+    assert save_target(taken, "Vase", "Lamp") == "Lamp"
+    assert save_target(taken, "Vase", "Bowl") == "Bowl (2)"
+    assert save_target(taken, "", "Vase") == "Vase (2)"
+}
+
+priv fn rec(path: str, at: i64) -> ExportRecord { ExportRecord { path: path.clone(), at, name: "x" } }
+
+test "the export history is newest first, without duplicates, at most 50 long" {
+    let idx = LibraryIndex {}
+    for i in 0..60u64 { idx.record(rec("/p/$i.stl", i.to_i64())) }
+    assert idx.exports.len() == MAX_EXPORTS
+    assert idx.exports[0].path == "/p/59.stl"
+    assert idx.exports[49].path == "/p/10.stl"
+    idx.record(rec("/p/30.stl", 100))
+    assert idx.exports.len() == MAX_EXPORTS
+    assert idx.exports[0].at == 100
+    let count: u64 = 0
+    for r in idx.exports {
+        if r.path == "/p/30.stl" { count += 1 }
+    }
+    assert count == 1
+}
+
+test "library.json round-trips, and a damaged one gives an empty history" {
+    let idx = LibraryIndex {}
+    idx.record(ExportRecord { path: "/a.stl", profile_file: "Vase", name: "Vase", at: 5, triangles: 10, bytes: 584, settings: Profile.sample() })
+    let back = LibraryIndex.parse(std.json.encode(idx))
+    assert back == idx
+    assert LibraryIndex.parse("{ not json").exports.is_empty()
+    assert LibraryIndex.parse("").exports.is_empty()
+}
+
+priv fn stem_of(move r: Result<str, str>) -> str {
+    match r {
+        .Ok(s) => s
+        .Err(_) => ""
+    }
+}
+
+/// A fresh folder under /tmp for one test; removed by `cleanup`.
+priv fn scratch(tag: str) -> str needs { Files } {
+    let dir = "/tmp/lathe-tests-$tag-${Files.now()}"
+    let _ = Files.make_dirs(std.bytes.of_str(dir))
+    dir
+}
+
+priv fn cleanup(dir: str) needs { Files } {
+    for f in list_files(profiles_dir(dir)) { let _ = Files.remove(std.bytes.of_str(std.path.join(profiles_dir(dir), f))) }
+    let _ = Files.remove(std.bytes.of_str(profiles_dir(dir)))
+    for f in list_files(dir) { let _ = Files.remove(std.bytes.of_str(std.path.join(dir, f))) }
+    let _ = Files.remove(std.bytes.of_str(dir))
+}
+
+test "saving, renaming and loading profiles on disk" {
+    provide { Files } {
+        let dir = scratch("save")
+        let p = Profile { name: "Vase", ..Profile.sample() }
+        let stem = stem_of(save_profile(dir, "", p))
+        assert stem == "Vase"
+        // A second new profile with the same name gets its own file.
+        let other = stem_of(save_profile(dir, "", p))
+        assert other == "Vase (2)"
+        // Renaming moves the file instead of copying it.
+        let renamed = Profile { name: "Goblet", ..p.clone() }
+        assert (stem_of(save_profile(dir, "Vase", renamed))) == "Goblet"
+        let stems = profile_stems(dir)
+        assert stems.len() == 2
+        assert stems.contains("Goblet") && stems.contains("Vase (2)") && !stems.contains("Vase")
+        let entries = load_entries(dir)
+        assert entries.len() == 2
+        for e in entries {
+            if e.file == "Goblet" { assert e.profile == renamed }
+        }
+        cleanup(dir)
+    }
+}
+
+test "a broken profile file is skipped, not fatal" {
+    provide { Files } {
+        let dir = scratch("broken")
+        let _ = save_profile(dir, "", Profile { name: "Good", ..Profile.sample() })
+        let _ = write_text(profile_path(dir, "Bad"), "{ oops")
+        let entries = load_entries(dir)
+        assert entries.len() == 1
+        assert entries[0].file == "Good"
+        cleanup(dir)
+    }
+}
+
+test "an old part.json is brought into the collection once" {
+    provide { Files } {
+        let dir = scratch("migrate")
+        let p = Profile { name: "My vase", ..Profile.sample() }
+        let _ = write_text(std.path.join(dir, "part.json"), std.json.encode(p))
+        assert migrate_part(dir) == .Some("My vase")
+        assert load_entries(dir)[0].profile == p
+        // The original stays, and a second run does nothing.
+        assert file_exists(std.path.join(dir, "part.json"))
+        assert migrate_part(dir).is_none()
+        assert profile_stems(dir).len() == 1
+        cleanup(dir)
+    }
+}
+
+test "the export history saves to library.json" {
+    provide { Files } {
+        let dir = scratch("index")
+        assert load_index(dir).exports.is_empty()
+        let idx = LibraryIndex {}
+        idx.record(rec("/x.stl", 7))
+        assert save_index(dir, idx) == 0
+        assert load_index(dir) == idx
+        cleanup(dir)
+    }
+}

@@ -1,0 +1,95 @@
+namespace lathe
+
+priv fn side_id() -> ui.Id { ui.key("root").child("main").child("body").child("side_scroll").child("side") }
+
+priv fn planter_editor() -> Editor { Editor.new(Profile { drainage: Drainage {}, ..default_profiles()[1].clone() }) }
+
+test "the drainage switch turns holes on and opens the section; the planter starts with them" {
+    let s = planter_editor()
+    assert !s.drain_open
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Activate { id: side_id().child("drain").child("switch").child("on").child("action") }, draw, on)
+    assert s.profile.drainage.enabled
+    assert s.drain_open
+    assert s.info.problem.is_none()
+    assert s.info.triangles > Editor.new(default_profiles()[1].clone()).info.triangles / 2
+    let fresh = Editor.new(default_profiles()[1].clone())
+    assert fresh.profile.drainage.enabled && fresh.drain_open
+}
+
+test "layout, chamfer and sliders change the holes; ring controls only show for ring layouts" {
+    let s = planter_editor()
+    s.apply(Msg.DrainOn { on: true })
+    s.apply(Msg.SetHoleLayout { layout: .Centre })
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let body = side_id().child("drain_body")
+    assert w.rect_of(body.child("hcount")).is_none()
+    w.input_with(mut s, .Activate { id: body.child("layout").child("both") }, draw, on)
+    assert s.profile.drainage.layout == .CentreRing
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(body.child("hcount")).is_some()
+    s.apply(Msg.SetDrain { field: .Count, value: 8.4 })
+    s.apply(Msg.SetDrain { field: .Diameter, value: 4.3 })
+    s.apply(Msg.SetDrain { field: .Ring, value: 72.6 })
+    s.apply(Msg.SetDrain { field: .Rotation, value: 15.2 })
+    s.apply(Msg.SetChamfer { on: true })
+    s.apply(Msg.SetDrain { field: .Chamfer, value: 0.83 })
+    let d = s.profile.drainage
+    assert d.count == 8 && d.diameter_mm == 4.5 && d.ring == 0.73 && d.rotation_deg == 15.0 && d.chamfer && d.chamfer_mm == 0.8
+    assert s.info.problem.is_none()
+    // Out of range values are clamped.
+    s.apply(Msg.SetDrain { field: .Count, value: 99.0 })
+    assert s.profile.drainage.count == MAX_HOLES
+}
+
+test "holes that don't fit are explained in the section and block export" {
+    let s = planter_editor()
+    s.apply(Msg.DrainOn { on: true })
+    s.apply(Msg.SetDrain { field: .Ring, value: 95.0 })
+    assert s.info.problem == .Some(.Drainage { issue: .NearWall { room_mm: 36.0 } })
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(side_id().child("drain_body").child("issue")).is_some()
+    assert export_stl(s.profile).is_err()
+    let vase = Editor.new(Profile.sample())
+    vase.apply(Msg.DrainOn { on: true })
+    assert vase.info.problem == .Some(.Drainage { issue: .NoFloor })
+}
+
+priv fn typed(mut s: Editor, f: Field, text: str) {
+    s.apply(Msg.BeginEdit { field: f, id: ui.key("x") })
+    s.apply(Msg.EditText { text: text.clone() })
+    s.apply(Msg.CommitEdit)
+}
+
+test "drainage values can be typed" {
+    let s = planter_editor()
+    s.apply(Msg.DrainOn { on: true })
+    typed(mut s, .HoleDiameter, "5,5 mm")
+    typed(mut s, .HoleCount, "9")
+    typed(mut s, .RingPos, "55 %")
+    typed(mut s, .HoleRotation, "-30°")
+    typed(mut s, .ChamferSize, "0.75")
+    let d = s.profile.drainage
+    assert d.diameter_mm == 5.5 && d.count == 9 && d.ring == 0.55 && d.rotation_deg == -30.0 && d.chamfer_mm == 0.75
+    assert s.field_text(.RingPos) == "55"
+}
+
+test "View from below looks up at the base and toggles back" {
+    let s = planter_editor()
+    s.apply(Msg.ShowTab { preview: true })
+    s.apply(Msg.ViewBelow)
+    assert s.from_below()
+    assert s.orbit.pitch == BELOW_PITCH
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Activate { id: side_id().child("view_btns").child("below") }, draw, on)
+    assert !s.from_below()
+    assert s.orbit.pitch == Orbit {}.pitch
+}

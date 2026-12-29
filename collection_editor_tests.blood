@@ -1,0 +1,84 @@
+namespace lathe
+
+test "a profile is clean when opened and Edited after a change" {
+    let e = Editor.new(Profile.sample())
+    e.file = "part"
+    assert !e.dirty()
+    e.apply(Msg.StepsUp)
+    assert e.dirty()
+    e.saved_as("part")
+    assert !e.dirty()
+}
+
+test "Save goes to the profile's file; a never-saved profile saves as new" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.Save)
+    assert e.pending == .Save { as_new: true }
+    e.saved_as("part")
+    e.apply(Msg.Save)
+    assert e.pending == .Save { as_new: false }
+}
+
+test "Save as asks for a name, then saves a copy under it" {
+    let e = Editor.new(Profile.sample())
+    e.saved_as("part")
+    e.apply(Msg.SaveAs)
+    assert e.dialog == .SaveAs { text: "part copy" }
+    e.apply(Msg.DialogText { text: "  Goblet " })
+    e.apply(Msg.DialogConfirm)
+    assert e.dialog == .None
+    assert e.profile.name == "Goblet"
+    assert e.pending == .Save { as_new: true }
+}
+
+test "Save as with an empty name stays open; Cancel closes it untouched" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.SaveAs)
+    e.apply(Msg.DialogText { text: "   " })
+    e.apply(Msg.DialogConfirm)
+    assert e.dialog is .SaveAs { .. }
+    e.apply(Msg.DialogCancel)
+    assert e.dialog == .None
+    assert e.profile.name == "part"
+    assert e.pending == .Nothing
+}
+
+test "the title renames the profile and marks it Edited" {
+    let e = Editor.new(Profile.sample())
+    e.saved_as("part")
+    e.apply(Msg.BeginEdit { field: .Name, id: ui.key("x") })
+    assert e.edit_text == "part"
+    e.apply(Msg.EditText { text: "Tall vase" })
+    e.apply(Msg.CommitEdit)
+    assert e.profile.name == "Tall vase"
+    assert e.dirty()
+    // An empty name isn't accepted.
+    e.apply(Msg.BeginEdit { field: .Name, id: ui.key("x") })
+    e.apply(Msg.EditText { text: "" })
+    e.apply(Msg.CommitEdit)
+    assert e.edit_error
+    assert e.profile.name == "Tall vase"
+}
+
+test "New starts an unsaved Untitled profile when nothing is unsaved" {
+    let e = Editor.new(Profile.sample())
+    e.saved_as("part")
+    e.apply(Msg.Reset)
+    assert e.file == ""
+    assert e.profile.name == "Untitled"
+    assert !e.dirty()
+}
+
+test "clicking Save as in the toolbar opens the dialog with its name box" {
+    let s = Editor.new(Profile.sample())
+    let w = ui.Scene.open<Msg>(2048, 1060.0, 740.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("main").child("toolbar").child("save_as") }, draw, on)
+    assert s.dialog is .SaveAs { .. }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let panel = ui.key("root").child("dialog").child("center").child("panel")
+    assert w.control(panel.child("buttons").child("confirm")).is_some()
+    w.input_with(mut s, .Activate { id: panel.child("buttons").child("cancel") }, draw, on)
+    assert s.dialog == .None
+}

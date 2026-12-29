@@ -1,0 +1,116 @@
+{
+  "name": "Planter",
+  "steps": 128,
+  "samples": 24,
+  "anchors": [
+    {
+      "x": 0,
+      "y": 0,
+      "in_dx": 0,
+      "in_dy": 0,
+      "out_dx": 0,
+      "out_dy": 0,
+      "smooth": false
+    },
+    {
+      "x": 44,
+      "y": 0,
+      "in_dx": 0,
+      "in_dy": 0,
+      "out_dx": 0,
+      "out_dy": 0,
+      "smooth": false
+    },
+    {
+      "x": 46,
+      "y": 3,
+      "in_dx": -1,
+      "in_dy": -2,
+      "out_dx": 1,
+      "out_dy": 2,
+      "smooth": false
+    },
+    {
+      "x": 58,
+      "y": 80,
+      "in_dx": -2,
+      "in_dy": -20,
+      "out_dx": 1,
+      "out_dy": 4,
+      "smooth": true
+    },
+    {
+      "x": 62,
+      "y": 86,
+      "in_dx": -1.5,
+      "in_dy": -1,
+      "out_dx": 0,
+      "out_dy": 0,
+      "smooth": false
+    },
+    {
+      "x": 62,
+      "y": 94,
+      "in_dx": 0,
+      "in_dy": 0,
+      "out_dx": 0,
+      "out_dy": 0,
+      "smooth": false
+    },
+    {
+      "x": 55,
+      "y": 94,
+      "in_dx": 0,
+      "in_dy": 0,
+      "out_dx": 0,
+      "out_dy": 0,
+      "smooth": false
+    },
+    {
+      "x": 52,
+      "y": 88,
+      "in_dx": 1,
+      "in_dy": 3,
+      "out_dx": -1,
+      "out_dy": -4,
+      "smooth": true
+    },
+    {
+      "x": 42,
+      "y": 14,
+      "in_dx": 2,
+      "in_dy": 20,
+      "out_dx": -1,
+      "out_dy": -4,
+      "smooth": true
+    },
+    {
+      "x": 36,
+      "y": 9,
+      "in_dx": 3,
+      "in_dy": 1,
+      "out_dx": -3,
+      "out_dy": 0,
+      "smooth": false
+    },
+    {
+      "x": 0,
+      "y": 9,
+      "in_dx": 0,
+      "in_dy": 0,
+      "out_dx": 0,
+      "out_dy": 0,
+      "smooth": false
+    }
+  ],
+  "drainage": {
+    "enabled": true,
+    "layout": "CentreRing",
+    "count": 6,
+    "diameter_mm": 6.0,
+    "ring": 0.6,
+    "rotation_deg": 0.0,
+    "chamfer": true,
+    "chamfer_mm": 1.0
+  }
+}

@@ -10,4 +10,6 @@
 .DS_Store
 # Working files the editor writes into the project folder (Save profile / Export STL).
 /part.json
-/part.stl
+/*.stl
+/profiles/
+/library.json

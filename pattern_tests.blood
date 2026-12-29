@@ -23,7 +23,7 @@ priv fn pmesh(p: Profile) -> Mesh {
 }
 
 /// The profile seen in one mesh column: (radius, z) of every ring vertex at column `j`, for
-/// `rings` (the points `revolve_full` used).
+/// `rings` (the points `revolve_with` used).
 priv fn column(m: Mesh, rings: [math.DVec2], n: u64, j: u64) -> Vec<math.DVec2> {
     let out: Vec<math.DVec2> = []
     let ix: u64 = 0

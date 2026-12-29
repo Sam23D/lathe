@@ -28,6 +28,8 @@ pub struct Profile {
     pub swirl: Swirl = Swirl {}
     /// Surface pattern of tiles; off by default.
     pub pattern: Pattern = Pattern {}
+    /// Drainage holes through the floor; off by default.
+    pub drainage: Drainage = Drainage {}
 }
 
 /// A vase: flat base on the axis, a belly, a neck and an open-looking rim closed by a cap.
