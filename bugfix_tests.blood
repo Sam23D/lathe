@@ -1,0 +1,82 @@
+namespace lathe
+
+test "removing an export from the list keeps the rest of library.json" {
+    provide { Files } {
+        let dir = scratch("remove_export")
+        let _ = seed_defaults(dir)
+        let _ = Files.remove(std.bytes.of_str(profile_path(dir, "Planter")))
+        let idx = load_index(dir)
+        idx.record(ExportRecord { path: "/a.stl", name: "A" })
+        idx.record(ExportRecord { path: "/b.stl", name: "B" })
+        let _ = save_index(dir, idx)
+        let e = Editor.new(Profile.sample())
+        e.pending = .RemoveExport { path: "/a.stl" }
+        let _ = do_pending(mut e, dir)
+        let after = load_index(dir)
+        assert after.exports.len() == 1
+        assert after.exports[0].path == "/b.stl"
+        assert after.seeded
+        // So a default the user deleted stays deleted on the next launch.
+        assert seed_defaults(dir) == 0
+        assert !profile_stems(dir).contains("Planter")
+        cleanup(dir)
+    }
+}
+
+test "going Home stops drawing the hidden 3D view" {
+    let e = Editor.new(Profile { steps: 24, samples: 4, ..Profile.sample() })
+    e.apply(Msg.ShowTab { preview: true })
+    assert e.shot.len() > 0
+    e.saved = e.profile.clone()
+    e.file = "x"
+    e.apply(Msg.GoHome)
+    assert e.screen == .Home
+    assert !e.preview_tab
+    // Nothing on Home may repaint it.
+    e.shot = []
+    e.apply(Msg.SearchText { text: "v" })
+    e.apply(Msg.Spin)
+    assert e.shot.is_empty()
+}
+
+test "holes keep clear of the deepest groove for every crease count" {
+    let pts = default_profiles()[1].polyline()
+    for creases in [8u64, 16, 32, 48, 64] {
+        for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
+            let sw = Swirl { enabled: true, creases, depth: 0.5, shape }
+            let plain = find_floor(pts, Swirl {}, Pattern {})
+            let grooved = find_floor(pts, sw, Pattern {})
+            if plain is .Some(a) && grooved is .Some(b) {
+                // The groove bottom is at phase pi for all three shapes.
+                let least = sw.multiplier(std.f64.PI, 0.5)
+                assert std.f64.abs(b.room - a.room * least) < 0.000001
+            } else {
+                assert false
+            }
+        }
+    }
+}
+
+test "the command-line export never names its own input" {
+    assert stl_path_for("a.json") == "a.stl"
+    assert stl_path_for("A.JSON") == "A.stl"
+    assert stl_path_for("foo") == "foo.stl"
+    assert stl_path_for("a.json.d/x.json") == "a.json.d/x.stl"
+    assert stl_path_for("a.json.bak") == "a.json.bak.stl"
+}
+
+test "a damaged library.json is kept, not overwritten" {
+    provide { Files } {
+        let dir = scratch("damaged")
+        let _ = write_text(index_path(dir), "{ \"version\": 1, \"exports\": [ oops")
+        assert repair_index(dir) == .Some("library (damaged).json")
+        assert read_text(std.path.join(dir, "library (damaged).json")) == .Some("{ \"version\": 1, \"exports\": [ oops")
+        let idx = load_index(dir)
+        assert idx.exports.is_empty() && idx.seeded
+        // Damaged again: the first copy stays.
+        let _ = write_text(index_path(dir), "")
+        assert repair_index(dir) == .Some("library (damaged) (2).json")
+        assert repair_index(dir) == .None
+        cleanup(dir)
+    }
+}

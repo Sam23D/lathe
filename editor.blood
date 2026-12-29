@@ -224,6 +224,7 @@ pub struct Editor {
     /// The rendered 3D frame, redrawn only when the view or mesh changes.
     pub shot: Vec<ui.engine.TriInst> = []
     pub shot_full: bool = false
+    pub shot_key: Option<ShotKey> = .None
     /// Folder the Save dialog opens in; empty until the first export (then the project dir).
     pub export_dir: str = ""
     /// The canvas context menu, when open.

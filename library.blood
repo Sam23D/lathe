@@ -109,10 +109,16 @@ pub fn LibraryIndex.record(mut idx: LibraryIndex, move rec: ExportRecord) {
     }
 }
 
-/// Reads `library.json`; a missing or damaged file gives an empty history.
-pub fn LibraryIndex.parse(text: str) -> LibraryIndex {
-    std.json.decode<LibraryIndex>(text) ?? LibraryIndex {}
+/// Drops the export written to `path`, keeping everything else.
+pub fn LibraryIndex.remove(mut idx: LibraryIndex, path: str) {
+    let old = std.mem.take(mut idx.exports)
+    for r in move old {
+        if r.path != path { idx.exports.push(r) }
+    }
 }
+
+/// Reads the text of `library.json`; `.None` when it is damaged.
+pub fn LibraryIndex.parse(text: str) -> Option<LibraryIndex> { (try std.json.decode<LibraryIndex>(text)).ok() }
 
 /// Stems of the profiles in the collection.
 pub fn profile_stems(dir: str) -> Vec<str> needs { Files } {
@@ -137,9 +143,29 @@ pub fn load_entries(dir: str) -> Vec<Entry> needs { Files } {
     out
 }
 
+/// The export history; empty when `library.json` doesn't exist yet. A damaged file is set
+/// aside first (see `repair_index`), so saving never overwrites it.
 pub fn load_index(dir: str) -> LibraryIndex needs { Files } {
+    let _ = repair_index(dir)
     let .Some(text) = read_text(index_path(dir)) else { return LibraryIndex {} }
-    LibraryIndex.parse(text)
+    LibraryIndex.parse(text) ?? LibraryIndex { seeded: true }
+}
+
+/// When `library.json` exists but can't be read, renames it to "library (damaged).json" (or
+/// "… (2)") and starts a new history. The collection counts as seeded, so deleted defaults
+/// don't come back. Returns the damaged file's new name.
+pub fn repair_index(dir: str) -> Option<str> needs { Files } {
+    let path = index_path(dir)
+    if !file_exists(path) { return .None }
+    if read_text(path) is .Some(text) && LibraryIndex.parse(text).is_some() { return .None }
+    let taken: Vec<str> = []
+    for f in list_files(dir) {
+        if f.ends_with(".json") { taken.push(f[0..f.len() - 5].clone()) }
+    }
+    let name = "${unique_stem(taken.view_of(), "library (damaged)")}.json"
+    if Files.rename(std.bytes.of_str(path), std.bytes.of_str(std.path.join(dir, name))) != 0 { return .None }
+    let _ = save_index(dir, LibraryIndex { seeded: true })
+    .Some(name)
 }
 
 pub fn save_index(dir: str, idx: LibraryIndex) -> i32 needs { Files } {

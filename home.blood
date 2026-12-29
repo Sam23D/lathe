@@ -316,6 +316,7 @@ pub fn Editor.go(mut e: Editor, next: Next) {
     match next {
         Next.Home => {
             e.screen = .Home
+            e.preview_tab = false
             e.home.menu = .None
             e.pending = .LoadHome
         }

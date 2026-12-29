@@ -115,16 +115,11 @@ pub fn find_floor(pts: [math.DVec2], swirl: Swirl, pattern: Pattern) -> Option<F
         if q.y > lo + FLAT_EPS && q.y < hi - FLAT_EPS { room = std.f64.min(room, q.x) }
     }
     if swirl.active() {
+        // Grooves are deepest at phase pi, at the height in the floor nearest the end of the
+        // bottom fade (depth rises to there, holds, then falls over the top fade).
         let (plo, phi) = height_range(pts)
-        let k = swirl.clamped().creases.to_f64()
-        let least: f64 = 1.0
-        for t in [norm_height(lo, plo, phi), norm_height(hi, plo, phi)] {
-            let d = swirl.depth_at(t)
-            for s in 0..720u64 {
-                least = std.f64.min(least, swirl.multiplier(k * 2.0 * std.f64.PI * s.to_f64() / 720.0, d))
-            }
-        }
-        room = room * least
+        let t = std.f64.max(std.f64.min(swirl.clamped().fade_bottom, norm_height(hi, plo, phi)), norm_height(lo, plo, phi))
+        room = room * swirl.multiplier(std.f64.PI, swirl.depth_at(t))
     }
     if pattern.active() { room = room - pattern.clamped().depth_mm }
     .Some(Floor { lo, hi, cut, room, first_low: y0 < y1 })

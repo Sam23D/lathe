@@ -87,6 +87,13 @@ pub fn poll_export_sheet() -> SheetResult needs { Files } {
     .Chosen { path }
 }
 
+/// The STL written for a profile file when no name is given: `.json` becomes `.stl`, and any
+/// other name gets `.stl` added (so it never is the profile itself).
+pub fn stl_path_for(input: str) -> str {
+    let base = if std.text.ascii_lower_str(input).ends_with(".json") { input[0..input.len() - 5] } else { input }
+    "$base.stl"
+}
+
 /// Where an export landed: the folder to start in next time and the name (without
 /// `.stl`) to remember in the profile.
 pub fn export_target(path: str) -> (str, str) {

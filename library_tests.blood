@@ -50,10 +50,10 @@ test "the export history is newest first, without duplicates, at most 50 long" {
 test "library.json round-trips, and a damaged one gives an empty history" {
     let idx = LibraryIndex {}
     idx.record(ExportRecord { path: "/a.stl", profile_file: "Vase", name: "Vase", at: 5, triangles: 10, bytes: 584, settings: Profile.sample() })
-    let back = LibraryIndex.parse(std.json.encode(idx))
+    let back = LibraryIndex.parse(std.json.encode(idx)) ?? LibraryIndex {}
     assert back == idx
-    assert LibraryIndex.parse("{ not json").exports.is_empty()
-    assert LibraryIndex.parse("").exports.is_empty()
+    assert LibraryIndex.parse("{ not json").is_none()
+    assert LibraryIndex.parse("").is_none()
 }
 
 priv fn stem_of(move r: Result<str, str>) -> str {
