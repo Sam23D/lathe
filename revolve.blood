@@ -246,7 +246,7 @@ priv fn Wall.of(plan: MeshPlan) -> Wall {
     Wall { arc, factor, lay: plan.pattern.layout(plan.rings) }
 }
 
-/// How far a ring point may slide along the curve, or around, to meet a tile edge: under half
+/// How far a ring point may slide along the curve to meet a tile edge: under half
 /// way to its neighbour, so points never pass each other.
 priv const SNAP_REACH: f64 = 0.45
 /// Tile edges are at least this fraction of a grid step wide (a mesh can't show narrower).
@@ -278,7 +278,7 @@ priv fn patterned_ring(mut m: Mesh, mut hv: Vec<f64>, plan: MeshPlan, wall: Wall
         let a = column_angle(j, n)
         let phi = if follow { a } else { a + twist0 }
         let (sd, grad) = plan.pattern.probe(wall.lay, tile, phi * turn_u, arc[i])
-        let (dx, ds) = plan.pattern.snap(tile, sd, grad, SNAP_REACH * col, lim_s, min_width)
+        let (dx, ds) = plan.pattern.snap(tile, sd, grad, col, lim_s, min_width)
         let phi2 = phi + dx / p.x
         let (x, y, off, twist, depth) = if ds == 0.0 {
             let sd2 = if dx == 0.0 { sd } else { plan.pattern.distance(wall.lay, tile, phi2 * turn_u, arc[i]) }

@@ -120,7 +120,15 @@ pub fn Pattern.layout(c: Pattern, pts: [math.DVec2]) -> Layout {
         PatternShape.Diamonds => h / 2.0
         PatternShape.Hexagons => 0.75 * h
     }
-    Layout { w_ref, h, pitch, spacing: std.f64.max(w_ref / c.samples.to_f64(), 0.05) }
+    // An edge may cross at most one column per ring, or no mesh line can follow it. Edges run
+    // `run` mm around per mm along; ones too level for that are met ring by ring instead.
+    let run = (match c.shape {
+        PatternShape.Diamonds => w_ref / h
+        PatternShape.Hexagons => 2.0 * w_ref / h
+    })
+    let steep = 1.0 / std.f64.sqrt(1.0 + run * run) >= STEEP
+    let squash = if steep { std.f64.max(run / 0.95, 1.0) } else { 1.0 }
+    Layout { w_ref, h, pitch, spacing: std.f64.max(w_ref / c.samples.to_f64() / squash, 0.05) }
 }
 
 /// How much closer than `lay.spacing` rings go at radius `r`. Columns get closer where the
@@ -357,36 +365,41 @@ pub fn Pattern.height_of(p: Pattern, tile: Tile, sd: f64, min_width: f64) -> f64
     if p.invert { 1.0 - h } else { h }
 }
 
+/// Creases whose normal points at least this much around the part are met by moving around.
+priv const STEEP: f64 = 0.3
+
 /// Moves a mesh sample onto the nearest crease of the pattern (the tile border, and the top
 /// of the edge slope) when one passes close by, so tile edges follow straight lines instead
 /// of the mesh grid's stair-steps. `sd` and `g` are the sample's `probe`. Returns the move (dx
-/// mm around, ds mm along the curve), kept within `lim_x`/`lim_s` so samples never pass their
-/// neighbours; `lim_s` 0 moves only around (at rings that must stay put: the ends and corners
-/// of the curve).
-pub fn Pattern.snap(p: Pattern, tile: Tile, sd: f64, g: math.DVec2, lim_x: f64, lim_s: f64, min_width: f64) -> (f64, f64) {
-    if tile.empty || tile.w <= 0.0 || lim_x <= 0.0 { return (0.0, 0.0) }
+/// mm around, ds mm along the curve): around by about half a column `col` at most, along by at
+/// most `lim_s`, so samples never pass their neighbours. `lim_s` is 0 at rings that must stay
+/// put (the ends and corners of the curve).
+pub fn Pattern.snap(p: Pattern, tile: Tile, sd: f64, g: math.DVec2, col: f64, lim_s: f64, min_width: f64) -> (f64, f64) {
+    if tile.empty || tile.w <= 0.0 || col <= 0.0 { return (0.0, 0.0) }
     let (edge, width) = p.effective_edge(min_width)
-    let border = snap_move(sd, g, lim_x, lim_s)
+    let border = snap_move(sd, g, col, lim_s)
     let has_slope = edge != .Pillow && width > 0.0
-    let top = if has_slope { snap_move(sd + width, g, lim_x, lim_s) } else { Option.None<(f64, f64)> }
+    let top = if has_slope { snap_move(sd + width, g, col, lim_s) } else { Option.None<(f64, f64)> }
     // The nearer crease first, then the other.
     if has_slope && std.f64.abs(sd + width) < std.f64.abs(sd) { return top ?? border ?? (0.0, 0.0) }
     border ?? top ?? (0.0, 0.0)
 }
 
 /// The move that takes a sample to where the distance has dropped by `f`, if it is in reach.
-priv fn snap_move(f: f64, g: math.DVec2, lim_x: f64, lim_s: f64) -> Option<(f64, f64)> {
-    let (dx, ds) = if lim_s > 0.0 {
-        // A short gradient is a tie between edges facing apart: no clear way to go.
-        let g2 = g.length_sq()
-        if g2 < 0.25 { return .None }
-        (-f * g.x / g2, -f * g.y / g2)
-    } else {
-        // Sliding around only: hopeless where the crease runs nearly along the ring.
-        if std.f64.abs(g.x) < 0.3 { return .None }
-        (-f / g.x, 0.0f64)
+///
+/// Around the part wherever the crease is steep enough: every ring then has a sample exactly
+/// on it, so the edge runs straight from ring to ring. Creases lying nearly along the rings
+/// are met by moving along the curve instead.
+priv fn snap_move(f: f64, g: math.DVec2, col: f64, lim_s: f64) -> Option<(f64, f64)> {
+    if std.f64.abs(g.x) >= STEEP {
+        let dx = -f / g.x
+        // The two sides add up to one column: one neighbour always reaches a crease between
+        // them, and never both.
+        return if dx <= 0.51 * col && dx > -0.49 * col { .Some((dx, 0.0)) } else { .None }
     }
-    if std.f64.abs(dx) <= lim_x && std.f64.abs(ds) <= lim_s { .Some((dx, ds)) } else { .None }
+    if lim_s <= 0.0 || std.f64.abs(g.y) < STEEP { return .None }
+    let ds = -f / g.y
+    if std.f64.abs(ds) <= lim_s { .Some((0.0, ds)) } else { .None }
 }
 
 /// Signed radial move (mm) of a full-height tile top on a ring of radius `r`, with the ring's
