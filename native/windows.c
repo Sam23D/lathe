@@ -216,6 +216,30 @@ void lathe_use_console(void) {
     SetStdHandle(STD_ERROR_HANDLE, con);
 }
 
+// The app's window: this thread's visible one that isn't a dialog.
+static BOOL CALLBACK find_window(HWND w, LPARAM out) {
+    if (!IsWindowVisible(w) || GetWindow(w, GW_OWNER)) return TRUE;
+    *(HWND *)out = w;
+    return FALSE;
+}
+
+static HWND app_window(void) {
+    HWND w = NULL;
+    EnumThreadWindows(GetCurrentThreadId(), find_window, (LPARAM)&w);
+    return w;
+}
+
+void lathe_center_window(void) {
+    HWND w = app_window();
+    RECT r;
+    MONITORINFO m = { sizeof m };
+    if (!w || !GetWindowRect(w, &r) || !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &m)) return;
+    LONG x = m.rcWork.left + ((m.rcWork.right - m.rcWork.left) - (r.right - r.left)) / 2;
+    LONG y = m.rcWork.top + ((m.rcWork.bottom - m.rcWork.top) - (r.bottom - r.top)) / 2;
+    if (y < m.rcWork.top) y = m.rcWork.top;
+    SetWindowPos(w, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 // ---- Shell work. It pumps messages, so it runs on its own thread, never inside ui's loop.
 
 typedef struct { wchar_t path[PATH_CAP]; int32_t rc; } ShellJob;
@@ -282,12 +306,6 @@ static wchar_t g_dir[PATH_CAP];
 static wchar_t g_name[PATH_CAP];
 static HWND g_owner;
 
-static BOOL CALLBACK find_window(HWND w, LPARAM out) {
-    if (!IsWindowVisible(w) || GetWindow(w, GW_OWNER)) return TRUE;
-    *(HWND *)out = w;
-    return FALSE;
-}
-
 static DWORD WINAPI sheet_thread(void *arg) {
     (void)arg;
     LONG result = SHEET_CANCELLED;
@@ -335,8 +353,7 @@ int32_t lathe_export_sheet_begin(const uint8_t *dir, size_t dir_len, const uint8
         InterlockedExchange(&g_sheet, cancel ? SHEET_CANCELLED : SHEET_CHOSEN);
         return 1;
     }
-    g_owner = NULL;
-    EnumThreadWindows(GetCurrentThreadId(), find_window, (LPARAM)&g_owner);
+    g_owner = app_window();
     if (!g_owner) return 0;
     g_dir[0] = 0;
     wchar_t p[PATH_CAP];

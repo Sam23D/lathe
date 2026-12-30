@@ -154,5 +154,6 @@ int64_t lathe_documents(uint8_t *out, size_t cap) {
     return n < 0 || (size_t)n >= cap ? -ERANGE : n;
 }
 
-// Only Windows needs this.
+// Only Windows needs these.
 void lathe_use_console(void) {}
+void lathe_center_window(void) {}

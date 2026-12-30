@@ -6,7 +6,7 @@ Package {
     // File access that works inside the ui loop, the export dialog, Move to Trash and Show in
     // Finder: native/files.c and native/appkit.m on macOS, native/windows.c on Windows.
     ffi: .Some { value: Ffi {
-        symbols: ["lathe_write_file", "lathe_export_sheet_*", "lathe_file_size", "lathe_file_mtime", "lathe_read_file", "lathe_list_dir", "lathe_make_dirs", "lathe_rename", "lathe_now", "lathe_trash", "lathe_remove", "lathe_reveal", "lathe_documents", "lathe_use_console"]
+        symbols: ["lathe_write_file", "lathe_export_sheet_*", "lathe_file_size", "lathe_file_mtime", "lathe_read_file", "lathe_list_dir", "lathe_make_dirs", "lathe_rename", "lathe_now", "lathe_trash", "lathe_remove", "lathe_reveal", "lathe_documents", "lathe_use_console", "lathe_center_window"]
         macos: Link {
             c_sources: ["native/files.c", "native/appkit.m"]
             c_flags: ["-fobjc-arc"]

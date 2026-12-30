@@ -36,6 +36,8 @@ pub extern service Files {
     fn documents(mut out: [u8]) -> i64 = "lathe_documents"
     /// Windows: shows messages in the console the app was run from. Does nothing on macOS.
     fn use_console() = "lathe_use_console"
+    /// Windows: centres the window on its screen. Does nothing on macOS.
+    fn center_window() = "lathe_center_window"
 }
 
 /// Why file work failed.

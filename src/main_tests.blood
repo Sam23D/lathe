@@ -1,0 +1,11 @@
+namespace lathe
+
+test "the app is drawn smaller only where its window wouldn't fit" {
+    assert fit_scale(1920.0, 1032.0) == 1000
+    // 1080p at 150%: 1280 x 672 points above the taskbar.
+    let laptop = fit_scale(1280.0, 672.0)
+    assert laptop < 1000 && WIN_H * laptop.to_f32() / 1000.0 <= 672.0
+    assert fit_scale(1024.0, 2000.0) < 1000
+    // Never too small to read.
+    assert fit_scale(400.0, 300.0) == 750
+}
