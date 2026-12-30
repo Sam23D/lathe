@@ -1,0 +1,163 @@
+diff --git a/src/mac/avwriter_mac.m b/src/mac/avwriter_mac.m
+index 445a01d..d82a698 100644
+--- a/src/mac/avwriter_mac.m
++++ b/src/mac/avwriter_mac.m
+@@ -161,10 +161,12 @@ static uint64_t av_open_spec(const BsAvOpenSpec *spec) {
+         NSString *transfer = AVVideoTransferFunction_ITU_R_709_2;
+         bool srgb_transfer = false;
+         if (spec->output == BS_OUT_420_10 || is_prores) {
++#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+             if (@available(macOS 15.0, *)) {
+                 transfer = AVVideoTransferFunction_IEC_sRGB;
+                 srgb_transfer = true;
+             }
++#endif
+         }
+ 
+         NSDictionary *vsettings = @{
+diff --git a/src/mac/canvas_mesh_mac.m b/src/mac/canvas_mesh_mac.m
+index 4a0f687..6c5ee70 100644
+--- a/src/mac/canvas_mesh_mac.m
++++ b/src/mac/canvas_mesh_mac.m
+@@ -35,9 +35,12 @@ bool bs_mesh_upload(BsLayerMesh *mesh, const TriInst *tris, uint64_t count, floa
+ 
+ static id<MTLRenderPipelineState> raster_pipeline(id<MTLDevice> device, bool quad, char *err, size_t cap) {
+     MTLCompileOptions *opts = [MTLCompileOptions new];
++#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+     if (@available(macOS 15.0, *)) {
+         opts.mathMode = MTLMathModeSafe;
+-    } else {
++    } else
++#endif
++    {
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+         opts.fastMathEnabled = NO;
+diff --git a/src/mac/metal_archive_mac.m b/src/mac/metal_archive_mac.m
+index 28c152e..3170d48 100644
+--- a/src/mac/metal_archive_mac.m
++++ b/src/mac/metal_archive_mac.m
+@@ -104,10 +104,13 @@ BsMetalDigest bs_metal_library_digest(id<MTLDevice> device,
+             meta[7] = options.allowReferencingUndefinedSymbols ? 1u : 0u;
+             meta[11] = (uint64_t)options.maxTotalThreadsPerThreadgroup;
+         }
++#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+         if (@available(macOS 15.0, *)) {
+             meta[8] = (uint64_t)options.mathMode;
+             meta[9] = (uint64_t)options.mathFloatingPointFunctions;
+-        } else {
++        } else
++#endif
++        {
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+             meta[8] = options.fastMathEnabled ? 1u : 0u;
+diff --git a/src/mac/pathtrace_aether_coupled.h b/src/mac/pathtrace_aether_coupled.h
+index fa4179b..a64f8e0 100644
+--- a/src/mac/pathtrace_aether_coupled.h
++++ b/src/mac/pathtrace_aether_coupled.h
+@@ -23,7 +23,8 @@ typedef struct {
+ static BsAetherCoupledState g_aeCoupled;
+ 
+ static void ae_coupled_forget(void) {
+-    g_aeCoupled = (BsAetherCoupledState){0};
++    BsAetherCoupledState none = {0};
++    g_aeCoupled = none;
+ }
+ 
+ static simd_float4 ae_dims(id<MTLTexture> g) {
+diff --git a/src/mac/pathtrace_impact_mac.m b/src/mac/pathtrace_impact_mac.m
+index 757f98d..578c70f 100644
+--- a/src/mac/pathtrace_impact_mac.m
++++ b/src/mac/pathtrace_impact_mac.m
+@@ -154,14 +154,14 @@ static bool grid_init(BsImpactGrid *g, V3 extent, float h, uint32_t multiple, ui
+     } else bs_err_set(err,cap,"Impact: moisture or shutter pool allocation failed");
+     return ok;
+ }
+-void bs_impact_release(BsImpactSim *s) { *s = (BsImpactSim){0}; }
++void bs_impact_release(BsImpactSim *s) { { BsImpactSim none = {0}; *s = none; } }
+ bool bs_impact_init(BsImpactSim *s, float pitch, uint32_t near_cap, uint32_t far_cap,
+                     char *err, size_t cap) {
+     return bs_impact_init_region(s,pitch,(V3){240,120,192},near_cap,far_cap,err,cap);
+ }
+ bool bs_impact_init_region(BsImpactSim *s, float pitch, V3 extent, uint32_t near_cap, uint32_t far_cap,
+                            char *err, size_t cap) {
+-    *s = (BsImpactSim){0};
++    { BsImpactSim none = {0}; *s = none; }
+     if (!bs_impact_valid3(extent) || simd_any(extent < 32) || simd_any(extent > (V3){240,120,192})) {
+         bs_err_set(err,cap,"Impact: invalid nested region"); return false;
+     }
+diff --git a/src/mac/pathtrace_pipeline_mac.m b/src/mac/pathtrace_pipeline_mac.m
+index b84a57c..56fc2db 100644
+--- a/src/mac/pathtrace_pipeline_mac.m
++++ b/src/mac/pathtrace_pipeline_mac.m
+@@ -400,12 +400,15 @@ static inline double pso_ms_since(uint64_t t0) {
+     // radiance sum. Keep the same transcendental implementations.
+     MTLCompileOptions *options=[MTLCompileOptions new];
+     *mathMode=0; *mathFP=0; *optLevel=0;
++#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+     if (@available(macOS 15.0,*)) {
+         options.mathMode=MTLMathModeSafe;
+         options.mathFloatingPointFunctions=MTLMathFloatingPointFunctionsFast;
+         *mathMode=(uint64_t)options.mathMode;
+         *mathFP=(uint64_t)options.mathFloatingPointFunctions;
+-    } else {
++    } else
++#endif
++    {
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+         options.fastMathEnabled=NO;
+diff --git a/src/mac/pathtrace_texture_vol.h b/src/mac/pathtrace_texture_vol.h
+index 67a5ed9..7d2ed8c 100644
+--- a/src/mac/pathtrace_texture_vol.h
++++ b/src/mac/pathtrace_texture_vol.h
+@@ -58,7 +58,7 @@ static id<MTLBuffer> volume_bounds(id<MTLCommandBuffer> cb, id<MTLTexture> tex,
+         }
+     }
+     const NSUInteger nx=(tex.width+7)/8, ny=(tex.height+7)/8, nz=(tex.depth+7)/8;
+-    id<MTLBuffer> bounds=[bs_metal_device() newBufferWithLength:nx*ny*nz*sizeof(simd_half4)
++    id<MTLBuffer> bounds=[bs_metal_device() newBufferWithLength:nx*ny*nz*8u
+                                                    options:MTLResourceStorageModePrivate];
+     if (!bounds) { bs_err_set(err,cap,"Scene3D volume bounds allocation failed"); return nil; }
+     id<MTLComputeCommandEncoder> ce=bs_metal_compute(cb,"Scene3D volume bounds",err,cap);
+diff --git a/src/mac/shader_custom_cache_mac.m b/src/mac/shader_custom_cache_mac.m
+index d9b69d4..e7a77b6 100644
+--- a/src/mac/shader_custom_cache_mac.m
++++ b/src/mac/shader_custom_cache_mac.m
+@@ -179,7 +179,7 @@ static bool cu_bake(BsCustomSlot *s, const BsFieldSource *field, char *err_buf,
+             MTLComputePipelineReflection *refs[BsFkCount] = {nil};
+             const uint64_t tPso = logInfo ? clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) : 0u;
+             if (shape_ok && descs.count > 0u &&
+-                bs_metal_archive_try_load(dev, descs, url, MTLPipelineOptionBindingInfo, built, refs)) {
++                bs_metal_archive_try_load(dev, descs, url, MTLPipelineOptionArgumentInfo, built, refs)) {
+                 for (NSUInteger j = 0; j < descs.count; ++j)
+                     kernels.k[map[j]] = (BsFieldKernel){built[j], refs[j]};
+                 if (logInfo)
+@@ -227,7 +227,7 @@ static bool cu_bake(BsCustomSlot *s, const BsFieldSource *field, char *err_buf,
+         };
+         id<MTLComputePipelineState> built[BsFkCount] = {nil};
+         MTLComputePipelineReflection *refs[BsFkCount] = {nil};
+-        if (!bs_metal_archive_build_reflected(dev, descs, url, &opts, MTLPipelineOptionBindingInfo,
++        if (!bs_metal_archive_build_reflected(dev, descs, url, &opts, MTLPipelineOptionArgumentInfo,
+                                               built, refs, &failure)) {
+             bs_err_set_ns(err_buf, err_cap, "field: invalid model", failure);
+             return false;
+@@ -330,7 +330,7 @@ uint32_t bs_cu_compile(NSString *map_path, const BsFieldSource *field, const cha
+     id<MTLComputePipelineState> pipe = nil;
+     const BsMetalCompileStatus st = bs_metal_compile_pipeline_reflected(
+         source, "custom", entry,
+-        MTLPipelineOptionBindingInfo | MTLPipelineOptionBufferTypeInfo,
++        MTLPipelineOptionArgumentInfo | MTLPipelineOptionBufferTypeInfo,
+         &pipe, &reflection, &err);
+     if (st != BsMetalCompileOk || !pipe) {
+         char what[192];
+@@ -424,7 +424,7 @@ uint32_t bs_cu_compile(NSString *map_path, const BsFieldSource *field, const cha
+         MTLComputePipelineReflection *scatter_info = nil;
+         const BsMetalCompileStatus sst = field ? bs_metal_compile_pipeline_reflected(
+             source, "custom-scatter", @"field_scatter",
+-            MTLPipelineOptionBindingInfo | MTLPipelineOptionBufferTypeInfo,
++            MTLPipelineOptionArgumentInfo | MTLPipelineOptionBufferTypeInfo,
+             &slot.scatter, &scatter_info, &err) : BsMetalCompileNoEntry;
+         if (sst == BsMetalCompileNoEntry)
+             return bs_cu_fail(err_buf, err_cap, "field: buffer(5) needs field_scatter", true);

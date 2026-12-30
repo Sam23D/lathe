@@ -1,0 +1,387 @@
+/// Lathe showcase. The real app and its real STL exports, for each of its features and the command line.
+/// Assets come from make-assets.py; LATHE_SHOWCASE names their folder. One unit is 100 mm.
+namespace bloodshot.lathe_showcase
+
+priv const W: f32 = 1280.0
+priv const H: f32 = 720.0
+priv const FPS: u64 = 30
+
+// Steps in each animated part, as in make-assets.py.
+priv const HOLLOW: u64 = 36
+priv const SWIRL: u64 = 54
+priv const PATTERN: u64 = 36
+priv const DRAIN: u64 = 30
+priv const DRAG: u64 = 36
+priv const TURN: u64 = 24
+priv const SEARCH: u64 = 5
+priv const GROW: u64 = 60
+
+// Where each shot starts (ms).
+priv const REVOLVE_AT: u64 = 4200
+priv const HOLLOW_AT: u64 = 7400
+priv const SWIRL_AT: u64 = 10200
+priv const PATTERN_AT: u64 = 13600
+priv const DRAIN_AT: u64 = 16600
+priv const HOME_AT: u64 = 20000
+priv const EXPORT_AT: u64 = 23800
+priv const CLI_AT: u64 = 27200
+priv const LENGTH: u64 = 33000
+
+// The app window on the canvas, and the scale of its picture (it was measured 750 wide).
+priv const WIN: ui.Rect = ui.Rect { x: 392.0, y: 62.0, w: 854.0, h: 595.7 }
+priv const PIC: f32 = 854.0 / 750.0
+
+priv fn hex(c: u32) -> ui.Color { ui.Color.srgb((c >> 16u32 & 255u32).to_u8(), (c >> 8u32 & 255u32).to_u8(), (c & 255u32).to_u8(), 1.0) }
+priv fn paint(c: u32) -> bloodshot.V3 { bloodshot.V3.srgb((c >> 16u32 & 255u32).to_u8(), (c >> 8u32 & 255u32).to_u8(), (c & 255u32).to_u8()) }
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv const GOLD: u32 = 0xecb939u32
+priv const TEXT: u32 = 0xf6eeddu32
+priv const MUTED: u32 = 0xbfae99u32
+priv const DARK: u32 = 0x1a1512u32
+
+/// A binary STL (mm, Z up) as a mesh standing on y = 0, smooth except at real edges.
+priv fn load_stl(path: str) -> bloodshot.Mesh3D needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    let data = std.sys.Fs.read(path) catch { e => fail bloodshot.err(.Io, "cannot read $path") }
+    let cache = bloodshot.AssetCache.from_env()
+    let key = bloodshot.CacheKey.new("lathe-stl", 3u32).bytes(data).hex()
+    if cache.mesh(key)? is .Some(m) { return m }
+    let n = u32_at(data, 80).to_u64()
+    let m = bloodshot.Mesh3D {}
+    for t in 0..n {
+        for k in 0..3u64 {
+            let at = 84 + 50 * t + 12 + 12 * k
+            let (x, y, z) = (f32_at(data, at), f32_at(data, at + 4), f32_at(data, at + 8))
+            m.vertex(v(x * 0.01, z * 0.01, -y * 0.01), v(0.0, 1.0, 0.0), 0.0, 0.0)
+        }
+        m.triangle(3 * t, 3 * t + 1, 3 * t + 2)
+    }
+    let out = m.welded(0.000002).creased_normals(32.0)
+    cache.put_mesh(key, out)?
+    out
+}
+
+priv fn u32_at(b: [u8], i: u64) -> u32 {
+    b[i].to_u32() | b[i + 1].to_u32() << 8u32 | b[i + 2].to_u32() << 16u32 | b[i + 3].to_u32() << 24u32
+}
+priv fn f32_at(b: [u8], i: u64) -> f32 { std.f32.from_bits(u32_at(b, i)) }
+
+/// The sample vase's side, from the foot to the lip: (radius, height).
+priv fn side() -> Vec<bloodshot.Profile3D> {
+    let curves: Vec<[f32; 8]> = [
+        [28.0, 0.0, 34.0, 8.0, 36.0, 24.0, 34.0, 38.0]
+        [34.0, 38.0, 32.0, 52.0, 22.0, 68.0, 16.0, 78.0]
+        [16.0, 78.0, 12.0, 85.0, 18.0, 94.0, 22.0, 100.0]
+    ]
+    let out: Vec<bloodshot.Profile3D> = []
+    for c in curves {
+        for i in 0..24u64 {
+            let t = i.to_f32() / 24.0
+            let s = 1.0 - t
+            let (a, b, d, e) = (s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t)
+            out.push(bloodshot.profile3d((a * c[0] + b * c[2] + d * c[4] + e * c[6]) * 0.01, (a * c[1] + b * c[3] + d * c[5] + e * c[7]) * 0.01))
+        }
+    }
+    out.push(bloodshot.profile3d(0.22, 1.0))
+    out
+}
+
+/// The solid while it is being revolved: a wedge `angle` wide with flat cut faces.
+priv fn wedge(angle: f32) -> bloodshot.Mesh3D {
+    let p = side()
+    let m = bloodshot.Mesh3D {}
+    let up = v(0.0, 1.0, 0.0)
+    let n = std.num.max((angle * 20.0).to_u64(), 1)
+    let rows = p.len()
+    for j in 0..=n {
+        let (sn, cs) = std.f32.sin_cos(angle * j.to_f32() / n.to_f32())
+        for q in p { m.vertex(v(q.radius * cs, q.height, -q.radius * sn), up, 0.0, 0.0) }
+        m.vertex(v(0.0, 0.0, 0.0), up, 0.0, 0.0)
+        m.vertex(v(0.0, 1.0, 0.0), up, 0.0, 0.0)
+        if j == 0 { continue }
+        let (a, b) = ((j - 1) * (rows + 2), j * (rows + 2))
+        for i in 1..rows {
+            m.triangle(a + i - 1, b + i - 1, b + i)
+            m.triangle(a + i - 1, b + i, a + i)
+        }
+        m.triangle(a + rows, b, a)
+        m.triangle(a + rows + 1, a + rows - 1, b + rows - 1)
+    }
+    // The two cut faces: fans of strips from the axis to the curve.
+    for face in 0..2u64 {
+        let a = face * n * (rows + 2)
+        let base = m.positions.len()
+        for q in p { m.vertex(v(0.0, q.height, 0.0), up, 0.0, 0.0) }
+        for i in 1..rows {
+            if face == 0 {
+                m.triangle(base + i - 1, a + i - 1, a + i)
+                m.triangle(base + i - 1, a + i, base + i)
+            } else {
+                m.triangle(base + i - 1, a + i, a + i - 1)
+                m.triangle(base + i - 1, base + i, a + i)
+            }
+        }
+    }
+    m.welded(0.000002).creased_normals(32.0)
+}
+
+pub struct Rig {
+    priv grow: Vec<bloodshot.MeshId>
+    priv solid: bloodshot.MeshId
+    priv hollow: Vec<bloodshot.MeshId>
+    priv swirl: Vec<bloodshot.MeshId>
+    priv pattern: Vec<bloodshot.MeshId>
+    priv drain: Vec<bloodshot.MeshId>
+    priv sweep: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+    /// Commands and what they printed, in turn.
+    priv cli: Vec<str>
+}
+
+/// Progress (0 to 1, at rest at both ends) of a move that starts at `at` ms and takes `len` ms.
+priv fn glide(t: u64, at: u64, len: u64) -> f32 {
+    bloodshot.ease_at(bloodshot.Ease.Bezier { x1: 0.45, y1: 0.0, x2: 0.2, y2: 1.0 }, bloodshot.ramp(t, bloodshot.ms(at), bloodshot.ms(len)))
+}
+
+/// The mesh to show `t` into a sequence that starts at `at` ms, one per frame.
+priv fn step(t: u64, at: u64, count: u64) -> u64 {
+    let start = bloodshot.ms(at)
+    if t <= start { return 0 }
+    std.num.min((t - start) * FPS / 1000000000, count - 1)
+}
+
+/// Opens an exposure of the studio: a brown sweep, a wide key from the left and a rim from behind.
+priv fn studio(r: Rig, mut s: bloodshot.Scene3D, eye: bloodshot.V3, target: bloodshot.V3, shift: f32, focal: f32) {
+    let ahead = target.sub(eye).unit()
+    let right = ahead.cross(v(0.0, 1.0, 0.0)).unit()
+    // Shift sideways, eye and target together, so the part sits right of the caption.
+    let aside = right.mul(-shift)
+    let far = target.sub(eye).length()
+    s.begin(bloodshot.Camera3D.photograph(eye.add(aside), target.add(aside), far - 0.3, 0.24, focal, 8.0), bloodshot.Trace3D {
+        spp: 24u32, bounces: 4u32, denoise_passes: 3u32, coverage_filter: 0.62
+        environment: v(0.05, 0.043, 0.036), exposure: 1.2
+    })
+    s.instance(r.sweep, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: paint(0x4a3e37u32), roughness: 0.8 })
+    let up = v(0.0, 1.0, 0.0)
+    let aim = v(0.0, 0.5, 0.0)
+    s.area_light(r.card, v(-2.7, 3.2, 2.6), aim, up, 2.4, 2.8, v(118.0, 106.0, 90.0))
+    s.area_light(r.card, v(2.9, 2.3, -1.6), aim, up, 0.8, 2.8, v(66.0, 60.0, 56.0))
+}
+
+/// Printed plastic: a soft sheen over solid colour.
+priv fn plastic(c: u32) -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: paint(c), roughness: 0.46, clearcoat: 0.18, coat_roughness: 0.3 }
+}
+
+priv fn turned(angle: f32) -> bloodshot.Transform3D { bloodshot.Transform3D {}.yaw(angle) }
+
+/// A heading and one line under it, in the left column; they fade in as the shot starts.
+priv fn caption(mut w: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64, at: u64, title: str, line_1: str, line_2: str) {
+    let a = bloodshot.ramp(t, bloodshot.ms(at + 100), bloodshot.ms(300))
+    let ink = ui.Color { a, ..hex(TEXT) }
+    let soft = ui.Color { a, ..hex(MUTED) }
+    bloodshot.draw_text(mut w, mut stage, "title", title, bloodshot.TextSpec { x: 56.0, y: 292.0, size_pt: 46.0, face: ui.FACE_SEMIBOLD, ink })
+    bloodshot.draw_text(mut w, mut stage, "line1", line_1, bloodshot.TextSpec { x: 58.0, y: 360.0, size_pt: 21.0, ink: soft })
+    bloodshot.draw_text(mut w, mut stage, "line2", line_2, bloodshot.TextSpec { x: 58.0, y: 390.0, size_pt: 21.0, ink: soft })
+}
+
+/// A point of the Profile tab (mm) on the canvas.
+priv fn on_grid(x: f32, y: f32) -> (f32, f32) { (WIN.x + (251.8 + 3.18 * x) * PIC, WIN.y + (443.7 - 3.18 * y) * PIC) }
+
+priv fn pointer(mut w: ui.View<bloodshot.PreviewMsg>, x: f32, y: f32, down: f32, ripple: f32) {
+    let sk = bloodshot.Sketch.new()
+    bloodshot.draw_cursor(mut sk, .Arrow, bloodshot.CursorSpec { x, y, scale: 1.5, click_down: down, ripple_progress: ripple, ripple_color: hex(TEXT) })
+    w.canvas("pointer", ui.Size { w: W, h: H }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+}
+
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let now = bloodshot.secs(t)
+        let flat = t < bloodshot.ms(REVOLVE_AT) || t >= bloodshot.ms(HOME_AT)
+        let ground = v.style(ui.Style { bg: if flat { .Some(hex(DARK)) } else { .None } })
+        v.stack("root", ui.Box { style: ground, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            if t < bloodshot.ms(REVOLVE_AT) {
+                draw_curve(mut v, mut stage, t)
+            } else if t < bloodshot.ms(HOLLOW_AT) {
+                let k = step(t, REVOLVE_AT + 300, GROW)
+                studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.75, 4.1), bloodshot.v3(0.0, 0.48, 0.0), 0.44, 0.6)
+                let mesh = if k + 1 < GROW { r.grow[k] } else { r.solid }
+                stage.scene3d.instance(mesh, turned(-0.5 + 0.22 * (now - 4.2)), plastic(GOLD))
+                caption(mut v, mut stage, t, REVOLVE_AT, "Spin it", "Half a drawing becomes", "a solid you can print.")
+            } else if t < bloodshot.ms(SWIRL_AT) {
+                studio(r, mut stage.scene3d, bloodshot.v3(0.0, 3.0, 3.1), bloodshot.v3(0.0, 0.52, 0.0), 0.44, 0.62)
+                stage.scene3d.instance(r.hollow[step(t, HOLLOW_AT + 500, HOLLOW)], turned(0.22 * now), plastic(GOLD))
+                caption(mut v, mut stage, t, HOLLOW_AT, "Hollow", "Set the wall and floor.", "The inside draws itself.")
+            } else if t < bloodshot.ms(PATTERN_AT) {
+                studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.9, 4.0), bloodshot.v3(0.0, 0.48, 0.0), 0.44, 0.6)
+                stage.scene3d.instance(r.swirl[step(t, SWIRL_AT + 400, SWIRL)], turned(0.22 * now), plastic(0xd9775eu32))
+                caption(mut v, mut stage, t, SWIRL_AT, "Swirl", "Flutes, facets or creases", "that twist as they climb.")
+            } else if t < bloodshot.ms(DRAIN_AT) {
+                studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.5, 4.0), bloodshot.v3(0.0, 0.48, 0.0), 0.44, 0.62)
+                stage.scene3d.instance(r.pattern[step(t, PATTERN_AT + 400, PATTERN)], turned(0.22 * now), plastic(0x7fa58cu32))
+                caption(mut v, mut stage, t, PATTERN_AT, "Pattern", "Diamonds or hexagons,", "raised or sunken.")
+            } else if t < bloodshot.ms(HOME_AT) {
+                studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.5, 4.6), bloodshot.v3(0.0, 0.62, 0.0), 0.5, 0.58)
+                // Tip the planter back about its middle, until its base faces us.
+                let tip = glide(t, DRAIN_AT + 500, 1000)
+                let middle = bloodshot.v3(0.0, 0.47, 0.0)
+                let pose = turned(0.3 + 0.3 * (now - 16.6)).rotated_about(bloodshot.v3(1.0, 0.0, 0.0), -1.25 * tip)
+                let origin = middle.sub(pose.vector(middle)).add(bloodshot.v3(0.0, 0.22 * tip, 0.0))
+                stage.scene3d.instance(r.drain[step(t, DRAIN_AT + 1300, DRAIN)], bloodshot.Transform3D { origin, ..pose }, plastic(0xc9694au32))
+                caption(mut v, mut stage, t, DRAIN_AT, "Drain", "Holes through the floor,", "kept clear of the walls.")
+            } else if t < bloodshot.ms(EXPORT_AT) {
+                draw_home(mut v, mut stage, t)
+            } else if t < bloodshot.ms(CLI_AT) {
+                draw_export(mut v, mut stage, t)
+            } else {
+                draw_cli(r, mut v, mut stage, t)
+            }
+        }
+    }
+}
+
+/// The app's Profile tab, with three points being dragged one after another.
+priv fn draw_curve(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    caption(mut v, mut stage, t, 0, "Draw it", "Drag a curve. That's half", "of the shape, in millimetres.")
+    // Each drag: its 12 pictures over 800 ms, a second apart.
+    let each = DRAG / 3
+    let starts: Vec<u64> = [700, 1800, 2900]
+    let from: Vec<(f32, f32)> = [(28.0, 38.0), (28.0, 78.0), (28.0, 100.0)]
+    let to: Vec<(f32, f32)> = [(34.0, 38.0), (16.0, 78.0), (22.0, 100.0)]
+    let frame: u64 = 0
+    let (x, y) = on_grid(50.0, 20.0)
+    let down: f32 = 0.0
+    for k in 0..3u64 {
+        let start = bloodshot.ms(starts[k])
+        let u = bloodshot.ramp(t, start, bloodshot.ms(800))
+        if t >= start { frame = k * each + (u * (each - 1).to_f32() + 0.5).to_u64() }
+        // The hand follows the picture on show, and travels between drags.
+        let i = (u * (each - 1).to_f32() + 0.5).floor() / (each - 1).to_f32()
+        let e = i * i * i * (i * (6.0 * i - 15.0) + 10.0)
+        let (fx, fy) = on_grid(from[k].0, from[k].1)
+        let (tx, ty) = on_grid(to[k].0, to[k].1)
+        let near = glide(t, starts[k] - 300, 280)
+        x = x + (fx - x) * near
+        y = y + (fy - y) * near
+        if t >= start {
+            x = fx + (tx - fx) * e
+            y = fy + (ty - fy) * e
+        }
+        if u > 0.0 && u < 1.0 { down = 1.0 }
+    }
+    stage.image((1 + frame).to_u32(), WIN, 1.0)
+    pointer(mut v, x, y, down, 0.0)
+}
+
+/// The app's 3D tab turning, then a click on Export STL.
+priv fn draw_export(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    caption(mut v, mut stage, t, EXPORT_AT, "Export", "What you see is the exact", "mesh in your STL file.")
+    let k = std.num.min(step(t, EXPORT_AT + 100, TURN * 2) / 2, TURN - 1)
+    stage.image((1 + DRAG + k).to_u32(), WIN, 1.0)
+    let go = glide(t, EXPORT_AT + 1300, 900)
+    let (x0, y0) = (WIN.x + 330.0 * PIC, WIN.y + 330.0 * PIC)
+    let (x1, y1) = (WIN.x + 716.0 * PIC, WIN.y + 21.0 * PIC)
+    let click = EXPORT_AT + 2400
+    let down = if t >= bloodshot.ms(click) && t < bloodshot.ms(click + 140) { 1.0 } else { 0.0 }
+    pointer(mut v, x0 + (x1 - x0) * go, y0 + (y1 - y0) * go, down, bloodshot.ramp(t, bloodshot.ms(click), bloodshot.ms(500)))
+}
+
+/// Home: a click in the search field, then "vase" typed into it.
+priv fn draw_home(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    caption(mut v, mut stage, t, HOME_AT, "Collect", "Every profile in 3D, and", "every export with its settings.")
+    let click = HOME_AT + 1500
+    let typed: u64 = 0
+    for k in 1..SEARCH { if t >= bloodshot.ms(click + 150 + 170 * k) { typed = k } }
+    stage.image((1 + DRAG + TURN + typed).to_u32(), WIN, 1.0)
+    let go = glide(t, HOME_AT + 600, 850)
+    let s = WIN.w / 1060.0
+    let (x0, y0) = (WIN.x + 640.0 * s, WIN.y + 330.0 * s)
+    let (x1, y1) = (WIN.x + 300.0 * s, WIN.y + 30.0 * s)
+    let down = if t >= bloodshot.ms(click) && t < bloodshot.ms(click + 140) { 1.0 } else { 0.0 }
+    pointer(mut v, x0 + (x1 - x0) * go, y0 + (y1 - y0) * go, down, bloodshot.ramp(t, bloodshot.ms(click), bloodshot.ms(500)))
+}
+
+/// Two exports from a terminal, each typed and then answered.
+priv fn draw_cli(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    caption(mut v, mut stage, t, CLI_AT, "Command line", "The same export, from", "a terminal or a script.")
+    let lines: Vec<bloodshot.TerminalLine> = []
+    let at = CLI_AT + 500
+    let idle = at
+    for k in 0..r.cli.len() / 2 {
+        if t < bloodshot.ms(at) { break }
+        lines.push(bloodshot.TerminalLine.cmd(r.cli[2 * k], bloodshot.ramp(t, bloodshot.ms(at), bloodshot.ms(1200))))
+        idle = at + 1200
+        if t >= bloodshot.ms(at + 1500) { lines.push(bloodshot.TerminalLine.out(r.cli[2 * k + 1], hex(GOLD))) }
+        at += 2000
+    }
+    if lines.len() % 2 == 0 { lines.push(bloodshot.TerminalLine.cmd("", 1.0)) }
+    let _ = bloodshot.draw_terminal(mut v, mut stage, "term", lines, bloodshot.TerminalSpec {
+        rect: ui.Rect { x: 440.0, y: 210.0, w: 784.0, h: 300.0 }, header_path: "lathe", t_ns: t, idle_since_ns: bloodshot.ms(idle), font_pt: 21.0
+    })
+}
+
+priv fn film(dir: str) -> bloodshot.Scene<Rig> needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let grow: Vec<bloodshot.MeshId> = []
+    for i in 0..GROW - 1 {
+        let u = bloodshot.ease_at(bloodshot.Ease.CubicInOut, i.to_f32() / (GROW - 1).to_f32())
+        grow.push(g.add(wedge(0.012 + (2.0 * std.f32.PI - 0.024) * u)))
+    }
+    let hollow = series(mut g, dir, "hollow", HOLLOW)?
+    let swirl = series(mut g, dir, "swirl", SWIRL)?
+    let pattern = series(mut g, dir, "pattern", PATTERN)?
+    let drain = series(mut g, dir, "drain", DRAIN)?
+    let rig = Rig {
+        grow, hollow, swirl, pattern, drain
+        solid: g.add(load_stl("$dir/parts/solid.stl")?)
+        sweep: g.add(bloodshot.Mesh3D.cyclorama(40.0, 12.0, -6.0, 3.6, 14.0))
+        card: g.add(bloodshot.Mesh3D.panel())
+        cli: load_lines("$dir/cli.txt")?
+    }
+    let images: Vec<bloodshot.ImageSpec> = []
+    for i in 0..DRAG { images.push(bloodshot.ImageSpec { slot: (1 + i).to_u32(), path: "$dir/window/drag_${two(i)}.png" }) }
+    for i in 0..TURN { images.push(bloodshot.ImageSpec { slot: (1 + DRAG + i).to_u32(), path: "$dir/window/turn_${two(i)}.png" }) }
+    for i in 0..SEARCH { images.push(bloodshot.ImageSpec { slot: (1 + DRAG + TURN + i).to_u32(), path: "$dir/window/home_${two(i)}.png" }) }
+    let seq = bloodshot.Seq.new()
+    let cuts: Vec<u64> = []
+    let _ = seq.beat("Draw")
+    for shot in [(REVOLVE_AT, "Spin"), (HOLLOW_AT, "Hollow"), (SWIRL_AT, "Swirl"), (PATTERN_AT, "Pattern"), (DRAIN_AT, "Drain"), (HOME_AT, "Collect"), (EXPORT_AT, "Export"), (CLI_AT, "Command line")] {
+        let (at, name) = shot
+        seq.seek(bloodshot.ms(at))
+        let _ = seq.beat(name)
+        cuts.push(bloodshot.ms(at))
+    }
+    seq.seek(bloodshot.ms(LENGTH))
+    bloodshot.Scene<Rig> {
+        title: "Lathe", duration_ns: bloodshot.ms(LENGTH), rig: move rig, geometry: move g, tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec {
+            width_px: bloodshot.EvenPx(1280u32), height_px: bloodshot.EvenPx(720u32), fps: bloodshot.Fps(30u32), scale: .OneX
+            ..bloodshot.CanvasSpec.hd1080p60()
+        }
+        audio: [], images, cuts
+    }
+}
+
+priv fn load_lines(path: str) -> Vec<str> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let data = std.sys.Fs.read(path) catch { e => fail bloodshot.err(.Io, "cannot read $path") }
+    let text = std.text.from_utf8(data) catch { e => fail bloodshot.err(.Io, "$path is not text") }
+    let out: Vec<str> = []
+    for line in text.trim().split("\n") { out.push(line.clone()) }
+    out
+}
+
+priv fn two(i: u64) -> str { if i < 10 { "0$i" } else { "$i" } }
+
+priv fn series(mut g: bloodshot.Geometry3D, dir: str, name: str, count: u64) -> Vec<bloodshot.MeshId> needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    let out: Vec<bloodshot.MeshId> = []
+    for i in 0..count { out.push(g.add(load_stl("$dir/parts/${name}_${two(i)}.stl")?)) }
+    out
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let dir = std.sys.Env.var("LATHE_SHOWCASE") ?? "target/lathe"
+        try { bloodshot.run_cli(film(dir)?) } catch { e => { std.sys.Stdio.eprintln("lathe_showcase: ${e.detail}"); 1u8 } }
+    }
+}

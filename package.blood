@@ -25,5 +25,6 @@ Package {
         company: "Samuel Blanco"
         copyright: "© 2026 Samuel Blanco. MIT License, provided as is."
     }
+    unloaded: ["tools/**"] // the showcase film is built with Bloodshot, not with Lathe
     toolchain: "0.0.26"
 }

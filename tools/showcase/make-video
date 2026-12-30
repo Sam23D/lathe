@@ -1,0 +1,46 @@
+#!/bin/bash
+# Makes docs/showcase.mp4 and docs/showcase.webp from the real app. Takes about half an hour.
+#
+#   tools/showcase/make-video            everything
+#   tools/showcase/make-video encode     only docs/, from the last render
+#
+# Needs ./lathe built, FFmpeg with libx264 and libwebp, and an Apple silicon Mac.
+# Works in dist/showcase, where it also keeps its own copy of Bloodshot.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+root=$PWD
+work=$root/dist/showcase
+studio=$work/bloodshot
+commit=6bcf82bef874c5ba06282448692fadef6f2ed540
+export BLOOD_CC=${BLOOD_CC:-$root/tools/clang}
+
+if [ "${1:-all}" != encode ]; then
+    mkdir -p "$work"
+    tools/showcase/make-assets.py "$work/assets"
+    if [ ! -d "$studio" ]; then
+        # Built up under another name, so a failed download is not mistaken for a finished one.
+        rm -rf "$studio.new"
+        git init -q "$studio.new"
+        git -C "$studio.new" fetch -q --depth 1 https://github.com/anomalyco/bloodshot "$commit"
+        git -C "$studio.new" checkout -q FETCH_HEAD
+        # Bloodshot expects the macOS 15 SDK; this lets it build with 14 and Clang 19 too.
+        git -C "$studio.new" apply "$root/tools/showcase/bloodshot-macos14-sdk.patch"
+        mv "$studio.new" "$studio"
+    fi
+    cp tools/showcase/lathe_showcase.blood "$studio/src/examples/flagship/"
+    (
+        cd "$studio"
+        ./scripts/bloodshot setup
+        ./scripts/bloodshot build lathe_showcase
+        LATHE_SHOWCASE=$work/assets BLOODSHOT_DENOISE=oidn \
+            ./target/lathe_showcase --render "$work/master.mp4" --preset print
+    )
+fi
+
+mkdir -p docs
+ffmpeg -v error -y -i "$work/master.mp4" -an -c:v libx264 -preset veryslow -crf 20 \
+    -pix_fmt yuv420p -movflags +faststart docs/showcase.mp4
+# GitHub plays no video inside a README, so that shows an animated picture instead.
+ffmpeg -v error -y -i "$work/master.mp4" -an -vf "fps=15,scale=960:-2:flags=lanczos" \
+    -c:v libwebp_anim -quality 88 -compression_level 4 -loop 0 docs/showcase.webp
+ls -l docs/showcase.*

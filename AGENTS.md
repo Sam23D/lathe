@@ -16,9 +16,10 @@ src/
   app/          what the app does: state, messages, settings, Home
   ui/           what the window looks like
 native/         file access and system dialogs: files.c and appkit.m (macOS), windows.c
-examples/       profiles and pictures
+examples/       profiles to try
+docs/           the guide and the showcase video
 assets/         the app icon, drawn by tools/make-icon.swift
-tools/          the Clang wrapper, layer check, release build and icon
+tools/          the Clang wrapper, layer check, release build, icon and showcase video
 ```
 
 ## Layers
@@ -64,6 +65,15 @@ that publishes nothing, use **Run workflow** on the Actions page, or `tools/make
 `toolchain` in `package.blood` pins the compiler, for the workflow too. After changing it with
 `blood toolchain use X.Y.Z`, run `blood pkg update`.
 
+## Documentation
+
+`README.md` is the short introduction; every setting and its range belongs in `docs/guide.md`.
+
+`tools/showcase/make-video` remakes the video from the real app, with
+[Bloodshot](https://github.com/anomalyco/bloodshot). `make-assets.py` exports the STLs and pictures
+it shows, and `lathe_showcase.blood` is the film. Lathe's own build leaves that file out (`unloaded`
+in `package.blood`).
+
 ## Adding an effect
 
 1. **Shape:** add `geometry/effects/<name>.blood` with a settings struct (`enabled`, `clamped`,
@@ -76,3 +86,4 @@ that publishes nothing, use **Run workflow** on the Actions page, or `tools/make
 4. **Sidebar:** add its controls to `ui/effect_controls.blood` and its label to the cards in
    `ui/home_page.blood`.
 5. **Tests:** every combination with the other effects must give a closed mesh facing outwards.
+6. **Guide:** add its settings and limits to `docs/guide.md`.

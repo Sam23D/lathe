@@ -1,0 +1,196 @@
+# Guide
+
+[Home](#home) · [Profile tab](#profile-tab) · [3D Preview tab](#3d-preview-tab) ·
+[Effects](#effects) ([Hollow](#hollow), [Swirl](#swirl-creases), [Pattern](#surface-pattern),
+[Drainage](#drainage-holes)) · [Saving](#saving) · [Exporting](#exporting) ·
+[Command line](#command-line) · [Examples](#examples)
+
+On Windows, the menus say *File Explorer* and *Recycle Bin* where this guide says Finder and Trash.
+
+## Home
+
+Your collection of profiles and exports. A new one starts with three hollow profiles that print as
+one piece: **Vase**, **Planter** and **Highball glass**. They're added once, so you can delete them.
+
+**Profiles** are cards with a 3D thumbnail and the effects they use. Hover a card to spin it.
+
+- Click a card to open it, or **+ New profile** to start an unsaved shape.
+- Right-click for *Open*, *Rename…*, *Duplicate*, *Export STL…*, *Show in Finder* and
+  *Move to Trash*.
+- Search by name in the toolbar, and sort by **Recent** or **Name**.
+
+**Recent exports** show each STL's folder, triangle count, size and age. Files moved or deleted since
+are marked *Missing*.
+
+- Click a row to open the profile it came from.
+- Right-click for *Open settings from this export* (the profile exactly as exported), *Export again*
+  (rewrites the STL from those settings), *Show in Finder* and *Remove from list*.
+
+## Profile tab
+
+The grid is in millimetres. **x is the radius**, and the dashed **y axis** is the centre line. The
+faint left half mirrors the outline.
+
+| To | Do this |
+|---|---|
+| Add a point | Right-click empty space: *Add point at end*, *Add point at start* or, near the curve, *Insert point on curve* |
+| Change or delete a point | Right-click it: *Make smooth* / *Make corner*, *Delete point* |
+| Move a point | Drag it. Near the centre line it snaps on |
+| Bend the curve | Select a point, then drag its handles |
+
+An end on the centre line closes to a point; an end off it gets a flat cap. If the curve can't make a
+solid (it crosses the centre line or itself), it turns red and the status bar says why.
+
+Dashed lines show what effects do: the inside of a hollow part, groove depth inside the curve, and
+pattern depth next to it.
+
+The sidebar shows:
+
+- **Solid:** volume, maximum diameter, height and triangle count. **≈** marks estimates, shown while
+  you edit very detailed meshes.
+- **Mesh:** steps around (16–512; more is rounder), and the zoom.
+- **Effects:** see [below](#effects).
+
+## 3D Preview tab
+
+Switch tabs with **Profile | 3D Preview** in the toolbar. Drag to rotate. In the sidebar, **Reset
+view** restores the camera and **View from below** looks up at the base; press it again to go back.
+
+You see a lighter preview while editing, then the exact mesh that will be exported (up to 1.5 million
+triangles). The note at the bottom says which one is showing, with its triangle count and file size.
+
+## Effects
+
+Effects can be combined. In the sidebar, click an effect's **name** to show its controls and its
+**switch** to turn it on or off.
+
+Drag a slider, or use the keyboard: arrows move one step, Page Up / Page Down ten, Home / End go to
+the ends. To type a value, click it (`37`, `-45`, `1,5 mm` and `12 %` all work): **Enter** or **Tab**
+applies it, **Escape** cancels.
+
+### Hollow
+
+Turns the shape into a pot, cup or vase. Draw only the outside; the inner wall, rim and floor follow.
+
+| Setting | Range |
+|---|---|
+| Wall | 0.4–10 mm, measured straight through at the thinnest spot |
+| Floor | 0.4–20 mm |
+| Rim | *Flat* or *Rounded* |
+| Inside follows the creases | With a swirl on: grooves inside too, for a lighter wall. Off keeps the inside smooth |
+
+- The top must be open: the curve ends away from the centre line. Shapes with their inner wall already
+  drawn, like the Planter, don't need this effect.
+- Where a neck is too narrow for the cavity, the section says at what height, and export is blocked
+  until it fits.
+- The wall is measured behind tiles and grooves, so they don't thin it.
+- Following steep creases needs a thicker wall between them to keep its thickness.
+
+### Swirl creases
+
+Creases that run from bottom to top and twist as they climb.
+
+| Setting | Range |
+|---|---|
+| Shape | *Flutes* (soft ridges), *Facets* (flat faces, sharp edges), *Creases* (sharp V grooves) |
+| Creases | 2–64 |
+| Twist | −720° to +720°, bottom to top. Strong twists make large files |
+| Depth | 0–50% of the local radius, cut inward |
+| Twist easing | Linear or Ease in-out |
+| Fade at bottom / top | 0–50% of the height |
+
+### Surface pattern
+
+Tiles over the side of the solid.
+
+| Setting | Range |
+|---|---|
+| Shape | *Diamonds* or *Hexagons* |
+| Outset / Inset | Raise or sink the tiles |
+| Invert | Swap tiles and gaps (raised ridges or cut grooves) |
+| Cells around | 3–96 |
+| Height ÷ width | 0.25–4 |
+| Gap, Depth | 0–5 mm |
+| Edges | *Sharp*, *Bevel*, *Round* (with an edge width), or *Pillow* |
+| Corner rounding | 0–50% (50% gives round tiles) |
+| Fade at bottom / top | 0–50% of the height |
+| Detail | 6–48 mesh samples per cell (default 12) |
+| Follow swirl twist | With a swirl on, rotate the pattern with it. Set the swirl's Depth to 0 for twisted tiles without creases |
+
+- The pattern fades out on flat parts of the curve, such as a flat base.
+- Where the curve folds back on itself, the two walls must be further apart than the pattern depth;
+  otherwise the editor reports "Pattern too deep".
+- Higher **Detail** gives crisper edges and bigger files. The example diamond vase has 88k triangles
+  (4.4 MB) at Detail 12, 271k (14 MB) at 24 and 943k (47 MB) at 48.
+
+### Drainage holes
+
+Round holes straight down through the floor of a hollow part, such as a planter.
+
+| Setting | Range |
+|---|---|
+| Layout | *Centre*, *Ring* or *Centre + ring* |
+| Hole diameter | 1–40 mm, the same for every hole |
+| Holes in the ring | 3–24 |
+| Ring position | 10–95% of the way from the centre to the wall |
+| Rotation | 0–360°, turns the ring |
+| Chamfer | Bevels each hole's bottom edge by 0.1–5 mm, or off |
+
+- The part needs a flat base and a floor: turn on **Hollow**, or draw a flat inner floor that reaches
+  the centre line, like the Planter's.
+- Holes keep at least 1.2 mm of material to the wall and to each other. When they don't fit, the
+  section says why, and export is blocked until they do.
+- They stay round with a swirl or pattern on the walls. **View from below** in the 3D tab shows them.
+
+## Saving
+
+Your collection is in `Documents/Lathe`:
+
+```
+profiles/<name>.json   one file per saved profile
+library.json           the latest 50 exports
+```
+
+- The toolbar shows the profile's name; click it to rename. **• Edited** means unsaved changes, and
+  **• Not saved** that it was never saved.
+- **Save** writes the profile, renaming its file if you renamed the profile. **Save as…** saves a copy
+  under a new name. **New** starts an unsaved profile.
+- Leaving the editor with unsaved changes asks whether to save them.
+- A damaged `library.json` is kept as `library (damaged).json`, and a new history starts.
+- A `part.json` from older versions is copied into `profiles/` the first time.
+
+## Exporting
+
+**Export STL** opens a Save dialog, first in the collection folder and then wherever you last
+exported. Each export joins the history with the settings it was made from.
+
+Files are binary STL in millimetres with **Z up**: the editor's y axis becomes Z. Meshes are closed
+(every edge shared by exactly two triangles) with outward normals; export refuses anything else.
+Exports over 10 million triangles (500 MB) are refused: lower the pattern's Detail or Cells.
+
+## Command line
+
+```sh
+lathe                                  # open the app
+lathe --dir DIR                        # keep the collection in DIR instead
+lathe export vase.json -o vase.stl     # wrote vase.stl: 32768 triangles, 244.5 cm³
+```
+
+`lathe` is `/Applications/Lathe.app/Contents/MacOS/lathe` on a Mac, `Lathe.exe` on Windows, and
+`./lathe` when built from source. Without `-o`, the STL is written next to the profile with the same
+name.
+
+## Examples
+
+[`examples/`](../examples) has profiles to export from the command line. To open one in the app, copy
+it into `Documents/Lathe/profiles`.
+
+| Profile | Shows |
+|---|---|
+| `vase.json` | The plain vase (`vase.stl` is its export) |
+| `vase-flutes.json`, `vase-facets.json`, `vase-creases.json` | Swirl creases |
+| `vase-diamonds.json`, `vase-hex.json` | Surface patterns |
+| `vase-pillow-swirl.json` | A pattern following a swirl |
+| `vase-hollow.json` | The vase, hollowed with a rounded rim |
+| `planter.json` | A hollow planter with drainage holes |
+| `highball.json` | A hollow glass |
