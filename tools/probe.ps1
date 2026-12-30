@@ -40,10 +40,10 @@ public static class L {
   }
 }
 "@
-$k = [Math]::Min(1, [Math]::Min((1024 - 16) / 1060, (720 - 40) / 740))
+$k = [double]680 / 740
 $docs = "$([Environment]::GetFolderPath('MyDocuments'))\Lathe"
-(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
-foreach ($n in 1..4) {
+
+foreach ($n in 1..8) {
   "--- round $n"
   $p = Start-Process $exe -PassThru; Start-Sleep 4; $p.Refresh()
   "start: $([L]::Of($p.Id)) | front '$([W]::Front())'"
