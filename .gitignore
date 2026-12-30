@@ -8,7 +8,7 @@
 *.obj
 /lathe
 .DS_Store
-# Working files the editor writes into the project folder (Save profile / Export STL).
+# A collection kept here with `--dir .`, and exported STLs.
 /part.json
 /*.stl
 /profiles/

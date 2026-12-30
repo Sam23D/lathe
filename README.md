@@ -13,17 +13,15 @@ ready for slicing.
 ## Running
 
 ```sh
-./lathe              # open Home, with the current directory as the project folder
-./lathe --dir DIR    # use DIR as the project folder
+./lathe              # open Home, with your collection in ~/Documents/Lathe
+./lathe --dir DIR    # keep the collection in DIR instead
 ```
-
-Opened from Finder, the project folder is `~/Documents/blood_projects/lathe`.
 
 ## Home
 
 ![home](examples/home.png)
 
-The app opens on **Home**, your collection in the project folder:
+The app opens on **Home**, your collection of profiles and exports.
 
 **Profiles** are cards with a 3D thumbnail and the effects they use; hover a card to spin it.
 
@@ -171,7 +169,7 @@ Round holes straight down through the floor of a hollow part, such as a planter.
 
 ## Saving and exporting
 
-Profiles are kept as a collection in the project folder:
+Profiles are kept as a collection in `~/Documents/Lathe` (or the `--dir` folder):
 
 ```
 profiles/<name>.json   one file per saved profile
@@ -182,7 +180,7 @@ library.json           export history (the latest 50 exports)
   has unsaved changes, **• Not saved** that it was never saved.
 - **Save** writes the profile to `profiles/<name>.json` (renaming the file if you renamed the
   profile). **Save as…** saves a copy under a new name. **New** starts an unsaved profile.
-- **Export STL** opens a Save sheet starting in the project folder. Each export is added to
+- **Export STL** opens a Save sheet starting in the collection folder. Each export is added to
   `library.json` with the settings it was made from, and the next export starts in the same folder.
 - Exports over 10 million triangles (500 MB) are refused; lower the pattern's Detail or Cells.
 - If `library.json` is ever damaged, it is kept as `library (damaged).json` and a new history starts.
@@ -205,8 +203,8 @@ edge shared by exactly two triangles) with outward normals; export refuses anyth
 
 ## Examples
 
-`examples/` has profiles to export from the command line. To open one in the app, copy it into your
-project folder's `profiles/`.
+`examples/` has profiles to export from the command line. To open one in the app, copy it into
+`~/Documents/Lathe/profiles/`.
 
 | Profile | Shows |
 |---|---|
@@ -227,3 +225,5 @@ export BLOOD_CC=$PWD/tools/clang
 blood test
 blood build -o lathe
 ```
+
+Working on the code? Start with [AGENTS.md](AGENTS.md).
