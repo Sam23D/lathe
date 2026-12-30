@@ -1,4 +1,4 @@
-/// The collection on disk, in a project folder:
+/// The collection on disk, in the data folder:
 ///   <dir>/profiles/<name>.json   one saved profile per file
 ///   <dir>/library.json           export history (newest first)
 /// A profile's identity is its file name without `.json` (its "stem").

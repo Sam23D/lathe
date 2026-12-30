@@ -164,7 +164,7 @@ pub fn load_home(mut e: Editor, dir: str) needs { Files } {
     e.home.sync_thumbs()
 }
 
-/// The folder's last two components ("blood_projects/lathe"), enough to recognise it.
+/// The folder's last two components ("Documents/Lathe"), enough to recognise it.
 pub fn short_dir(dir: str) -> str {
     let parts = dir.split("/")
     let n = parts.len()

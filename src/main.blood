@@ -4,8 +4,7 @@ namespace lathe
 priv const WIN_W: f32 = 1060.0
 priv const WIN_H: f32 = 740.0
 
-/// `lathe [--dir DIR]` opens the editor; profiles and STLs are saved in DIR (default: the
-/// current directory, or ~/Documents/blood_projects/lathe when launched from Finder).
+/// `lathe [--dir DIR]` opens the app with the collection in DIR (default: ~/Documents/Lathe).
 /// `lathe export PROFILE.json [-o OUT.stl]` exports without the editor.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
@@ -20,12 +19,8 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn default_dir() -> str needs { std.sys.Host } {
-    let cwd = std.sys.Env.var("PWD") ?? "/"
-    if cwd != "/" && cwd != "" { return cwd }
-    let home = std.sys.Env.var("HOME") ?? "/tmp"
-    std.path.join(home, "Documents/blood_projects/lathe")
-}
+/// Where the collection is kept when `--dir` doesn't say.
+priv fn default_dir() -> str needs { std.sys.Host } { std.path.join(std.sys.Env.var("HOME") ?? "/tmp", "Documents/Lathe") }
 
 priv fn cli_export(args: [str]) -> u8 needs { std.sys.Host } {
     let named = args.len() == 4 && args[2] == "-o"
