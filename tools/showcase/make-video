@@ -38,7 +38,8 @@ if [ "${1:-all}" != encode ]; then
 fi
 
 mkdir -p docs
-ffmpeg -v error -y -i "$work/master.mp4" -an -c:v libx264 -preset veryslow -crf 20 \
+# GitHub only previews files under 2 MB.
+ffmpeg -v error -y -i "$work/master.mp4" -an -c:v libx264 -preset veryslow -crf 22 \
     -pix_fmt yuv420p -movflags +faststart docs/showcase.mp4
 # GitHub plays no video inside a README, so that shows an animated picture instead.
 ffmpeg -v error -y -i "$work/master.mp4" -an -vf "fps=15,scale=960:-2:flags=lanczos" \
