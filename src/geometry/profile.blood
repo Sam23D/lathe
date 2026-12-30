@@ -31,6 +31,7 @@ pub struct Profile {
     pub pattern: Pattern = Pattern {}
     /// Drainage holes through the floor; off by default.
     pub drainage: Drainage = Drainage {}
+    pub hollow: Hollow = Hollow {}
 }
 
 pub const MAX_STEPS_AROUND: u64 = 4096
@@ -44,6 +45,7 @@ pub fn Profile.clamped(p: Profile) -> Profile {
         swirl: p.swirl.clamped()
         pattern: p.pattern.clamped()
         drainage: p.drainage.clamped()
+        hollow: p.hollow.clamped()
         ..p.clone()
     }
 }

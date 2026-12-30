@@ -23,6 +23,8 @@ pub enum Problem {
     PatternTooDeep { at_y: f64 }
     /// The drainage holes can't be cut.
     Drainage { issue: DrainIssue }
+    /// The shape can't be hollowed.
+    Hollow { issue: HollowIssue }
     /// The mesh would be too large to export.
     TooDetailed { triangles: u64 }
     /// The built mesh has a hole or inconsistent triangles (a bug if validation passed).
@@ -38,6 +40,7 @@ pub fn Problem.message(p: Problem) -> str {
         Problem.SelfIntersects { at_x, at_y } => "Outline crosses itself near (${fmt_mm(at_x)}, ${fmt_mm(at_y)}) mm"
         Problem.PatternTooDeep { at_y } => "Pattern too deep where the curve comes back on itself near y = ${fmt_mm(at_y)} mm"
         Problem.Drainage { issue } => issue.message()
+        Problem.Hollow { issue } => issue.message()
         Problem.TooDetailed { triangles } => "Too detailed to export: ${std.text.show(triangles)} triangles (${human_size(stl_size(triangles))}). Lower the pattern's Detail or Cells"
         Problem.NotClosed => "Internal error: the mesh is not watertight"
     }
@@ -47,6 +50,7 @@ pub fn Problem.message(p: Problem) -> str {
 pub fn Problem.spoils_shape(p: Problem) -> bool {
     match p {
         Problem.Drainage { .. } => false
+        Problem.Hollow { .. } => false
         Problem.TooDetailed { .. } => false
         _ => true
     }

@@ -54,7 +54,7 @@ pub enum DrainIssue {
 
 pub fn DrainIssue.message(i: DrainIssue) -> str {
     match i {
-        DrainIssue.NoFloor => "Drainage needs a hollow floor: a flat base and a flat inner floor that both reach the centre line"
+        DrainIssue.NoFloor => "Drainage needs a hollow part with a flat base: turn on Hollow, or draw a flat inner floor that reaches the centre line"
         DrainIssue.ChamferTooDeep { floor_mm } => "The floor is ${fmt_mm(floor_mm)} mm thick: make the chamfer smaller"
         DrainIssue.NearWall { room_mm } => "Holes reach the wall (the floor has ${fmt_mm(room_mm)} mm from the centre): make them smaller or move the ring in"
         DrainIssue.HolesTouch => "Ring holes touch each other: use fewer or smaller holes, or move the ring out"
@@ -214,8 +214,14 @@ priv fn star_limit(rc: f64, half: f64, r_out: f64) -> f64 {
 }
 
 /// The floor and plan for these rings, or the issue (for validation and building alike).
-pub fn Drainage.layout_for(d: Drainage, pts: [math.DVec2], swirl: Swirl, pattern: Pattern) -> Result<(Floor, Plan), DrainIssue> {
+/// `scale` is the inner floor ring's `Inside.scale` when it follows the creases, else 1.
+pub fn Drainage.layout_for(d: Drainage, pts: [math.DVec2], swirl: Swirl, pattern: Pattern, scale: f64) -> Result<(Floor, Plan), DrainIssue> {
     let .Some(f) = find_floor(pts, swirl, pattern) else { return .Err(.NoFloor) }
+    if scale > 1.0 {
+        let (lo, hi) = height_range(pts)
+        let m = swirl.multiplier(std.f64.PI, swirl.depth_at(norm_height(f.hi, lo, hi)))
+        f.room = std.f64.min(f.room, f.cut * groove_inside(scale, m))
+    }
     match d.plan(f) {
         .Ok(plan) => .Ok((f, plan))
         .Err(issue) => .Err(issue)
@@ -223,8 +229,9 @@ pub fn Drainage.layout_for(d: Drainage, pts: [math.DVec2], swirl: Swirl, pattern
 }
 
 /// The rings with the inside of the floor removed: the first and last points move out to
-/// the cut radius, so the revolved wall ends in two rings the floor discs close.
-pub fn cut_floor(pts: [math.DVec2], f: Floor) -> Vec<math.DVec2> {
+/// the cut radius, so the revolved wall ends in two rings the floor discs close. Also returns
+/// how many places the points after the first run moved forward.
+pub fn cut_floor(pts: [math.DVec2], f: Floor) -> (Vec<math.DVec2>, u64) {
     let n = pts.len()
     let y0 = pts[0].y
     let y1 = pts[n - 1].y
@@ -242,7 +249,7 @@ pub fn cut_floor(pts: [math.DVec2], f: Floor) -> Vec<math.DVec2> {
     }
     for k in i..=j { out.push(pts[k]) }
     out.push(math.DVec2.new(f.cut, y1))
-    out
+    (out, i - 1)
 }
 
 /// Triangles the floor discs and hole walls add for a wall ring of `n` vertices.

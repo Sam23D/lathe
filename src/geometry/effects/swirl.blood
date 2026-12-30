@@ -53,7 +53,7 @@ pub fn Swirl.clamped(s: Swirl) -> Swirl {
     }
 }
 
-/// True when the swirl actually changes the solid.
+/// True when the swirl has creases. Without them it may still twist: a pattern can follow it.
 pub fn Swirl.active(s: Swirl) -> bool { s.enabled && s.depth > 0.0 }
 
 /// Steps around, rounded up to a multiple of 2·creases so every ridge and groove centre
@@ -67,7 +67,7 @@ pub fn Swirl.steps_for(s: Swirl, steps: u64) -> u64 {
 
 /// Twist (radians) at normalised height t.
 pub fn Swirl.twist_at(s: Swirl, t: f64) -> f64 {
-    if !s.active() { return 0.0 }
+    if !s.enabled { return 0.0 }
     let e = match s.easing {
         Easing.Linear => t
         Easing.EaseInOut => ramp(t)
@@ -113,8 +113,13 @@ pub const LIVE_TWIST_RINGS: f64 = 360.0
 /// twisted quads stay close to flat and triangles don't shear; at most about `max_rings`
 /// rings are added for the whole twist (counting the fastest part of an eased twist).
 pub fn Swirl.refine(s: Swirl, pts: [math.DVec2], n: u64, max_rings: f64) -> Vec<math.DVec2> {
-    if !s.active() || pts.len() < 2 { return pts.to_vec() }
+    if !s.enabled || pts.len() < 2 { return pts.to_vec() }
     let (lo, hi) = height_range(pts)
+    s.refine_between(pts, lo, hi, n, max_rings)
+}
+
+/// `refine` for part of a solid that reaches from `lo` to `hi`.
+pub fn Swirl.refine_between(s: Swirl, pts: [math.DVec2], lo: f64, hi: f64, n: u64, max_rings: f64) -> Vec<math.DVec2> {
     // Peak twist rate: ease in-out is 1.5× the linear rate at mid-height.
     let peak = std.f64.abs(s.twist_at(1.0)) * (if s.easing == .EaseInOut { 1.5 } else { 1.0 })
     let limit = std.f64.max(2.0 * std.f64.PI / n.to_f64(), peak / max_rings)
@@ -131,4 +136,35 @@ pub fn Swirl.refine(s: Swirl, pts: [math.DVec2], n: u64, max_rings: f64) -> Vec<
         }
     }
     out
+}
+
+/// How much thicker, measured along the radius, a wall between two copies of the creased
+/// surface must be to be `wall` mm thick straight through: 1 without creases, more the steeper
+/// the sides of the grooves are, around the part and (when twisted) up it.
+pub fn Swirl.slant(s: Swirl, wall_line: [math.DVec2], lo: f64, hi: f64, wall: f64) -> f64 {
+    let most: f64 = 1.0
+    let du = 0.001
+    let k = s.creases.to_f64()
+    for i in 1..wall_line.len() {
+        let a = wall_line[i - 1]
+        let b = wall_line[i]
+        let rise = std.f64.abs(b.y - a.y)
+        if rise < 0.000001 { continue }
+        let (ta, tb) = (norm_height(a.y, lo, hi), norm_height(b.y, lo, hi))
+        let d = s.depth_at((ta + tb) / 2.0)
+        if d <= 0.0 { continue }
+        let r = (a.x + b.x) / 2.0
+        let lean = std.f64.abs(b.x - a.x) / rise
+        let turn = k * std.f64.abs(s.twist_at(tb) - s.twist_at(ta)) / rise
+        let fade = std.f64.abs(s.depth_at(tb) - s.depth_at(ta)) / rise * r
+        for q in 0..32u64 {
+            let u = 2.0 * std.f64.PI * q.to_f64() / 32.0
+            let m = s.multiplier(u, d)
+            let slope = r * std.f64.abs(s.multiplier(u + du, d) - m) / du
+            let around = slope * k / std.f64.max(r * m - 1.5 * wall, 0.5)
+            let up = slope * turn + fade * (1.0 - m) / d
+            most = std.f64.max(most, std.f64.sqrt((1.0 + (lean + up) * (lean + up) + around * around) / (1.0 + lean * lean)))
+        }
+    }
+    most
 }

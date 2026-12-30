@@ -2,11 +2,11 @@
 namespace lathe
 
 /// The profiles a new collection starts with: the sample vase, a planter and a highball glass.
-/// The planter and glass are hollow (outer wall, rim, inner wall, floor) and print as one piece;
-/// the planter has drainage holes.
+/// All are hollow and print as one piece: the vase with the Hollow effect, the planter and glass
+/// with their inner walls drawn. The planter has drainage holes.
 pub fn default_profiles() -> Vec<Profile> {
     [
-        Profile { name: "Vase", ..Profile.sample() }
+        Profile { name: "Vase", hollow: Hollow { enabled: true }, ..Profile.sample() }
         Profile {
             name: "Planter"
             samples: 24

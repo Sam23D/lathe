@@ -27,11 +27,18 @@ priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
             v.text("n", "${e.profile.steps}", value_st(mut v))
             v.button_styled("up", "+", btn(mut v, false), Msg.StepsUp)
         }
-        v.row("zoom", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-            v.text("l", "Grid ${fmt_mm(grid_step(e.scale))} mm", label)
-            v.spacer("g", .Fill, .Fixed { pt: 0.0 })
-            v.button_styled("out", "−", btn(mut v, false), Msg.ZoomOut)
-            v.button_styled("in", "+", btn(mut v, false), Msg.ZoomIn)
+        if e.view.tab {
+            v.row("view_btns", ui.Box { gap: 6.0 }) { mut v =>
+                v.button_styled("reset_view", "Reset view", btn(mut v, false), Msg.ResetView)
+                v.button_styled("below", if e.from_below() { "View from above" } else { "View from below" }, btn(mut v, false), Msg.ViewBelow)
+            }
+        } else {
+            v.row("zoom", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                v.text("l", "Grid ${fmt_mm(grid_step(e.scale))} mm", label)
+                v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+                v.button_styled("out", "−", btn(mut v, false), Msg.ZoomOut)
+                v.button_styled("in", "+", btn(mut v, false), Msg.ZoomIn)
+            }
         }
         divider(mut v, "rule_fx")
         effects(e, mut v)
@@ -40,10 +47,6 @@ priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
         if e.view.tab {
             v.text("help1", "Drag the model to rotate it.", label)
             v.text("help2", "When edits settle, the preview shows the exact export mesh (up to 1.5M triangles).", label)
-            v.row("view_btns", ui.Box { gap: 6.0 }) { mut v =>
-                v.button_styled("reset_view", "Reset view", btn(mut v, false), Msg.ResetView)
-                v.button_styled("below", if e.from_below() { "View from above" } else { "View from below" }, btn(mut v, false), Msg.ViewBelow)
-            }
         } else {
             v.text("help1", "Right-click empty space to add a point (or insert one on the curve).", label)
             v.text("help2", "Right-click a point to make it smooth/corner or delete it. Drag points; select one to drag its handles.", label)

@@ -4,6 +4,8 @@ namespace lathe
 /// The effects: a collapsible section each.
 priv fn effects(e: Editor, mut v: ui.View<Msg>) {
     v.text("h_fx", "Effects", heading_st(mut v))
+    effect(e, mut v, .Hollow, "Hollow") { mut v => hollow_controls(e, mut v) }
+    divider(mut v, "rule_swirl")
     effect(e, mut v, .Swirl, "Swirl creases") { mut v => swirl_controls(e, mut v) }
     divider(mut v, "rule_pat")
     effect(e, mut v, .Pattern, "Surface pattern") { mut v => pattern_controls(e, mut v) }
@@ -27,6 +29,24 @@ priv fn effect(e: Editor, mut v: ui.View<Msg>, s: Section, title: str, controls:
     if !open { return }
     let dim = v.style(ui.Style { opacity: if on { 1.0 } else { 0.45 } })
     v.col("${s.key()}_body", ui.Box { w: .Fill, gap: 8.0, style: dim }) { mut v => controls(mut v) }
+}
+
+/// Rim, thicknesses, and why the shape can't be hollowed (when it can't).
+priv fn hollow_controls(e: Editor, mut v: ui.View<Msg>) {
+    let h = e.profile.hollow
+    if h.enabled && e.info.problem is .Some(Problem.Hollow { issue }) {
+        v.text("issue", issue.message(), text_st(mut v, 12.0, false, HP_ERROR))
+    }
+    num_row(e, mut v, .WallThickness)
+    num_row(e, mut v, .FloorThickness)
+    v.row("rim", chip_row()) { mut v =>
+        v.text("l", "Rim  ", label_st(mut v))
+        chip(mut v, "flat", "Flat", h.rim == .Flat, Msg.SetRim { rim: .Flat })
+        chip(mut v, "rounded", "Rounded", h.rim == .Rounded, Msg.SetRim { rim: .Rounded })
+    }
+    if e.profile.swirl.enabled {
+        switch(mut v, "follow", "Inside follows the creases", h.follow_creases, Msg.SetFollowCreases { on: !h.follow_creases })
+    }
 }
 
 priv fn swirl_controls(e: Editor, mut v: ui.View<Msg>) {

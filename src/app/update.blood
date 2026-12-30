@@ -169,6 +169,8 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetEdge { edge } => e.profile.pattern.edge = edge
         Msg.SetFollowSwirl { on } => e.profile.pattern.follow_swirl = on
         Msg.SetHoleLayout { layout } => e.profile.drainage.layout = layout
+        Msg.SetRim { rim } => e.profile.hollow.rim = rim
+        Msg.SetFollowCreases { on } => e.profile.hollow.follow_creases = on
         Msg.SetChamfer { on } => e.profile.drainage.chamfer = on
         Msg.ViewBelow => e.view.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
         Msg.Quit => {}

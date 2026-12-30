@@ -5,6 +5,7 @@ namespace lathe
 
 @derive(Copy, Eq, Show)
 pub enum Num {
+    WallThickness, FloorThickness,
     Creases, Twist, SwirlDepth, SwirlFadeBottom, SwirlFadeTop,
     Cells, Ratio, Gap, PatternDepth, EdgeWidth, Corner, PatternFadeBottom, PatternFadeTop, Samples,
     HoleDiameter, HoleCount, RingPos, HoleRotation, ChamferSize,
@@ -31,6 +32,8 @@ priv fn spec(key: str, label: str, unit: Unit, min: f64, max: f64, step: f64) ->
 /// Ranges come from the same constants `clamped` uses, so sliders and limits can't disagree.
 pub fn Num.spec(n: Num) -> NumSpec {
     match n {
+        Num.WallThickness => spec("wall", "Wall", .Mm, MIN_WALL_MM, MAX_WALL_MM, 0.1)
+        Num.FloorThickness => spec("floor", "Floor", .Mm, MIN_FLOOR_MM, MAX_FLOOR_MM, 0.1)
         Num.Creases => spec("creases", "Creases", .Count, MIN_CREASES.to_f64(), MAX_CREASES.to_f64(), 1.0)
         Num.Twist => spec("twist", "Twist", .Degrees, -MAX_TWIST_DEG, MAX_TWIST_DEG, 5.0)
         Num.SwirlDepth => spec("depth", "Depth", .Percent, 0.0, 100.0 * MAX_DEPTH, 1.0)
@@ -56,6 +59,8 @@ pub fn Num.spec(n: Num) -> NumSpec {
 /// The setting's value in the profile, in sidebar units.
 pub fn Num.get(n: Num, p: Profile) -> f64 {
     match n {
+        Num.WallThickness => p.hollow.wall_mm
+        Num.FloorThickness => p.hollow.floor_mm
         Num.Creases => p.swirl.creases.to_f64()
         Num.Twist => p.swirl.twist_deg
         Num.SwirlDepth => p.swirl.depth * 100.0
@@ -81,6 +86,8 @@ pub fn Num.get(n: Num, p: Profile) -> f64 {
 /// Stores a value given in sidebar units. Out-of-range values are left to `Profile.clamped`.
 pub fn Num.put(n: Num, mut p: Profile, v: f64) {
     match n {
+        Num.WallThickness => p.hollow.wall_mm = v
+        Num.FloorThickness => p.hollow.floor_mm = v
         Num.Creases => p.swirl.creases = whole(v)
         Num.Twist => p.swirl.twist_deg = v
         Num.SwirlDepth => p.swirl.depth = v / 100.0

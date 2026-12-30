@@ -2,9 +2,9 @@
 namespace lathe
 
 /// Mesh quality in the 3D tab while editing: light enough to rebuild on every step of a slider.
-priv const PREVIEW: Quality = Quality { samples: 16, cell_samples: 8, tris: 60000, pattern_tris: 120000, twist_rings: LIVE_TWIST_RINGS }
+priv const PREVIEW: Quality = Quality { samples: 16, cell_samples: 8, tris: 60000, pattern_tris: 120000, inside_tol: LIVE_INSIDE_TOL_MM, twist_rings: LIVE_TWIST_RINGS }
 /// Mesh quality of a Home card thumbnail (about 150 pt tall).
-priv const THUMB_QUALITY: Quality = Quality { samples: 8, steps: 72, cell_samples: 6, least_cell: 1, tris: THUMB_TRIS, pattern_tris: THUMB_TRIS, twist_rings: 48.0 }
+priv const THUMB_QUALITY: Quality = Quality { samples: 8, steps: 72, cell_samples: 6, least_cell: 1, tris: THUMB_TRIS, pattern_tris: THUMB_TRIS, inside_tol: 0.1, twist_rings: 48.0 }
 /// Most triangles in a Home card thumbnail.
 pub const THUMB_TRIS: u64 = 16000
 

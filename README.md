@@ -4,7 +4,8 @@ Draw a profile curve, revolve it 360° around the y axis, and export a watertigh
 ready for slicing.
 
 - **Draw** the profile with Bézier curves and see the exact solid in 3D.
-- **Add effects:** twisting creases, tiled surface patterns, and drainage holes for planters.
+- **Add effects:** hollow it into a pot, twisting creases, tiled surface patterns, and drainage
+  holes for planters.
 - **Keep a collection** of profiles with 3D thumbnails, and a history of your exports.
 - **Export** from the app or the command line.
 
@@ -37,8 +38,8 @@ moved or deleted are marked *Missing*.
 - Right-click for *Open settings from this export* (the profile exactly as it was exported),
   *Export again* (rewrites the STL from those settings), *Show in Finder* and *Remove from list*.
 
-A new collection starts with three profiles: **Vase**, **Planter** and **Highball glass**. The
-planter and glass are hollow and print as one piece. They're added once, so you can delete them.
+A new collection starts with three profiles: **Vase**, **Planter** and **Highball glass**. All
+are hollow and print as one piece. They're added once, so you can delete them.
 
 ![planter, its base, and the highball glass](examples/defaults.png)
 
@@ -89,8 +90,34 @@ go to the ends. Click the value next to it to type one instead (for example `37`
 
 ![guides on the Profile tab](examples/editor-guides.png)
 
-The Profile tab shows how far effects reach as dashed lines: groove depth inside the curve, and
-pattern depth next to it.
+The Profile tab shows what effects do as dashed lines: the inside of a hollow part, groove depth
+inside the curve, and pattern depth next to it.
+
+### Hollow
+
+Turns the shape into a pot, cup or vase. Draw only the outside; the inner wall, rim and floor
+follow from it.
+
+![hollow in the editor](examples/editor-hollow.png)
+
+| Setting | Range |
+|---|---|
+| Wall | 0.4–10 mm, measured straight through at the thinnest spot |
+| Floor | 0.4–20 mm |
+| Rim | *Flat* or *Rounded* |
+| Inside follows the creases | With a swirl on: grooves inside too, for a lighter wall. Off keeps the inside smooth |
+
+- The top must be open: the curve ends away from the centre line. Shapes with their inner wall
+  already drawn, like the Planter, don't need this effect.
+- Where a neck is too narrow for the cavity, the section says at what height, and export is
+  blocked until it fits.
+- Tiles and grooves cut into the outside don't thin the wall: it is measured behind them.
+- Following steep creases needs a thicker wall between them to keep its thickness.
+- Drainage holes work on any hollowed part with a flat base.
+
+![hollow examples](examples/hollows.png)
+
+*A rounded rim, an inside that follows the creases, and a hollow diamond vase.*
 
 ### Swirl creases
 
@@ -131,7 +158,7 @@ Tiles over the side of the solid.
 | Corner rounding | 0–50% (50% gives round tiles) |
 | Fade at bottom / top | 0–50% of the height |
 | Detail | 6–48 mesh samples per cell (default 12) |
-| Follow swirl twist | With a swirl on, rotate the pattern with it |
+| Follow swirl twist | With a swirl on, rotate the pattern with it. Set the swirl's Depth to 0 for twisted tiles without creases |
 
 - The pattern fades out on flat parts of the curve, such as a flat base.
 - Where the curve folds back on itself, the two walls must be further apart than the pattern
@@ -161,7 +188,7 @@ Round holes straight down through the floor of a hollow part, such as a planter.
 | Rotation | 0–360°, turns the ring |
 | Chamfer | Bevels each hole's bottom edge by 0.1–5 mm, or off |
 
-- The part needs a hollow floor: a flat base and a flat inner floor, both reaching the centre
+- The part needs a floor: turn on **Hollow**, or draw a flat inner floor that reaches the centre
   line (like the Planter default). Holes keep at least 1.2 mm of material to the wall and to
   each other; when they don't fit, the section says why and export is blocked until they do.
 - Holes stay round with a swirl or pattern on the walls.
@@ -212,6 +239,7 @@ edge shared by exactly two triangles) with outward normals; export refuses anyth
 | `vase-flutes.json`, `vase-facets.json`, `vase-creases.json` | Swirl creases |
 | `vase-diamonds.json`, `vase-hex.json` | Surface patterns |
 | `vase-pillow-swirl.json` | A pattern following a swirl |
+| `vase-hollow.json` | The vase, hollowed with a rounded rim |
 | `planter.json` | A hollow planter with drainage holes |
 | `highball.json` | A hollow glass |
 

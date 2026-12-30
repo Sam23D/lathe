@@ -282,3 +282,37 @@ test "random patterned profiles stay closed, outward and unfolded" {
         }
     }
 }
+
+test "a pattern follows the swirl's twist even without creases" {
+    for easing in [Easing.Linear, Easing.EaseInOut] {
+        let swirl = Swirl { enabled: true, depth: 0.0, twist_deg: 90.0, easing }
+        let p = Profile { swirl, pattern: Pattern { enabled: true, follow_swirl: true, samples: 6 }, ..Profile.sample() }
+        let plan = match mesh_plan(p, Quality {}) {
+            .Ok(m) => m
+            .Err(_) => MeshPlan { rings: [], n: 0, swirl, pattern: Pattern {} }
+        }
+        // The same rings, untwisted: each vertex must have turned by the twist at its height.
+        let straight = MeshPlan { rings: plan.rings.clone(), n: plan.n, swirl: Swirl {}, pattern: plan.pattern.clone() }.build()
+        let m = plan.build()
+        assert m.is_closed() && m.verts.len() == straight.verts.len()
+        let off: f64 = 0.0
+        for i in 0..m.verts.len() {
+            let q = straight.verts[i]
+            let (s, c) = std.f64.sin_cos(swirl.twist_at(q.z / 100.0))
+            off = std.f64.max(off, m.verts[i].distance(math.DVec3.new(q.x * c - q.y * s, q.x * s + q.y * c, q.z)))
+        }
+        assert off < 0.000001
+        assert swirl.twist_at(1.0) > 1.57
+    }
+}
+
+test "without creases or a pattern that follows it, a twist changes nothing" {
+    let swirl = Swirl { enabled: true, depth: 0.0, twist_deg: 90.0 }
+    for pattern in [Pattern {}, Pattern { enabled: true, samples: 6 }, Pattern { follow_swirl: true }] {
+        let bare = Profile { pattern, ..Profile.sample() }
+        let a = mesh_of(Profile { swirl, ..bare.clone() })
+        let b = mesh_of(bare)
+        assert a.verts.len() == b.verts.len()
+        for i in 0..a.verts.len() { assert a.verts[i] == b.verts[i] }
+    }
+}

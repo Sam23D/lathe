@@ -15,8 +15,8 @@ test "the default profiles are a vase, a planter and a highball glass, all valid
     }
 }
 
-test "the planter and the glass are hollow: much less material than their filled outline" {
-    for p in [default_profiles()[1].clone(), default_profiles()[2].clone()] {
+test "the defaults are hollow: much less material than their filled outline" {
+    for p in default_profiles() {
         let pts = p.polyline()
         // The same outer silhouette, filled: outer wall points only, closed to the axis.
         let max_r: f64 = 0.0

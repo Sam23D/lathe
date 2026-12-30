@@ -30,6 +30,7 @@ priv fn revolve_body(plan: MeshPlan) -> Mesh {
     let m = Mesh {}
     let (lo, hi) = height_range(pts)
     let pat = plan.pattern.active()
+    let outside = plan.outside().len()
     // Sine and cosine of every column's angle.
     let around: Vec<(f64, f64)> = Vec.with_capacity(n)
     for j in 0..n { around.push(std.f64.sin_cos(column_angle(j, n))) }
@@ -41,7 +42,9 @@ priv fn revolve_body(plan: MeshPlan) -> Mesh {
     for i in 0..pts.len() {
         let p = pts[i]
         ring.push(m.verts.len().to_u32())
-        if on_axis(p) {
+        if i >= outside && plan.inside is .Some(c) && !on_axis(p) {
+            inside_ring(mut m, mut hv, plan, c, i, ring[outside - 1].to_u64(), lo, hi)
+        } else if on_axis(p) {
             m.verts.push(math.DVec3.new(0.0, 0.0, p.y))
             if pat { hv.push(0.0) }
         } else if pat {
@@ -114,10 +117,11 @@ priv struct Wall {
 /// At a floor cut open for holes, the pattern keeps measuring along the whole curve (from the
 /// axis), and the cut ends stay unpatterned like the flat run they were on.
 priv fn Wall.of(plan: MeshPlan) -> Wall {
-    let (arc, factor) = frames(plan.rings, if plan.floor is .Some((f, _)) { f.cut } else { 0.0 })
+    let (arc, factor) = frames(plan.outside(), if plan.floor is .Some((f, _)) { f.cut } else { 0.0 })
     if plan.floor.is_some() {
         let _ = factor.replace(0, 0.0) catch { NotFound => 0.0 }
-        let _ = factor.replace(factor.len() - 1, 0.0) catch { NotFound => 0.0 }
+        // Hollow parts end at the rim here, not at the other side of the floor.
+        if plan.inside.is_none() { let _ = factor.replace(factor.len() - 1, 0.0) catch { NotFound => 0.0 } }
     }
     Wall { arc, factor, lay: plan.pattern.layout(plan.rings) }
 }
@@ -131,14 +135,14 @@ priv const MIN_EDGE_STEPS: f64 = 0.9
 /// One patterned ring: each sample snaps onto nearby tile creases (around, and along the
 /// curve where the ring may move), then moves by the pattern offset and the swirl.
 priv fn patterned_ring(mut m: Mesh, mut hv: Vec<f64>, plan: MeshPlan, wall: Wall, i: u64, lo: f64, hi: f64) {
-    let pts = plan.rings.view_of()
+    let pts = plan.outside()
     let n = plan.n
     let swirl = plan.swirl
     let arc = wall.arc.view_of()
     let p = pts[i]
     let last = pts.len() - 1
     let k = swirl.creases.to_f64()
-    let follow = plan.pattern.follow_swirl && swirl.active()
+    let follow = plan.pattern.follow_swirl && swirl.enabled
     let tile = plan.pattern.tile(wall.lay, p.x)
     let col = 2.0 * std.f64.PI * p.x / n.to_f64()
     let back = if i > 0 { arc[i] - arc[i - 1] } else { 0.0 }
@@ -171,6 +175,36 @@ priv fn patterned_ring(mut m: Mesh, mut hv: Vec<f64>, plan: MeshPlan, wall: Wall
         let (sn, cs) = std.f64.sin_cos(world)
         m.verts.push(math.DVec3.new(r * cs, r * sn, y))
         hv.push(off)
+    }
+}
+
+/// A ring of a hollow part's rim or inner wall. Columns line up with those of the outside's top
+/// ring, which starts at vertex `top_ring`. A smooth inside doesn't twist; one that follows the
+/// creases twists with them.
+priv fn inside_ring(mut m: Mesh, mut hv: Vec<f64>, plan: MeshPlan, c: Inside, i: u64, top_ring: u64, lo: f64, hi: f64) {
+    let p = plan.rings[i]
+    let n = plan.n
+    let k = i - c.first
+    let on_rim = k < c.rim.len()
+    // Rim rings lie between the outside's top ring and the inner wall's.
+    let from = if on_rim { 0 } else { k - c.rim.len() }
+    let r = plan.rings[c.first + c.rim.len() + from].x
+    let follow = !c.scale.is_empty()
+    let t = norm_height(if follow && !on_rim { p.y } else { c.top }, lo, hi)
+    let twist = plan.swirl.twist_at(t)
+    let depth = plan.swirl.depth_at(t)
+    for j in 0..n {
+        let a = column_angle(j, n)
+        let bare = if follow { r * groove_inside(c.scale[from], plan.swirl.multiplier(plan.swirl.creases.to_f64() * a, depth)) } else { r }
+        let (sn, cs) = std.f64.sin_cos(a + twist)
+        let v = math.DVec3.new(bare * cs, bare * sn, p.y)
+        if on_rim {
+            let o = m.verts[top_ring + j]
+            let w = c.rim[k]
+            v = math.DVec3.new(v.x + (o.x - v.x) * w, v.y + (o.y - v.y) * w, p.y)
+        }
+        m.verts.push(v)
+        if plan.pattern.active() { hv.push(if on_rim { hv[top_ring + j] * c.rim[k] } else { 0.0 }) }
     }
 }
 

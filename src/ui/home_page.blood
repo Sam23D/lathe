@@ -127,7 +127,7 @@ priv fn card(e: Editor, i: u64, mut v: ui.View<Msg>) {
         }
         v.text("name", entry.profile.name, text_st(mut v, 13.0, true, HP_TEXT))
         let effects = ""
-        for fx in [(Section.Swirl, "Swirl"), (Section.Pattern, "Pattern"), (Section.Drainage, "Drainage")] {
+        for fx in [(Section.Hollow, "Hollow"), (Section.Swirl, "Swirl"), (Section.Pattern, "Pattern"), (Section.Drainage, "Drainage")] {
             let (section, label) = fx
             if entry.profile.effect_on(section) { effects = "$effects · $label" }
         }

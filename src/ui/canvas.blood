@@ -10,6 +10,9 @@ priv fn stage(e: Editor, mut v: ui.View<Msg>) {
     v.stack("stage", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: frame }) { mut v =>
         v.canvas_static("grid", size) { mut c => paint_grid(e, mut c) }
         v.canvas_static("shape", size) { mut c => paint_shape(e, mut c) }
+        if e.profile.hollow.active() {
+            v.canvas_static("cavity", size) { mut c => paint_cavity(e, mut c) }
+        }
         if e.profile.swirl.active() {
             v.canvas_static("grooves", size) { mut c => paint_grooves(e, mut c) }
         }
@@ -110,14 +113,23 @@ priv fn paint_shape(e: Editor, mut c: ui.canvas.Ctx) {
         let (p0, c1, c2, p1) = p.controls(i)
         c.cubic_bezier(cpt(e.to_screen(p0.x, p0.y)), cpt(e.to_screen(c1.x, c1.y)), cpt(e.to_screen(c2.x, c2.y)), cpt(e.to_screen(p1.x, p1.y)), stroke(2.5, ink))
     }
-    // Cap lines across the full width at ends that are off the axis.
+    // Cap lines across the full width at ends that are off the axis (a hollow part has a rim
+    // and a cavity there, see `paint_cavity`).
     if n >= 2 {
         let a = p.anchors[0]
         let b = p.anchors[n - 1]
         let cap = stroke(1.5, ghost)
-        if a.x > AXIS_EPS { c.line(cpt(e.to_screen(-a.x, a.y)), cpt(e.to_screen(a.x, a.y)), cap) }
-        if b.x > AXIS_EPS { c.line(cpt(e.to_screen(-b.x, b.y)), cpt(e.to_screen(b.x, b.y)), cap) }
+        let open = p.cavity().len() > 0
+        let a_top = a.y > b.y
+        if a.x > AXIS_EPS && !(open && a_top) { c.line(cpt(e.to_screen(-a.x, a.y)), cpt(e.to_screen(a.x, a.y)), cap) }
+        if b.x > AXIS_EPS && !(open && !a_top) { c.line(cpt(e.to_screen(-b.x, b.y)), cpt(e.to_screen(b.x, b.y)), cap) }
     }
+}
+
+/// Dashed line along a hollow part's rim, inner wall and floor.
+priv fn paint_cavity(e: Editor, mut c: ui.canvas.Ctx) {
+    let line = e.profile.cavity()
+    if line.len() > 1 { mirrored_dashes(e, mut c, line, rgba(HP_GOLD, 0.9), 7.0) }
 }
 
 /// Dashed line where the groove bottoms fall (radius × (1 − depth) at each height).

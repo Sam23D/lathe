@@ -3,11 +3,12 @@ namespace lathe
 
 /// The effects, each a collapsible section of the sidebar.
 @derive(Copy, Eq, Show)
-pub enum Section { Swirl, Pattern, Drainage }
+pub enum Section { Hollow, Swirl, Pattern, Drainage }
 
 /// The section's key in the view; its controls are under "<key>_body".
 pub fn Section.key(s: Section) -> str {
     match s {
+        Section.Hollow => "hollow"
         Section.Swirl => "swirl"
         Section.Pattern => "pattern"
         Section.Drainage => "drain"
@@ -17,6 +18,8 @@ pub fn Section.key(s: Section) -> str {
 /// The section a setting's controls are in.
 pub fn Num.section(n: Num) -> Section {
     match n {
+        Num.WallThickness => .Hollow
+        Num.FloorThickness => .Hollow
         Num.Creases => .Swirl
         Num.Twist => .Swirl
         Num.SwirlDepth => .Swirl
@@ -33,6 +36,7 @@ pub fn Num.section(n: Num) -> Section {
 
 pub fn Profile.effect_on(p: Profile, s: Section) -> bool {
     match s {
+        Section.Hollow => p.hollow.enabled
         Section.Swirl => p.swirl.enabled
         Section.Pattern => p.pattern.enabled
         Section.Drainage => p.drainage.enabled
@@ -41,6 +45,7 @@ pub fn Profile.effect_on(p: Profile, s: Section) -> bool {
 
 pub fn Profile.set_effect(mut p: Profile, s: Section, on: bool) {
     match s {
+        Section.Hollow => p.hollow.enabled = on
         Section.Swirl => p.swirl.enabled = on
         Section.Pattern => p.pattern.enabled = on
         Section.Drainage => p.drainage.enabled = on
@@ -50,6 +55,7 @@ pub fn Profile.set_effect(mut p: Profile, s: Section, on: bool) {
 /// Which sections are showing their controls.
 @derive(Copy, Eq, Show)
 pub struct Sections {
+    pub hollow: bool = false
     pub swirl: bool = false
     pub pattern: bool = false
     pub drainage: bool = false
@@ -57,11 +63,12 @@ pub struct Sections {
 
 /// Effects that are on start expanded.
 pub fn Sections.of(p: Profile) -> Sections {
-    Sections { swirl: p.swirl.enabled, pattern: p.pattern.enabled, drainage: p.drainage.enabled }
+    Sections { hollow: p.hollow.enabled, swirl: p.swirl.enabled, pattern: p.pattern.enabled, drainage: p.drainage.enabled }
 }
 
 pub fn Sections.shows(x: Sections, s: Section) -> bool {
     match s {
+        Section.Hollow => x.hollow
         Section.Swirl => x.swirl
         Section.Pattern => x.pattern
         Section.Drainage => x.drainage
@@ -70,6 +77,7 @@ pub fn Sections.shows(x: Sections, s: Section) -> bool {
 
 pub fn Sections.set(mut x: Sections, s: Section, open: bool) {
     match s {
+        Section.Hollow => x.hollow = open
         Section.Swirl => x.swirl = open
         Section.Pattern => x.pattern = open
         Section.Drainage => x.drainage = open

@@ -14,6 +14,8 @@ pub struct Quality {
     pub tris: u64 = NO_LIMIT
     pub pattern_tris: u64 = NO_LIMIT
     pub least_cell: u64 = 2
+    /// How far the inside of a hollow part may be simplified (mm).
+    pub inside_tol: f64 = INSIDE_TOL_MM
     /// Most rings a twist may add.
     pub twist_rings: f64 = EXPORT_TWIST_RINGS
 }
@@ -35,6 +37,13 @@ pub struct MeshPlan {
     pub swirl: Swirl
     pub pattern: Pattern
     pub floor: Option<(Floor, Plan)> = .None
+    /// Where the outside's rings end and the rim and cavity begin, when hollow.
+    pub inside: Option<Inside> = .None
+}
+
+/// The rings of the drawn curve: all of them unless hollow.
+pub fn MeshPlan.outside(m: MeshPlan) -> [math.DVec2] {
+    if m.inside is .Some(c) { m.rings[0..c.first] } else { m.rings.view_of() }
 }
 
 /// Plans the mesh for a profile, or says why it can't be a solid.
@@ -43,14 +52,25 @@ pub struct MeshPlan {
 /// maps (r, θ, h) to (r·m(θ, h), θ + twist(h), h) with m > 0, a one-to-one map of space
 /// that can't make a valid profile's surface run into itself, however deep the creases.
 ///
-/// At preview quality, holes that don't fit are left out instead of refused.
-pub fn mesh_plan(profile: Profile, q: Quality) -> Result<MeshPlan, Problem> {
+/// At preview quality, holes and cavities that don't fit are left out instead of refused.
+pub fn mesh_plan(profile: Profile, quality: Quality) -> Result<MeshPlan, Problem> {
+    let q = quality
     let p = profile.clamped()
     p.samples = std.num.min(p.samples, q.samples)
     p.steps = std.num.min(p.steps, q.steps)
+    // A twist only shows on creases, or on a pattern that follows it.
+    if !p.swirl.active() && !(p.pattern.active() && p.pattern.follow_swirl) { p.swirl.enabled = false }
     let pts = p.polyline()
     if validate(pts) is .Some(problem) { return .Err(problem) }
     let exact = q.tris == NO_LIMIT
+    if p.hollow.active() {
+        pts = p.hollow.outline(pts)
+        // Half of the budget is for the inside.
+        if !exact {
+            q.tris /= 2
+            q.pattern_tris /= 2
+        }
+    }
     let (rings, n) = if p.pattern.active() {
         let sp = std.num.min(p.pattern.samples, q.cell_samples)
         let first = true
@@ -72,11 +92,23 @@ pub fn mesh_plan(profile: Profile, q: Quality) -> Result<MeshPlan, Problem> {
     }
     let kept = trim_near_axis(rings, n)
     let plan = MeshPlan { rings: kept, n, swirl: p.swirl, pattern: p.pattern.clone() }
+    if p.hollow.active() {
+        match p.hollow.add(plan.rings, p.swirl, p.pattern, n, q.twist_rings, q.inside_tol) {
+            .Ok((all, inside)) => {
+                plan.rings = all
+                plan.inside = .Some(inside)
+            }
+            .Err(issue) => if exact { return .Err(.Hollow { issue }) }
+        }
+    }
     if p.drainage.active() {
-        match p.drainage.layout_for(plan.rings, p.swirl, p.pattern) {
+        let scale = if plan.inside is .Some(c) && !c.scale.is_empty() { c.scale[c.scale.len() - 1] } else { 1.0 }
+        match p.drainage.layout_for(plan.rings, p.swirl, p.pattern, scale) {
             .Ok((f, holes)) => {
-                plan.rings = cut_floor(plan.rings, f)
+                let (rings, moved) = cut_floor(plan.rings, f)
+                plan.rings = rings
                 plan.floor = .Some((f, holes))
+                if plan.inside is .Some(c) { plan.inside = .Some(Inside { first: c.first - moved, rim: c.rim.clone(), top: c.top, scale: c.scale.clone() }) }
             }
             .Err(issue) => if exact { return .Err(.Drainage { issue }) }
         }
@@ -176,6 +208,17 @@ priv fn lcm(a: u64, b: u64) -> u64 { a / gcd(a, b) * b }
 /// Unpatterned previews get a multiple of this many columns, so the turntable bands `render`
 /// paints on them follow mesh columns.
 priv const BANDS: u64 = 24
+
+/// A hollow profile's rim, inner wall and floor, from the outside's top edge to the axis; empty
+/// when it isn't hollow or can't be. With creases on both sides, the line runs along the ridges.
+pub fn Profile.cavity(profile: Profile) -> Vec<math.DVec2> {
+    let p = profile.clamped()
+    if !p.hollow.active() || p.polyline().len() < 2 { return [] }
+    match p.hollow.add(p.hollow.outline(p.polyline()), p.swirl, p.pattern, columns(p), LIVE_TWIST_RINGS, LIVE_INSIDE_TOL_MM) {
+        .Ok((rings, inside)) => rings[inside.first - 1..rings.len()].to_vec()
+        .Err(_) => []
+    }
+}
 
 /// The solid for a profile, exactly as exported.
 pub fn solid(p: Profile) -> Result<Mesh, Problem> {

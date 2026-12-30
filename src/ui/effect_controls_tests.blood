@@ -101,3 +101,38 @@ test "controls of an effect that is off can still be set while open" {
     assert e.profile.pattern.cells == 24
     assert !e.profile.pattern.enabled
 }
+
+test "the Hollow section: switch, rim, following creases, and why a shape can't be hollowed" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    let solid_volume = s.info.volume_mm3
+    w.input_with(mut s, .Activate { id: side_id().child("hollow").child("switch").child("on").child("action") }, draw, on)
+    assert s.profile.hollow.enabled && s.sections.hollow
+    assert s.info.problem.is_none() && s.info.volume_mm3 < 0.5 * solid_volume
+    redraw(mut w, s)
+    let body = side_id().child("hollow_body")
+    w.input_with(mut s, .Activate { id: body.child("rim").child("rounded") }, draw, on)
+    assert s.profile.hollow.rim == .Rounded
+    // The creases switch only shows with a swirl.
+    redraw(mut w, s)
+    assert w.rect_of(body.child("follow")).is_none()
+    w.input_with(mut s, .Activate { id: side_id().child("swirl").child("switch").child("on").child("action") }, draw, on)
+    redraw(mut w, s)
+    assert w.rect_of(body.child("follow")).is_some()
+    w.input_with(mut s, .Activate { id: body.child("follow").child("action") }, draw, on)
+    assert s.profile.hollow.follow_creases && s.info.problem.is_none()
+    // The neck is 16 mm wide in radius: no room for a 10 mm wall and deep grooves.
+    s.apply(Msg.SetNum { num: .WallThickness, value: 10.0 })
+    s.apply(Msg.SetNum { num: .SwirlDepth, value: 50.0 })
+    assert s.info.problem is .Some(.Hollow { .. })
+    assert scene_for(s).rect_of(body.child("issue")).is_some()
+    assert export_stl(s.profile).is_err()
+}
+
+test "drainage holes work on a hollowed vase" {
+    let s = Editor.new(Profile { hollow: Hollow { enabled: true }, ..Profile.sample() })
+    let before = s.info.volume_mm3
+    s.apply(Msg.EffectOn { section: .Drainage, on: true })
+    assert s.info.problem.is_none()
+    assert s.info.volume_mm3 < before
+}

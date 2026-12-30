@@ -19,14 +19,14 @@ test "the app's slider steps with clicks and arrow keys" {
 }
 
 test "dragging the app's slider sets the value under the pointer" {
-    let s = Editor.new(Profile { swirl: Swirl { enabled: true, depth: 0.1 }, ..Profile.sample() })
+    let s = Editor.new(Profile { hollow: Hollow { enabled: true }, ..Profile.sample() })
     let w = scene_for(s)
-    let r = w.rect_of(slider_id("depth")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let r = w.rect_of(side_id().child("hollow_body").child("wall").child("action")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     assert r.w > 0.0
-    // Drag to the far right: 50%, the top of the depth range.
+    // Drag to the far right: 10 mm, the top of the range.
     let y = r.y + r.h / 2.0
     w.input_with(mut s, .Down { x: r.x + 20.0, y }, draw, on)
     w.input_with(mut s, .Move { x: r.x + r.w + 40.0, y }, draw, on)
     w.input_with(mut s, .Up { x: r.x + r.w + 40.0, y }, draw, on)
-    assert std.f64.abs(s.profile.swirl.depth - 0.5) < 0.000000001
+    assert std.f64.abs(s.profile.hollow.wall_mm - 10.0) < 0.000000001
 }

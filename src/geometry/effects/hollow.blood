@@ -1,0 +1,334 @@
+/// Hollow: turns the solid inside the curve into a pot, adding a rim, an inner wall and a floor.
+namespace lathe
+
+/// The shape of the top edge.
+@derive(Copy, Eq, Show, std.Json)
+pub enum RimStyle { Flat, Rounded }
+
+/// A cavity inside the drawn shape, open at the top. `wall_mm` is the thickness at the thinnest
+/// spot, measured straight through the wall; the floor is flat and at least `floor_mm` thick.
+/// With a swirl, the inside is smooth, or (`follow_creases`) has the same creases as the outside.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Hollow {
+    pub enabled: bool = false
+    pub wall_mm: f64 = 2.0
+    pub floor_mm: f64 = 3.0
+    pub rim: RimStyle = .Flat
+    pub follow_creases: bool = false
+}
+
+pub const MIN_WALL_MM: f64 = 0.4
+pub const MAX_WALL_MM: f64 = 10.0
+pub const MIN_FLOOR_MM: f64 = 0.4
+pub const MAX_FLOOR_MM: f64 = 20.0
+/// The cavity is at least this wide (radius, mm) all the way down.
+pub const MIN_CAVITY_MM: f64 = 1.0
+/// Steps across a rounded rim.
+priv const RIM_STEPS: u64 = 12
+/// How far simplifying the inner wall may move it (mm): in exports, and in previews.
+pub const INSIDE_TOL_MM: f64 = 0.002
+pub const LIVE_INSIDE_TOL_MM: f64 = 0.03
+
+/// Why a shape can't be hollowed.
+@derive(Copy, Eq, Show)
+pub enum HollowIssue {
+    /// The curve ends on the axis, so there is no opening at the top.
+    ClosedTop
+    /// The floor is as high as the opening.
+    TooShallow
+    /// The cavity would close up near this height.
+    TooNarrow { at_y: f64 }
+}
+
+pub fn HollowIssue.message(i: HollowIssue) -> str {
+    match i {
+        HollowIssue.ClosedTop => "Hollow needs an open top: draw only the outside, ending away from the centre line"
+        HollowIssue.TooShallow => "The floor is as high as the opening: make it thinner"
+        HollowIssue.TooNarrow { at_y } => "Too narrow to hollow near y = ${fmt_mm(at_y)} mm: make the wall thinner or the shape wider there"
+    }
+}
+
+pub fn Hollow.active(h: Hollow) -> bool { h.enabled }
+
+pub fn Hollow.clamped(h: Hollow) -> Hollow {
+    Hollow {
+        wall_mm: clampf(h.wall_mm, MIN_WALL_MM, MAX_WALL_MM)
+        floor_mm: clampf(h.floor_mm, MIN_FLOOR_MM, MAX_FLOOR_MM)
+        ..h
+    }
+}
+
+/// How the rings of a cavity are placed when the mesh is built.
+pub struct Inside {
+    /// The first ring after the outside's top ring.
+    pub first: u64
+    /// Rounded rims: how much of each rim ring is the outside's top ring, the rest being the
+    /// inner wall's top ring.
+    pub rim: Vec<f64> = []
+    /// Height of the outside's top ring.
+    pub top: f64
+    /// Following the creases: for each ring of the inner wall, the outside's radius at that
+    /// height relative to the ring's own, so its grooves are as deep. Empty for a smooth inside.
+    pub scale: Vec<f64> = []
+}
+
+/// Radius multiplier of an inner ring whose outside is `scale` times as wide, where the
+/// outside's is `m`.
+pub fn groove_inside(scale: f64, m: f64) -> f64 { 1.0 - scale * (1.0 - m) }
+
+/// The outside curve ready for hollowing: from the bottom up, starting on the axis.
+pub fn Hollow.outline(h: Hollow, pts: [math.DVec2]) -> Vec<math.DVec2> {
+    let up = upward(pts)
+    if !h.active() || up.len() < 2 || on_axis(up[0]) || on_axis(up[up.len() - 1]) { return if h.active() { up } else { pts.to_vec() } }
+    let out: Vec<math.DVec2> = [math.DVec2.new(0.0, up[0].y)]
+    for q in up { out.push(q) }
+    out
+}
+
+/// Points of the curve from the bottom up, whichever way it was drawn.
+priv fn upward(pts: [math.DVec2]) -> Vec<math.DVec2> {
+    let n = pts.len()
+    if n == 0 || pts[0].y <= pts[n - 1].y { return pts.to_vec() }
+    let out: Vec<math.DVec2> = []
+    for i in 0..n { out.push(pts[n - 1 - i]) }
+    out
+}
+
+/// Adds the rim, inner wall and floor to the outside's rings (see `Hollow.outline`). `n` and
+/// `twist_rings` are as for `Swirl.refine`; `tol` is how far the inner wall may be simplified.
+///
+/// At each height the inner wall sits at the largest radius that keeps a ball of the wall's
+/// thickness inside the material, so it can never cross itself, however tight the outside curves.
+pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Pattern, n: u64, twist_rings: f64, tol: f64) -> Result<(Vec<math.DVec2>, Inside), HollowIssue> {
+    let count = outside.len()
+    let end = outside[count - 1]
+    if on_axis(end) { return .Err(.ClosedTop) }
+    let follow = h.follow_creases && swirl.active()
+    let (lo, hi) = height_range(outside)
+    // The base: everything up to the last point at the lowest height. The rest is wall.
+    let low: u64 = 0
+    for i in 0..count {
+        if outside[i].y <= lo + 0.000001 { low = i }
+    }
+    let base = lo
+    for i in 0..=low { base = std.f64.max(base, outside[i].y) }
+    let floor = base + h.floor_mm
+    if floor >= end.y - MIN_CAVITY_MM { return .Err(.TooShallow) }
+    // The innermost the outside gets at each height, after inset tiles and (unless the inside
+    // follows them) grooves.
+    let factor: Vec<f64> = []
+    if pattern.active() {
+        let (_, f) = frames(outside, 0.0)
+        factor = f
+    }
+    // The mesh is flat between columns. Where the inside's columns can sit between the outside's
+    // (tiles pull columns up to half a step sideways, twisted creases slant them), allow for how
+    // far those flats cut in; elsewhere both sides have the same flats and only the wall shrinks.
+    let half_step = std.f64.PI / n.to_f64()
+    let turning = swirl.enabled && swirl.twist_deg != 0.0
+    let flats = if pattern.active() { std.f64.cos(2.0 * half_step) } else if turning { std.f64.cos(1.5 * half_step) } else { 1.0 }
+    let far: Vec<math.DVec2> = []
+    let near: Vec<math.DVec2> = []
+    for i in low..count {
+        let q = outside[i]
+        let t = norm_height(q.y, lo, hi)
+        let inset = if pattern.active() { std.f64.min(pattern.reach(q.x, factor[i], t), 0.0) } else { 0.0 }
+        let groove = if follow { 1.0 } else { swirl.multiplier(std.f64.PI, swirl.depth_at(t)) }
+        far.push(q)
+        near.push(math.DVec2.new((q.x + inset) * groove * flats, q.y))
+    }
+    let wall = simplify(near, tol / 4.0)
+    let slant = if follow { swirl.slant(far, lo, hi, h.wall_mm) } else { 1.0 }
+    let cavity = Cavity { wall, thick: h.wall_mm * slant / std.f64.cos(half_step) + tol, far: if follow { far.clone() } else { [] }, swirl, lo, hi }
+    let down = match cavity.trace(floor, end.y, tol) {
+        .Ok(pts) => pts
+        .Err(issue) => return .Err(issue)
+    }
+    let out = outside.to_vec()
+    let rim: Vec<f64> = []
+    if h.rim == .Rounded && round_rim(mut out, mut down) {
+        let a = out[out.len() - 1]
+        let b = down[0]
+        for k in 1..RIM_STEPS {
+            let (sn, cs) = std.f64.sin_cos(std.f64.PI * k.to_f64() / RIM_STEPS.to_f64())
+            rim.push((1.0 + cs) / 2.0)
+            out.push(math.DVec2.new(b.x + (a.x - b.x) * (1.0 + cs) / 2.0, a.y + (end.y - a.y) * sn))
+        }
+    }
+    let first = out.len() - rim.len()
+    let walls = if follow { swirl.refine_between(down, lo, hi, n, twist_rings) } else { down }
+    let scale: Vec<f64> = []
+    for q in walls {
+        if follow { scale.push(radius_at(far, q.y) / q.x) }
+        out.push(q)
+    }
+    let foot = walls[walls.len() - 1]
+    if follow { scale.push(radius_at(far, foot.y) / foot.x) }
+    out.push(math.DVec2.new(0.0, foot.y))
+    .Ok((out, Inside { first, rim, top: walls[0].y, scale }))
+}
+
+/// What the cavity must keep clear of.
+priv struct Cavity {
+    wall: Vec<math.DVec2>
+    thick: f64
+    /// When following creases: the ungrooved outside, to see how wide the deepest crease is.
+    far: Vec<math.DVec2>
+    swirl: Swirl
+    lo: f64
+    hi: f64
+}
+
+/// How wide the cavity is at height `z`: its narrowest radius around, given its widest.
+priv fn Cavity.open(c: Cavity, r: f64, z: f64) -> f64 {
+    if c.far.is_empty() { return r }
+    r - radius_at(c.far, z) * (1.0 - c.swirl.multiplier(std.f64.PI, c.swirl.depth_at(norm_height(z, c.lo, c.hi))))
+}
+
+/// The inner wall from height `top` down to the floor. The floor ends up higher than `floor`
+/// where a round or pointed bottom is still too narrow there.
+priv fn Cavity.trace(c: Cavity, floor: f64, top: f64, tol: f64) -> Result<Vec<math.DVec2>, HollowIssue> {
+    let steps = std.num.clamp(((top - floor) / std.f64.min(0.25, c.thick / 8.0)).ceil().to_u64(), 8, 2000)
+    let pts: Vec<math.DVec2> = []
+    let before = -std.f64.MAX
+    for k in 0..=steps {
+        let z = if k == steps { top } else { floor + (top - floor) * k.to_f64() / steps.to_f64() }
+        let q = math.DVec2.new(clear_radius(c.wall, z, c.thick), z)
+        let open = c.open(q.x, z)
+        if open < MIN_CAVITY_MM {
+            // Below a bottom that keeps widening, start higher. Anywhere else it's a neck.
+            if pts.len() > 0 || open < before - 0.000001 { return .Err(.TooNarrow { at_y: z }) }
+            before = open
+            continue
+        }
+        if pts.len() == 0 { pts.push(q) } else { c.climb(mut pts, q) }
+    }
+    if pts.len() < 2 { return .Err(.TooNarrow { at_y: top }) }
+    let smooth = simplify(pts, tol)
+    let down: Vec<math.DVec2> = []
+    for i in 0..smooth.len() { down.push(smooth[smooth.len() - 1 - i]) }
+    .Ok(down)
+}
+
+/// Adds `to` after the last point, with points between them where the wall runs sideways (under
+/// or over a shoulder), so it keeps its distance there.
+priv fn Cavity.climb(c: Cavity, mut pts: Vec<math.DVec2>, to: math.DVec2) {
+    let from = pts[pts.len() - 1]
+    if std.f64.abs(to.x - from.x) > c.thick / 10.0 && to.y - from.y > 0.001 {
+        let z = (from.y + to.y) / 2.0
+        c.climb(mut pts, math.DVec2.new(clear_radius(c.wall, z, c.thick), z))
+        c.climb(mut pts, to)
+        return
+    }
+    pts.push(to)
+}
+
+/// The largest radius at height `z` that stays `thick` away from the wall, with nothing in the
+/// way between it and the axis.
+pub fn clear_radius(wall: [math.DVec2], z: f64, thick: f64) -> f64 {
+    let best = std.f64.MAX
+    for i in 0..wall.len() {
+        let a = wall[i]
+        let dy = a.y - z
+        if std.f64.abs(dy) < thick { best = std.f64.min(best, a.x - std.f64.sqrt(thick * thick - dy * dy)) }
+        if i + 1 == wall.len() { break }
+        let ex = wall[i + 1].x - a.x
+        let ey = wall[i + 1].y - a.y
+        if std.f64.abs(ey) < 0.000000001 { continue }
+        // The line `thick` inside this piece, where its nearest point is on the piece itself.
+        let len = std.f64.hypot(ex, ey)
+        let r = a.x + ex * (z - a.y) / ey - thick * len / std.f64.abs(ey)
+        let along = ((r - a.x) * ex + (z - a.y) * ey) / (len * len)
+        if along >= 0.0 && along <= 1.0 { best = std.f64.min(best, r) }
+    }
+    best
+}
+
+/// The wall's widest radius at height `z`.
+priv fn radius_at(wall: [math.DVec2], z: f64) -> f64 {
+    let r: f64 = 0.0
+    for i in 1..wall.len() {
+        let a = wall[i - 1]
+        let b = wall[i]
+        if z < std.f64.min(a.y, b.y) - 0.000000001 || z > std.f64.max(a.y, b.y) + 0.000000001 { continue }
+        let t = if std.f64.abs(b.y - a.y) < 0.000000001 { if a.x > b.x { 0.0 } else { 1.0 } } else { clampf((z - a.y) / (b.y - a.y), 0.0, 1.0) }
+        r = std.f64.max(r, a.x + (b.x - a.x) * t)
+    }
+    r
+}
+
+/// Cuts the tops of the outside (`out`, from the bottom up) and the inner wall (`down`, from the
+/// rim down) level, half a wall's width below the rim, to make room for a round one. Less where
+/// the outside flares, so its width hardly changes; false (a flat rim) where it doesn't rise.
+priv fn round_rim(mut out: Vec<math.DVec2>, mut down: Vec<math.DVec2>) -> bool {
+    let end = out[out.len() - 1]
+    let half = (end.x - down[0].x) / 2.0
+    let drop = std.f64.min(half, (end.y - down[down.len() - 1].y) / 4.0)
+    // Go down the outside until it has dropped, or moved sideways, far enough.
+    let at = out.len() - 1
+    let cut = end
+    loop {
+        if at == 0 || out[at - 1].y >= out[at].y { break }
+        let a = out[at]
+        let b = out[at - 1]
+        let limit = if b.x < a.x { end.x - half } else { end.x + half }
+        let by_side = if std.f64.abs(b.x - a.x) > 0.000000001 { (a.x - limit) / (a.x - b.x) } else { 2.0 }
+        let t = std.f64.min((a.y - (end.y - drop)) / (a.y - b.y), by_side)
+        cut = a.lerp(b, clampf(t, 0.0, 1.0))
+        if t < 1.0 { break }
+        at -= 1
+    }
+    if end.y - cut.y < 0.01 { return false }
+    let kept: Vec<math.DVec2> = []
+    for i in 0..at { kept.push(out[i]) }
+    if kept.len() == 0 || kept[kept.len() - 1].distance(cut) > 0.000001 { kept.push(cut) }
+    let rest: Vec<math.DVec2> = []
+    for i in 1..down.len() {
+        let a = down[i - 1]
+        let b = down[i]
+        if b.y >= cut.y - 0.000001 { continue }
+        if rest.len() == 0 { rest.push(math.DVec2.new(a.lerp(b, (a.y - cut.y) / (a.y - b.y)).x, cut.y)) }
+        rest.push(b)
+    }
+    out = kept
+    down = rest
+    true
+}
+
+/// The polyline with points dropped where that moves it by at most `tol` (Douglas–Peucker).
+priv fn simplify(pts: [math.DVec2], tol: f64) -> Vec<math.DVec2> {
+    let n = pts.len()
+    if n < 3 { return pts.to_vec() }
+    let keep = Vec.filled(n, false)
+    let _ = keep.replace(0, true) catch { NotFound => false }
+    let _ = keep.replace(n - 1, true) catch { NotFound => false }
+    let spans: Vec<(u64, u64)> = [(0, n - 1)]
+    loop {
+        let .Some(span) = (try spans.pop()).ok() else { break }
+        let (i, j) = span
+        let a = pts[i]
+        let ab = pts[j].sub(a)
+        let l2 = ab.length_sq()
+        let worst = tol
+        let at: u64 = 0
+        for k in (i + 1)..j {
+            let ap = pts[k].sub(a)
+            let t = if l2 > 0.0 { clampf(ap.dot(ab) / l2, 0.0, 1.0) } else { 0.0 }
+            let d = ap.sub(ab.scale(t)).length()
+            if d > worst {
+                worst = d
+                at = k
+            }
+        }
+        if at > 0 {
+            let _ = keep.replace(at, true) catch { NotFound => false }
+            spans.push((i, at))
+            spans.push((at, j))
+        }
+    }
+    let out: Vec<math.DVec2> = []
+    for i in 0..n {
+        if keep[i] { out.push(pts[i]) }
+    }
+    out
+}

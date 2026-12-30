@@ -74,6 +74,9 @@ pub enum Msg {
     SetInvert { on: bool }
     SetEdge { edge: EdgeProfile }
     SetFollowSwirl { on: bool }
+    /// Hollow settings.
+    SetRim { rim: RimStyle }
+    SetFollowCreases { on: bool }
     /// Drainage settings.
     SetHoleLayout { layout: HoleLayout }
     SetChamfer { on: bool }
