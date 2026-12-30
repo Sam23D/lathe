@@ -1,0 +1,23 @@
+namespace lathe
+
+test "the editor draws both tabs with every swirl shape" {
+    for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
+        let s = Editor.new(Profile { swirl: Swirl { enabled: true, shape, twist_deg: 270.0, depth: 0.3, fade_top: 0.2 }, ..Profile.sample() })
+        let w = scene_for(s)
+        assert w.node_count() > 0
+        s.apply(Msg.ShowTab { preview: true })
+        redraw(mut w, s)
+        assert s.view.light.is_some()
+    }
+}
+
+test "the editor draws both tabs with each pattern shape" {
+    for shape in [PatternShape.Diamonds, PatternShape.Hexagons] {
+        let s = Editor.new(Profile { pattern: Pattern { enabled: true, shape, relief: .Inset }, swirl: Swirl { enabled: true }, ..Profile.sample() })
+        let w = scene_for(s)
+        assert w.node_count() > 0
+        s.apply(Msg.ShowTab { preview: true })
+        redraw(mut w, s)
+        assert s.view.light.is_some()
+    }
+}

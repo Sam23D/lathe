@@ -1,12 +1,5 @@
 namespace lathe
 
-priv fn editor() -> Editor { Editor.new(Profile.sample()) }
-
-priv fn screen_of(e: Editor, i: u64) -> math.DVec2 {
-    let a = e.profile.anchors[i]
-    e.to_screen(a.x, a.y)
-}
-
 test "screen and world transforms invert each other" {
     let e = editor()
     let s = e.to_screen(12.5, 40.0)
@@ -67,52 +60,12 @@ test "dragging a smooth point's handle mirrors the other one" {
     assert std.f64.abs(b.in_dy) < 0.01
 }
 
-test "smooth/corner toggle and delete" {
-    let e = editor()
-    let s = screen_of(e, 1)
-    e.apply(Msg.Press { x: s.x.to_f32(), y: s.y.to_f32() })
-    e.apply(Msg.Release)
-    e.apply(Msg.ToggleSmooth)
-    let a = e.profile.anchors[1]
-    assert a.smooth
-    // Handles point along prev -> next and opposite each other.
-    assert a.in_dx * a.out_dx + a.in_dy * a.out_dy < 0.0
-    e.apply(Msg.ToggleSmooth)
-    assert !e.profile.anchors[1].smooth
-    assert e.profile.anchors[1].out_dx == 0.0
-    e.apply(Msg.DeletePoint)
-    assert e.profile.anchors.len() == 4
-    assert e.sel.is_none()
-}
-
-test "steps double and halve within limits" {
-    let e = editor()
-    e.apply(Msg.StepsUp)
-    assert e.profile.steps == 256
-    for _ in 0..5 { e.apply(Msg.StepsUp) }
-    assert e.profile.steps == 512
-    for _ in 0..10 { e.apply(Msg.StepsDown) }
-    assert e.profile.steps == 16
-}
-
-test "export asks main for file work only when the profile is valid" {
-    let e = editor()
-    e.apply(Msg.Export)
-    assert e.pending == .Export
-    let bad = Editor.new(Profile { anchors: [Anchor { x: 10.0, y: 0.0 }] })
-    bad.apply(Msg.Export)
-    assert bad.pending == .Nothing
-    assert bad.status.error
-}
-
-test "profile JSON round-trips" {
-    let p = Profile.sample()
-    let back = std.json.decode<Profile>(std.json.encode(p))?
-    assert back == p
-}
-
-test "grid step keeps lines apart" {
-    assert grid_step(4.5) == 10.0
-    assert grid_step(20.0) == 5.0
-    assert grid_step(1.0) == 50.0
+test "opening a tall profile zooms out so all of it fits; small ones keep the standard zoom" {
+    let e = Editor.new(Profile.sample())
+    e.open("Highball glass", default_profiles()[2].clone())
+    assert e.scale < DEFAULT_SCALE
+    let top = e.to_screen(34.0, 151.2)
+    assert top.y >= 0.0 && top.x <= CANVAS_W.to_f64()
+    e.open("Vase", default_profiles()[0].clone())
+    assert e.scale == DEFAULT_SCALE
 }

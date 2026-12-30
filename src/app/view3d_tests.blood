@@ -4,6 +4,18 @@ priv fn patterned(samples: u64) -> Editor {
     Editor.new(Profile { pattern: Pattern { enabled: true, samples }, ..Profile.sample() })
 }
 
+test "View from below looks up at the base and toggles back" {
+    let s = planter_editor()
+    s.apply(Msg.ShowTab { preview: true })
+    s.apply(Msg.ViewBelow)
+    assert s.from_below()
+    assert s.view.orbit.pitch == BELOW_PITCH
+    let w = scene_for(s)
+    w.input_with(mut s, .Activate { id: side_id().child("view_btns").child("below") }, draw, on)
+    assert !s.from_below()
+    assert s.view.orbit.pitch == Orbit {}.pitch
+}
+
 test "opening the 3D tab shows the light preview and asks for the full one" {
     let e = patterned(12)
     e.apply(Msg.ShowTab { preview: true })
@@ -85,12 +97,45 @@ test "on the Profile tab, sizes are estimated while editing and exact once edits
     for v in [Editor.new(Profile.sample()), patterned(12)] { assert v.info.exact && !v.wants_full() }
 }
 
-test "a mesh too large to export is refused before it is built" {
-    let p = Profile { pattern: Pattern { enabled: true, cells: 96, samples: 48 }, ..Profile.sample() }
-    let info = measure(p)
-    assert info.problem is .Some(.TooDetailed { .. })
-    // The shape still previews.
-    let e = Editor.new(p.clone())
+test "orbit drags rotate from where the drag started and clamp the tilt" {
+    let e = Editor.new(Profile.sample())
     e.apply(Msg.ShowTab { preview: true })
     assert e.view.light.is_some()
+    let start = e.view.orbit
+    e.apply(Msg.Orbit { dx: 0.0, dy: 0.0, start: true })
+    e.apply(Msg.Orbit { dx: 100.0, dy: 0.0, start: false })
+    assert std.f64.abs(e.view.orbit.yaw - (start.yaw + 1.0)) < 0.000001
+    e.apply(Msg.Orbit { dx: 100.0, dy: 10000.0, start: false })
+    assert e.view.orbit.pitch == 1.45
+    e.apply(Msg.ResetView)
+    assert e.view.orbit == Orbit {}
+}
+
+test "the preview is rebuilt lazily, only when the 3D tab shows a changed profile" {
+    let e = Editor.new(Profile.sample())
+    assert e.view.light.is_none()
+    e.apply(Msg.ShowTab { preview: true })
+    let first = (e.view.light ?? Preview {}).mesh.tris.len()
+    e.apply(Msg.ShowTab { preview: false })
+    e.apply(Msg.StepsDown)
+    assert e.view.light_stale
+    e.apply(Msg.ShowTab { preview: true })
+    assert !e.view.light_stale
+    assert (e.view.light ?? Preview {}).mesh.tris.len() < first
+}
+
+test "going Home stops drawing the hidden 3D view" {
+    let e = Editor.new(Profile { steps: 24, samples: 4, ..Profile.sample() })
+    e.apply(Msg.ShowTab { preview: true })
+    assert e.view.shot.len() > 0
+    e.saved = e.profile.clone()
+    e.file = "x"
+    e.apply(Msg.GoHome)
+    assert e.screen == .Home
+    assert !e.view.tab
+    // Nothing on Home may repaint it.
+    e.view.shot = []
+    e.apply(Msg.SearchText { text: "v" })
+    e.apply(Msg.Spin)
+    assert e.view.shot.is_empty()
 }

@@ -1,0 +1,55 @@
+namespace lathe
+
+test "the title renames the profile and marks it Edited" {
+    let e = Editor.new(Profile.sample())
+    e.saved_as("part")
+    e.apply(Msg.BeginEdit { field: .Name })
+    assert typed_text(e) == "part"
+    e.apply(Msg.EditText { text: "Tall vase" })
+    e.apply(Msg.CommitEdit)
+    assert e.profile.name == "Tall vase"
+    assert e.dirty()
+    // An empty name isn't accepted.
+    e.apply(Msg.BeginEdit { field: .Name })
+    e.apply(Msg.EditText { text: "" })
+    e.apply(Msg.CommitEdit)
+    assert edit_failed(e)
+    assert e.profile.name == "Tall vase"
+}
+
+test "clicking Save as in the toolbar opens the dialog with its name box" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("save_as") }, draw, on)
+    assert s.dialog is .SaveAs { .. }
+    redraw(mut w, s)
+    let panel = ui.key("root").child("dialog").child("center").child("panel")
+    assert w.control(panel.child("buttons").child("confirm")).is_some()
+    w.input_with(mut s, .Activate { id: panel.child("buttons").child("cancel") }, draw, on)
+    assert s.dialog == .None
+}
+
+test "the Home button in the editor goes back" {
+    let s = on_home()
+    s.apply(Msg.OpenProfile { index: 0 })
+    let w = scene_for(s)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("home") }, draw, on)
+    assert s.screen == .Home
+}
+
+test "toolbar tab buttons switch tabs" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("tabs").child("preview") }, draw, on)
+    assert s.view.tab
+    redraw(mut w, s)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("tabs").child("profile") }, draw, on)
+    assert !s.view.tab
+}
+
+test "toolbar export button requests an export" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("export") }, draw, on)
+    assert s.pending == .Export
+}

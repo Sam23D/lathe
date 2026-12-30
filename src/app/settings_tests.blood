@@ -8,6 +8,64 @@ priv fn all_nums() -> Vec<Num> {
     ]
 }
 
+test "effect messages update the swirl, rounded and clamped" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.EffectOn { section: .Swirl, on: true })
+    assert e.profile.swirl.enabled
+    e.apply(Msg.SetNum { num: .Creases, value: 11.6 })
+    assert e.profile.swirl.creases == 12
+    e.apply(Msg.SetNum { num: .Creases, value: 500.0 })
+    assert e.profile.swirl.creases == 64
+    e.apply(Msg.SetNum { num: .Twist, value: 92.4 })
+    assert e.profile.swirl.twist_deg == 90.0
+    e.apply(Msg.SetNum { num: .Twist, value: -2000.0 })
+    assert e.profile.swirl.twist_deg == -720.0
+    e.apply(Msg.SetNum { num: .SwirlDepth, value: 12.4 })
+    assert std.f64.abs(e.profile.swirl.depth - 0.12) < 0.000000001
+    e.apply(Msg.SetNum { num: .SwirlDepth, value: 90.0 })
+    assert e.profile.swirl.depth == 0.5
+    e.apply(Msg.SetNum { num: .SwirlFadeBottom, value: 20.0 })
+    e.apply(Msg.SetNum { num: .SwirlFadeTop, value: 70.0 })
+    assert std.f64.abs(e.profile.swirl.fade_bottom - 0.2) < 0.000000001
+    assert e.profile.swirl.fade_top == 0.5
+    e.apply(Msg.SetShape { shape: .Facets })
+    e.apply(Msg.SetEasing { easing: .EaseInOut })
+    assert e.profile.swirl.shape == .Facets
+    assert e.profile.swirl.easing == .EaseInOut
+}
+
+test "pattern messages update the settings, rounded and clamped" {
+    // Settings change while the pattern is off (cheap), then it is switched on.
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.SetNum { num: .Cells, value: 20.4 })
+    assert e.profile.pattern.cells == 20
+    e.apply(Msg.SetNum { num: .Cells, value: 500.0 })
+    assert e.profile.pattern.cells == 96
+    e.apply(Msg.SetNum { num: .Ratio, value: 1.234 })
+    assert std.f64.abs(e.profile.pattern.ratio - 1.25) < 0.000000001
+    e.apply(Msg.SetNum { num: .Gap, value: 0.76 })
+    assert std.f64.abs(e.profile.pattern.gap_mm - 0.8) < 0.000000001
+    e.apply(Msg.SetNum { num: .PatternDepth, value: 9.0 })
+    assert e.profile.pattern.depth_mm == 5.0
+    e.apply(Msg.SetNum { num: .Corner, value: 30.0 })
+    assert std.f64.abs(e.profile.pattern.corner - 0.3) < 0.000000001
+    e.apply(Msg.SetNum { num: .Samples, value: 3.0 })
+    assert e.profile.pattern.samples == 6
+    e.apply(Msg.SetRelief { relief: .Inset })
+    e.apply(Msg.SetInvert { on: true })
+    e.apply(Msg.SetEdge { edge: .Pillow })
+    e.apply(Msg.SetFollowSwirl { on: true })
+    let p = e.profile.pattern
+    assert p.relief == .Inset && p.invert && p.edge == .Pillow && p.follow_swirl
+    e.apply(Msg.SetPatternShape { shape: .Hexagons })
+    assert e.profile.pattern.shape == .Hexagons
+    assert e.profile.pattern.ratio == 1.15
+    e.apply(Msg.SetNum { num: .Cells, value: 8.0 })
+    e.apply(Msg.EffectOn { section: .Pattern, on: true })
+    assert e.profile.pattern.enabled
+    assert e.info.triangles > 0
+}
+
 test "every setting stores what it is given, across its slider's whole range" {
     for n in all_nums() {
         let s = n.spec()
@@ -45,20 +103,4 @@ test "values read with their unit" {
     assert Unit.Ratio.show(1.5) == "1.50"
     assert num_text(-0.001) == "0"
     assert num_text(0.29999999999999999) == "0.3"
-}
-
-test "in a bigger window, a Home menu opens at the pointer instead of the old window's edge" {
-    let s = Editor.new(Profile.sample())
-    s.screen = .Home
-    s.home.entries = [Entry { file: "A", profile: Profile.sample() }]
-    s.apply(Msg.HomeContext { target: .Profile { index: 0 }, x: 1200.0, y: 800.0 })
-    let w = ui.Scene.open<Msg>(2048, 1600.0, 1100.0)
-    redraw(mut w, s)
-    let menu = w.rect_of(ui.key("root").child("home_menu").child("place").child("menu")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    assert std.f32.abs(menu.x - 1202.0) < 1.0 && std.f32.abs(menu.y - 802.0) < 1.0
-    // Near the corner it moves back inside.
-    s.apply(Msg.HomeContext { target: .Profile { index: 0 }, x: 1590.0, y: 1090.0 })
-    redraw(mut w, s)
-    let r = w.rect_of(ui.key("root").child("home_menu").child("place").child("menu")) ?? ui.Rect { x: 9999.0, y: 0.0, w: 0.0, h: 0.0 }
-    assert r.x + r.w <= 1600.0 && r.y + r.h <= 1100.0
 }

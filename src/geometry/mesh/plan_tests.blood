@@ -1,0 +1,32 @@
+namespace lathe
+
+test "rings beside the axis never get tighter than the minimum vertex gap" {
+    // The sample vase eases out of the axis: its first base samples are a fraction of a mm out.
+    for samples in [12u64, 48] {
+        let p = Profile { pattern: Pattern { enabled: true, samples }, ..Profile.sample() }
+        let (rings, n) = rings_of(p)
+        for q in rings {
+            if !on_axis(q) { assert 2.0 * std.f64.PI * q.x / n.to_f64() >= MIN_RING_GAP_MM }
+        }
+        assert measure(p).triangles == mesh_of(p).tris.len()
+    }
+}
+
+test "finer detail adds rings where the part narrows, none on flat parts" {
+    let p = Profile { pattern: Pattern { enabled: true }, ..Profile.sample() }
+    let lay = p.pattern.layout(p.polyline())
+    assert p.pattern.ring_scale(lay, lay.w_ref * 16.0 / (2.0 * std.f64.PI)) == 1.0
+    assert p.pattern.ring_scale(lay, 0.0) == 0.25
+    let flat = [math.DVec2.new(0.0, 0.0), math.DVec2.new(30.0, 0.0)]
+    assert p.pattern.refine(lay, flat).len() == 2
+}
+
+test "a mesh too large to export is refused before it is built" {
+    let p = Profile { pattern: Pattern { enabled: true, cells: 96, samples: 48 }, ..Profile.sample() }
+    let info = measure(p)
+    assert info.problem is .Some(.TooDetailed { .. })
+    // The shape still previews.
+    let e = Editor.new(p.clone())
+    e.apply(Msg.ShowTab { preview: true })
+    assert e.view.light.is_some()
+}

@@ -1,0 +1,166 @@
+namespace lathe
+
+test "Save goes to the profile's file; a never-saved profile saves as new" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.Save)
+    assert e.pending == .Save { as_new: true }
+    e.saved_as("part")
+    e.apply(Msg.Save)
+    assert e.pending == .Save { as_new: false }
+}
+
+test "Export again rewrites a missing STL from the settings it was made with" {
+    provide { Files } {
+        let dir = scratch("reexport")
+        let stl = std.path.join(dir, "old.stl")
+        let settings = Profile { name: "Old", steps: 48, ..Profile.sample() }
+        let idx = LibraryIndex {}
+        idx.record(ExportRecord { path: stl.clone(), name: "Old", at: 1, settings: settings.clone() })
+        let _ = save_index(dir, idx)
+        let e = Editor.new(Profile.sample())
+        e.pending = .LoadHome
+        let _ = do_pending(mut e, dir)
+        assert e.home.exports[0].missing
+        e.pending = .Reexport { index: 0 }
+        let _ = do_pending(mut e, dir)
+        assert !e.status.error
+        assert !e.home.exports[0].missing
+        let want = match export_stl(settings) {
+            .Ok(b) => b.len()
+            .Err(_) => 0
+        }
+        assert Files.size(std.bytes.of_str(stl)) == want.to_i64()
+        assert e.home.exports[0].rec.at > 1
+        assert e.home.exports[0].rec.triangles == measure(settings).triangles
+        cleanup(dir)
+    }
+}
+
+test "Export again into a folder that is gone says so" {
+    provide { Files } {
+        let dir = scratch("reexport2")
+        let idx = LibraryIndex {}
+        idx.record(ExportRecord { path: "/nonexistent-lathe-folder/x.stl", name: "X", settings: Profile.sample() })
+        let _ = save_index(dir, idx)
+        let e = Editor.new(Profile.sample())
+        e.pending = .LoadHome
+        let _ = do_pending(mut e, dir)
+        e.pending = .Reexport { index: 0 }
+        let _ = do_pending(mut e, dir)
+        assert e.status.error
+        assert e.status.text.contains("no longer exists")
+        cleanup(dir)
+    }
+}
+
+test "Home's rename, duplicate and remove-from-list change the collection on disk" {
+    provide { Files } {
+        let dir = scratch("home")
+        let _ = save_profile(dir, "", Profile { name: "Vase", ..Profile.sample() })
+        let _ = save_profile(dir, "", Profile { name: "Bowl", ..Profile.sample() })
+        let idx = LibraryIndex {}
+        idx.record(ExportRecord { path: "/nowhere/a.stl", profile_file: "Vase", name: "Vase" })
+        let _ = save_index(dir, idx)
+
+        let e = Editor.new(Profile.sample())
+        e.pending = .LoadHome
+        let _ = do_pending(mut e, dir)
+        assert e.home.entries.len() == 2
+        assert e.home.exports.len() == 1
+        assert e.home.exports[0].missing
+
+        // Rename the open profile: its file moves and the editor follows.
+        e.open("Vase", e.home.entries[0].profile)
+        if e.home.entries[0].file != "Vase" { e.open("Vase", e.home.entries[1].profile) }
+        e.pending = .Rename { file: "Vase", name: "Tall vase" }
+        let _ = do_pending(mut e, dir)
+        let stems = profile_stems(dir)
+        assert stems.contains("Tall vase") && !stems.contains("Vase")
+        assert e.file == "Tall vase"
+        assert e.profile.name == "Tall vase"
+        assert !e.dirty()
+
+        e.pending = .Duplicate { file: "Bowl" }
+        let _ = do_pending(mut e, dir)
+        assert profile_stems(dir).contains("Bowl copy")
+        assert e.home.entries.len() == 3
+
+        e.pending = .RemoveExport { path: "/nowhere/a.stl" }
+        let _ = do_pending(mut e, dir)
+        assert e.home.exports.is_empty()
+        assert load_index(dir).exports.is_empty()
+        cleanup(dir)
+    }
+}
+
+test "removing an export from the list keeps the rest of library.json" {
+    provide { Files } {
+        let dir = scratch("remove_export")
+        let _ = seed_defaults(dir)
+        let _ = Files.remove(std.bytes.of_str(profile_path(dir, "Planter")))
+        let idx = load_index(dir)
+        idx.record(ExportRecord { path: "/a.stl", name: "A" })
+        idx.record(ExportRecord { path: "/b.stl", name: "B" })
+        let _ = save_index(dir, idx)
+        let e = Editor.new(Profile.sample())
+        e.pending = .RemoveExport { path: "/a.stl" }
+        let _ = do_pending(mut e, dir)
+        let after = load_index(dir)
+        assert after.exports.len() == 1
+        assert after.exports[0].path == "/b.stl"
+        assert after.seeded
+        // So a default the user deleted stays deleted on the next launch.
+        assert seed_defaults(dir) == 0
+        assert !profile_stems(dir).contains("Planter")
+        cleanup(dir)
+    }
+}
+
+test "an export writes the mesh on screen, and it is exactly the exported file" {
+    provide { Files } {
+        let dir = scratch("export")
+        let e = Editor.new(default_profiles()[1].clone())
+        e.apply(Msg.ShowTab { preview: true })
+        e.apply(Msg.Refine { gen: e.view.gen })
+        assert e.view.full.is_some()
+        let path = std.path.join(dir, "Pot 1.stl")
+        e.apply(Msg.WriteExport { path: path.clone() })
+        assert do_pending(mut e, dir).is_none()
+        assert !e.status.error
+        let want = match export_stl(e.profile) {
+            .Ok(b) => b
+            .Err(_) => std.bytes.Bytes.with_capacity(0)
+        }
+        let got = match e.stl() {
+            .Ok(b) => b
+            .Err(_) => std.bytes.Bytes.with_capacity(0)
+        }
+        assert want.len() > 84 && got.view_of() == want.view_of()
+        assert Files.size(std.bytes.of_str(path)) == want.len().to_i64()
+        let rec = load_index(dir).exports[0].clone()
+        assert rec.path == path && rec.triangles == e.info.triangles && rec.bytes == want.len()
+        assert e.export_dir == dir
+        // After an edit the mesh on screen is stale: the export follows the profile.
+        e.apply(Msg.EffectOn { section: .Drainage, on: false })
+        assert e.stl().is_ok()
+        assert (match e.stl() { .Ok(b) => b.len(), .Err(_) => 0 }) != want.len()
+        cleanup(dir)
+    }
+}
+
+test "Save in the unsaved-changes prompt saves the file, then shows Home with it" {
+    provide { Files } {
+        let dir = scratch("save_home")
+        let e = Editor.new(Profile { name: "Pot", ..Profile.sample() })
+        e.apply(Msg.StepsUp)
+        e.apply(Msg.GoHome)
+        assert e.dialog == .Unsaved { next: .Home }
+        e.apply(Msg.DialogConfirm)
+        let _ = do_pending(mut e, dir)
+        assert e.screen == .Home
+        assert e.home.entries.len() == 1
+        assert e.home.entries[0].profile.steps == 256
+        assert e.pending == .Nothing
+        cleanup(dir)
+    }
+}

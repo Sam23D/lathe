@@ -1,0 +1,33 @@
+namespace lathe
+
+test "a new collection gets the defaults once; deleting one doesn't bring it back" {
+    provide { Files } {
+        let dir = scratch("seed")
+        assert seed_defaults(dir) == 3
+        let stems = profile_stems(dir)
+        assert stems.contains("Vase") && stems.contains("Planter") && stems.contains("Highball glass")
+        assert seed_defaults(dir) == 0
+        let _ = Files.remove(std.bytes.of_str(profile_path(dir, "Planter")))
+        assert seed_defaults(dir) == 0
+        assert !profile_stems(dir).contains("Planter")
+        cleanup(dir)
+    }
+}
+
+test "an existing collection gets the defaults whose names are free, keeping its own" {
+    provide { Files } {
+        let dir = scratch("seed2")
+        let mine = Profile { name: "vase", steps: 64, ..Profile.sample() }
+        let _ = save_profile(dir, "", mine)
+        // A library.json from before seeding existed (no `seeded` field).
+        let _ = write_text(index_path(dir), r#"{"version":1,"exports":[]}"#)
+        assert seed_defaults(dir) == 2
+        let entries = load_entries(dir)
+        assert entries.len() == 3
+        for e in entries {
+            if e.file == "vase" { assert e.profile == mine }
+        }
+        assert load_index(dir).seeded
+        cleanup(dir)
+    }
+}

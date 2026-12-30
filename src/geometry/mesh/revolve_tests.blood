@@ -1,9 +1,5 @@
 namespace lathe
 
-// --- test oracles ---------------------------------------------------------------------
-
-priv fn revolve(pts: [math.DVec2], steps: u64) -> Mesh { MeshPlan { rings: pts.to_vec(), n: steps, swirl: Swirl {}, pattern: Pattern {} }.build() }
-
 /// Exact volume of revolving the closed outline 360° around the y axis, via Pappus'
 /// theorem: V = 2π · (area · centroid distance) = 2π · |∬ x dA|.
 priv fn pappus_volume(ring: [math.DVec2]) -> f64 {
@@ -24,8 +20,6 @@ priv fn faceted_volume(exact: f64, steps: u64) -> f64 {
     let n = steps.to_f64()
     exact * n * std.f64.sin(2.0 * std.f64.PI / n) / (2.0 * std.f64.PI)
 }
-
-priv fn pt(x: f64, y: f64) -> math.DVec2 { math.DVec2.new(x, y) }
 
 /// A straight segment from (r, 0) to (r, h): a cylinder once revolved and capped.
 priv fn cylinder(r: f64, h: f64) -> Profile {
@@ -50,21 +44,6 @@ priv fn sphere(r: f64) -> Profile {
         ]
         samples: 64
     }
-}
-
-test "cubic_at hits its end points and midpoint" {
-    let p0 = pt(0.0, 0.0)
-    let p1 = pt(3.0, 0.0)
-    let m = cubic_at(p0, pt(1.0, 3.0), pt(2.0, 3.0), p1, 0.5)
-    assert cubic_at(p0, pt(1.0, 3.0), pt(2.0, 3.0), p1, 0.0) == p0
-    assert cubic_at(p0, pt(1.0, 3.0), pt(2.0, 3.0), p1, 1.0) == p1
-    assert std.f64.abs(m.x - 1.5) < 0.000000001
-    assert std.f64.abs(m.y - 2.25) < 0.000000001
-}
-
-test "polyline has samples per segment plus one, without duplicates" {
-    let p = Profile.sample()
-    assert p.polyline().len() == 4 * 32 + 1
 }
 
 test "cylinder volume and mesh" {
@@ -105,55 +84,21 @@ test "drawing the profile top-down gives the same outward solid" {
     assert rel_err(a.signed_volume(), b.signed_volume()) < 0.000000001
 }
 
-test "sample vase exports a closed mesh and a correctly sized STL" {
-    let p = Profile.sample()
-    let info = measure(p)
-    assert info.problem.is_none()
-    let m = revolve(p.polyline(), p.steps)
-    assert m.is_closed()
-    assert m.tris.len() == info.triangles
-    assert rel_err(m.signed_volume(), info.volume_mm3) < 0.000000001
-    let .Ok(bytes) = export_stl(p) else {
-        assert false
-        return
+test "every valid random profile revolves into a closed, outward, correctly sized solid" {
+    verify.property(seed: 7, trials: 300) { mut t =>
+        let p = random_profile(mut t)
+        let pts = p.polyline()
+        if validate(pts).is_some() { return true }
+        // Solids drop samples hugging the axis (see trim_near_axis); build from the same points.
+        let kept = trim_near_axis(pts, columns(p))
+        let m = revolve(kept, columns(p))
+        let want = faceted_volume(pappus_volume(outline(kept)), columns(p))
+        let got = m.signed_volume()
+        let info = measure(p)
+        m.is_closed()
+            && got > 0.0
+            && std.f64.abs(got - want) <= 0.000001 * want
+            && m.tris.len() == info.triangles
+            && stl_bytes(m, "t").len() == 84 + 50 * m.tris.len()
     }
-    let raw = bytes.view_of()
-    assert bytes.len() == 84 + 50 * info.triangles
-    let count = raw[80].to_u64() | (raw[81].to_u64() << 8) | (raw[82].to_u64() << 16) | (raw[83].to_u64() << 24)
-    assert count == info.triangles
-}
-
-test "validation catches bad profiles" {
-    assert validate([pt(1.0, 0.0)]) == .Some(.TooShort)
-    assert validate([pt(1.0, 0.0), pt(-1.0, 5.0)]) == .Some(.NegativeRadius { at_y: 5.0 })
-    assert validate([pt(5.0, 0.0), pt(0.0, 5.0), pt(5.0, 10.0)]) == .Some(.TouchesAxis { at_y: 5.0 })
-    // Z shape whose middle stroke crosses the bottom cap line.
-    let bad = validate([pt(5.0, 0.0), pt(5.0, 4.0), pt(2.0, -2.0), pt(2.0, 6.0)])
-    assert bad is .Some(.SelfIntersects { .. })
-    // Profile lying flat on the axis encloses nothing.
-    assert validate([pt(0.0, 0.0), pt(0.0, 5.0)]) == .Some(.TooShort)
-}
-
-test "fmt_mm rounds to one decimal" {
-    assert fmt_mm(12.34) == "12.3"
-    assert fmt_mm(-0.05) == "-0.1"
-    assert fmt_mm(7.0) == "7.0"
-}
-
-test "file sizes read like Finder's" {
-    assert human_size(0) == "0 B"
-    assert human_size(999) == "999 B"
-    assert human_size(1000) == "1.0 KB"
-    assert human_size(84 + 50 * 12) == "684 B"
-    assert human_size(12345) == "12 KB"
-    assert human_size(999499) == "999 KB"
-    assert human_size(999600) == "1.0 MB"
-    assert human_size(stl_size(88320)) == "4.4 MB"
-    assert human_size(stl_size(943104)) == "47 MB"
-    assert human_size(3_200_000_000) == "3.2 GB"
-}
-
-test "the STL size formula matches the bytes written" {
-    let m = revolve(Profile.sample().polyline(), 24)
-    assert stl_bytes(m, "t").len() == stl_size(m.tris.len())
 }

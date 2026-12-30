@@ -58,6 +58,22 @@ priv fn check_layout(d: Drainage) {
     assert planned_tris(p) == m.tris.len()
 }
 
+priv fn issue_of(p: Profile) -> Option<DrainIssue> {
+    match solid(p) {
+        .Err(Problem.Drainage { issue }) => .Some(issue)
+        _ => .None
+    }
+}
+
+/// The planter with a 4 mm floor.
+priv fn shallow_floor() -> Vec<Anchor> {
+    let out: Vec<Anchor> = []
+    for a in drain_planter().anchors {
+        out.push(if a.y == 9.0 { Anchor { y: 4.0, ..a } } else { a })
+    }
+    out
+}
+
 test "centre, ring and centre + ring holes: watertight, floors face out, exact volume and count" {
     check_layout(Drainage { enabled: true, layout: .Centre })
     check_layout(Drainage { enabled: true, layout: .Ring })
@@ -122,22 +138,6 @@ test "profiles without a hollow floor, or holes that don't fit, are refused with
     assert solid(Profile { drainage: Drainage {}, ..big.clone() }).is_ok()
 }
 
-priv fn issue_of(p: Profile) -> Option<DrainIssue> {
-    match solid(p) {
-        .Err(Problem.Drainage { issue }) => .Some(issue)
-        _ => .None
-    }
-}
-
-/// The planter with a 4 mm floor.
-priv fn shallow_floor() -> Vec<Anchor> {
-    let out: Vec<Anchor> = []
-    for a in drain_planter().anchors {
-        out.push(if a.y == 9.0 { Anchor { y: 4.0, ..a } } else { a })
-    }
-    out
-}
-
 test "the preview and thumbnails show the holes, and fall back to the plain shape when they don't fit" {
     let p = drained(Drainage { enabled: true })
     let pv = build_preview(p) ?? Preview {}
@@ -154,4 +154,22 @@ test "old profile files load with drainage off" {
     let p = std.json.decode<Profile>(r#"{"name":"old","anchors":[{"x":0,"y":0},{"x":10,"y":0},{"x":10,"y":10}]}"#) catch { std.json.Bad { .. } => Profile {} }
     assert p.name == "old"
     assert !p.drainage.enabled
+}
+
+test "holes keep clear of the deepest groove for every crease count" {
+    let pts = default_profiles()[1].polyline()
+    for creases in [8u64, 16, 32, 48, 64] {
+        for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
+            let sw = Swirl { enabled: true, creases, depth: 0.5, shape }
+            let plain = find_floor(pts, Swirl {}, Pattern {})
+            let grooved = find_floor(pts, sw, Pattern {})
+            if plain is .Some(a) && grooved is .Some(b) {
+                // The groove bottom is at phase pi for all three shapes.
+                let least = sw.multiplier(std.f64.PI, 0.5)
+                assert std.f64.abs(b.room - a.room * least) < 0.000001
+            } else {
+                assert false
+            }
+        }
+    }
 }

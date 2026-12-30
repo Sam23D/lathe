@@ -1,0 +1,48 @@
+namespace lathe
+
+test "Save as asks for a name, then saves a copy under it" {
+    let e = Editor.new(Profile.sample())
+    e.saved_as("part")
+    e.apply(Msg.SaveAs)
+    assert e.dialog == .SaveAs { text: "part copy" }
+    e.apply(Msg.DialogText { text: "  Goblet " })
+    e.apply(Msg.DialogConfirm)
+    assert e.dialog == .None
+    assert e.profile.name == "Goblet"
+    assert e.pending == .Save { as_new: true }
+}
+
+test "Save as with an empty name stays open; Cancel closes it untouched" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.SaveAs)
+    e.apply(Msg.DialogText { text: "   " })
+    e.apply(Msg.DialogConfirm)
+    assert e.dialog is .SaveAs { .. }
+    e.apply(Msg.DialogCancel)
+    assert e.dialog == .None
+    assert e.profile.name == "part"
+    assert e.pending == .Nothing
+}
+
+test "Save in the prompt saves first, then leaves" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 0 })
+    e.apply(Msg.StepsUp)
+    e.apply(Msg.Reset)
+    assert e.dialog == .Unsaved { next: .New }
+    e.apply(Msg.DialogConfirm)
+    assert e.pending == .Save { as_new: false }
+    assert e.screen == .Editor
+    // The save succeeded; the editor then continues to a new profile.
+    e.pending = .Nothing
+    e.saved_as("Vase")
+    assert e.file == ""
+    assert e.profile.name == "Untitled"
+}
+
+test "the Rename dialog focuses its name box" {
+    let e = on_home()
+    let _ = on(mut e, Msg.HomeContext { target: .Profile { index: 0 }, x: 1.0, y: 1.0 }, ui.Cmds.new<Msg>())
+    let c = on(mut e, Msg.HomePick { item: .Rename }, ui.Cmds.new<Msg>())
+    assert asks_focus(mut c)
+}

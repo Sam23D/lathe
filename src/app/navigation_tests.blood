@@ -1,0 +1,77 @@
+namespace lathe
+
+test "a profile is clean when opened and Edited after a change" {
+    let e = Editor.new(Profile.sample())
+    e.file = "part"
+    assert !e.dirty()
+    e.apply(Msg.StepsUp)
+    assert e.dirty()
+    e.saved_as("part")
+    assert !e.dirty()
+}
+
+test "New starts an unsaved Untitled profile when nothing is unsaved" {
+    let e = Editor.new(Profile.sample())
+    e.saved_as("part")
+    e.apply(Msg.Reset)
+    assert e.file == ""
+    assert e.profile.name == "Untitled"
+    assert !e.dirty()
+}
+
+test "a recent export opens its profile as it is now" {
+    let e = on_home()
+    e.apply(Msg.OpenExport { index: 0 })
+    assert e.file == "Vase"
+    assert e.profile.steps == 128
+}
+
+test "an export whose profile is gone opens its settings as a new profile" {
+    let e = on_home()
+    e.apply(Msg.OpenExport { index: 1 })
+    assert e.screen == .Editor
+    assert e.file == ""
+    assert e.profile.name == "Old (exported)"
+    assert e.profile.steps == 256
+}
+
+test "the export menu can open the settings an export was made with" {
+    let e = on_home()
+    e.apply(Msg.HomeContext { target: .Export { index: 0 }, x: 10.0, y: 10.0 })
+    e.apply(Msg.HomePick { item: .OpenExportCopy })
+    assert e.file == ""
+    assert e.profile.steps == 32
+    assert e.profile.name == "Vase (exported)"
+}
+
+test "Export STL from a card opens the profile and starts the export" {
+    let e = on_home()
+    e.apply(Msg.HomeContext { target: .Profile { index: 0 }, x: 10.0, y: 10.0 })
+    e.apply(Msg.HomePick { item: .ExportStl })
+    assert e.screen == .Editor
+    assert e.file == "Vase"
+    assert e.pending == .Export
+}
+
+test "going Home with no unsaved changes goes straight there" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 0 })
+    e.apply(Msg.GoHome)
+    assert e.screen == .Home
+    assert e.pending == .LoadHome
+}
+
+test "going Home with unsaved changes asks; Cancel stays, Don't save leaves" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 0 })
+    e.apply(Msg.StepsUp)
+    e.apply(Msg.GoHome)
+    assert e.screen == .Editor
+    assert e.dialog == .Unsaved { next: .Home }
+    e.apply(Msg.DialogCancel)
+    assert e.screen == .Editor && e.dialog == .None && e.dirty()
+    e.apply(Msg.GoHome)
+    e.apply(Msg.DialogDiscard)
+    assert e.screen == .Home
+    assert e.pending == .LoadHome
+}

@@ -1,0 +1,19 @@
+namespace lathe
+
+test "dates come from day numbers" {
+    assert civil(20815) == (2026, 12, 28)
+    assert civil(11016) == (2000, 2, 29)
+    assert civil(0) == (1970, 1, 1)
+    assert civil(-1) == (1969, 12, 31)
+}
+
+test "times read as how long ago" {
+    let now = DEC28 + 12 * 3600
+    assert ago(now, now - 5) == "just now"
+    assert ago(now, now - 300) == "5 min ago"
+    assert ago(now, now - 3 * 3600) == "3 h ago"
+    assert ago(now, now - DAY - 10) == "yesterday"
+    assert ago(now, now - 4 * DAY) == "4 days ago"
+    assert ago(now, DEC28 - 20 * DAY) == "Dec 8"
+    assert ago(now, DEC28 - 400 * DAY) == "Nov 23, 2025"
+}

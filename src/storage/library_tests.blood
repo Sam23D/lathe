@@ -1,5 +1,30 @@
 namespace lathe
 
+priv fn rec(path: str, at: i64) -> ExportRecord { ExportRecord { path: path.clone(), at, name: "x" } }
+
+priv fn stem_of(move r: Result<str, str>) -> str {
+    match r {
+        .Ok(s) => s
+        .Err(_) => ""
+    }
+}
+
+test "a damaged library.json is kept, not overwritten" {
+    provide { Files } {
+        let dir = scratch("damaged")
+        let _ = write_text(index_path(dir), "{ \"version\": 1, \"exports\": [ oops")
+        assert repair_index(dir) == .Some("library (damaged).json")
+        assert read_text(std.path.join(dir, "library (damaged).json")) == .Some("{ \"version\": 1, \"exports\": [ oops")
+        let idx = load_index(dir)
+        assert idx.exports.is_empty() && idx.seeded
+        // Damaged again: the first copy stays.
+        let _ = write_text(index_path(dir), "")
+        assert repair_index(dir) == .Some("library (damaged) (2).json")
+        assert repair_index(dir) == .None
+        cleanup(dir)
+    }
+}
+
 test "profile names become safe file names" {
     assert file_stem("Vase") == "Vase"
     assert file_stem("  goblet v2  ") == "goblet v2"
@@ -29,8 +54,6 @@ test "saving keeps a profile's own file unless it is renamed onto another one" {
     assert save_target(taken, "", "Vase") == "Vase (2)"
 }
 
-priv fn rec(path: str, at: i64) -> ExportRecord { ExportRecord { path: path.clone(), at, name: "x" } }
-
 test "the export history is newest first, without duplicates, at most 50 long" {
     let idx = LibraryIndex {}
     for i in 0..60u64 { idx.record(rec("/p/$i.stl", i.to_i64())) }
@@ -54,13 +77,6 @@ test "library.json round-trips, and a damaged one gives an empty history" {
     assert back == idx
     assert LibraryIndex.parse("{ not json").is_none()
     assert LibraryIndex.parse("").is_none()
-}
-
-priv fn stem_of(move r: Result<str, str>) -> str {
-    match r {
-        .Ok(s) => s
-        .Err(_) => ""
-    }
 }
 
 test "saving, renaming and loading profiles on disk" {

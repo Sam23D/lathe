@@ -1,5 +1,11 @@
 namespace lathe
 
+test "grid step keeps lines apart" {
+    assert grid_step(4.5) == 10.0
+    assert grid_step(20.0) == 5.0
+    assert grid_step(1.0) == 50.0
+}
+
 test "the editor draws, and a real pointer drag on the canvas moves a point" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
@@ -16,13 +22,6 @@ test "the editor draws, and a real pointer drag on the canvas moves a point" {
     assert s.sel == .Some(Grab { anchor: 3, part: .Point })
     assert std.f64.abs(s.profile.anchors[3].x - (16.0 + 18.0 / 4.5)) < 0.05
     assert s.drag.is_none()
-}
-
-test "toolbar export button requests an export" {
-    let s = Editor.new(Profile.sample())
-    let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("export") }, draw, on)
-    assert s.pending == .Export
 }
 
 test "guide lines are split into even dashes, within one canvas's budget" {

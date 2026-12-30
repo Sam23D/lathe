@@ -1,0 +1,9 @@
+namespace lathe
+
+test "the palette is Hufflepuff: gold accent on brown and black" {
+    let t = palette()
+    assert t.accent == ui.Color.from_rgb(0xecb939u32, 1.0)
+    assert t.surface == ui.Color.from_rgb(0x372e29u32, 1.0)
+    assert t.border == ui.Color.from_rgb(0x726255u32, 1.0)
+    assert t.bg == ui.Color.from_rgb(0x000000u32, 1.0)
+}

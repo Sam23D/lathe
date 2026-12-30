@@ -1,0 +1,161 @@
+/// Helpers shared by the test files.
+namespace lathe
+
+priv fn planter_editor() -> Editor { Editor.new(Profile { drainage: Drainage {}, ..default_profiles()[1].clone() }) }
+
+priv fn editor() -> Editor { Editor.new(Profile.sample()) }
+
+priv fn screen_of(e: Editor, i: u64) -> math.DVec2 {
+    let a = e.profile.anchors[i]
+    e.to_screen(a.x, a.y)
+}
+
+priv fn home_with(names: [str]) -> Editor {
+    let e = Editor.new(Profile.sample())
+    e.screen = .Home
+    for n in names { e.home.entries.push(Entry { file: n.clone(), profile: Profile { name: n.clone(), ..Profile.sample() } }) }
+    e
+}
+
+priv const DAY: i64 = 86400
+
+/// 2026-12-28 00:00 UTC.
+priv const DEC28: i64 = 20815 * 86400
+
+/// An editor on Home with two saved profiles and two exports (one of an unsaved profile, one
+/// whose file is gone).
+priv fn on_home() -> Editor {
+    let e = Editor.new(Profile.sample())
+    e.screen = .Home
+    e.home.now = DEC28
+    e.home.entries = [
+        Entry { file: "Vase", profile: Profile { name: "Vase", ..Profile.sample() }, modified: DEC28 - 60 }
+        Entry { file: "Bowl", profile: Profile { name: "Bowl", steps: 64, ..Profile.sample() }, modified: DEC28 - DAY }
+    ]
+    e.home.exports = [
+        ExportRow { rec: ExportRecord { path: "/x/vase.stl", profile_file: "Vase", name: "Vase", settings: Profile { name: "Vase", steps: 32, ..Profile.sample() } } }
+        ExportRow { rec: ExportRecord { path: "/x/old.stl", profile_file: "Gone", name: "Old", settings: Profile { name: "Old", steps: 256, ..Profile.sample() } }, missing: true }
+    ]
+    e
+}
+
+priv fn host_event(kind: u32, mods: u32, x: f32, y: f32) -> ui.engine.HostEvent {
+    ui.engine.HostEvent { kind, mods, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: 1000u64 }
+}
+
+/// Whether an update asked for the caret to go somewhere.
+priv fn asks_focus(mut c: ui.Cmds<Msg>) -> bool {
+    loop {
+        let .Some(effect) = c.pop() else { return false }
+        if effect is .Focus { .. } { return true }
+    }
+}
+
+/// Whether an update scheduled `want` for later.
+priv fn schedules(mut c: ui.Cmds<Msg>, want: Msg) -> bool {
+    loop {
+        let .Some(effect) = c.pop() else { return false }
+        if effect is .After { msg, .. } && msg == want { return true }
+    }
+}
+
+/// The text being typed, and whether its last attempt to apply failed.
+priv fn typed_text(e: Editor) -> str { if e.editing is .Some(t) { t.text.clone() } else { "" } }
+
+priv fn edit_failed(e: Editor) -> bool { if e.editing is .Some(t) { t.error } else { false } }
+
+/// The app's window drawn once, without animations.
+priv fn scene_for(s: Editor) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
+    w.prefer(.Instant)
+    redraw(mut w, s)
+    w
+}
+
+priv fn redraw(mut w: ui.Scene<Msg>, s: Editor) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+/// Window position of the drawing area: below the toolbar, inside the body padding.
+priv fn stage_origin() -> (f32, f32) { (16.0, 52.0 + 16.0) }
+
+priv fn toolbar_id() -> ui.Id { ui.key("root").child("main").child("toolbar") }
+
+priv fn home_page_id() -> ui.Id { ui.key("root").child("main").child("home_scroll").child("home") }
+
+priv fn home_id(name: str) -> ui.Id { home_page_id().child(name) }
+
+/// The exported solid; empty when the profile isn't one.
+priv fn mesh_of(p: Profile) -> Mesh {
+    match solid(p) {
+        .Ok(m) => m
+        .Err(_) => Mesh {}
+    }
+}
+
+priv fn rel_err(got: f64, want: f64) -> f64 { std.f64.abs(got - want) / std.f64.abs(want) }
+
+/// An empty folder under /tmp for one test. `cleanup` removes it; when a test fails before
+/// that, its next run starts by clearing what was left.
+priv fn scratch(tag: str) -> str needs { Files } {
+    let dir = "/tmp/lathe-tests-$tag"
+    cleanup(dir)
+    let _ = make_dirs(dir)
+    dir
+}
+
+priv fn cleanup(dir: str) needs { Files } {
+    for folder in [profiles_dir(dir), dir.clone()] {
+        for f in list_files(folder) { let _ = Files.remove(std.bytes.of_str(std.path.join(folder, f))) }
+        let _ = Files.remove(std.bytes.of_str(folder))
+    }
+}
+
+priv fn home_with_examples(n: u64) -> Editor {
+    let e = Editor.new(Profile.sample())
+    e.screen = .Home
+    let shapes = [
+        Profile.sample()
+        Profile { swirl: Swirl { enabled: true, twist_deg: 180.0 }, ..Profile.sample() }
+        Profile { pattern: Pattern { enabled: true }, ..Profile.sample() }
+        Profile { pattern: Pattern { enabled: true, shape: .Hexagons, relief: .Inset }, ..Profile.sample() }
+    ]
+    for i in 0..n {
+        e.home.entries.push(Entry { file: "p$i", profile: Profile { name: "P$i", ..shapes[i % 4].clone() } })
+    }
+    e.home.sync_thumbs()
+    e
+}
+
+priv fn revolve(pts: [math.DVec2], steps: u64) -> Mesh { MeshPlan { rings: pts.to_vec(), n: steps, swirl: Swirl {}, pattern: Pattern {} }.build() }
+
+priv fn pt(x: f64, y: f64) -> math.DVec2 { math.DVec2.new(x, y) }
+
+priv fn rings_of(p: Profile) -> (Vec<math.DVec2>, u64) {
+    if mesh_plan(p, Quality {}) is .Ok(m) { (m.rings.clone(), m.n) } else { ([], 0) }
+}
+
+/// Draws a random profile: 2-6 anchors climbing in y, radius 0-60 mm (ends may sit on the
+/// axis), handles up to ±15 mm. Many are invalid; the properties only check valid ones.
+priv fn random_profile(mut t: std.Tape) -> Profile {
+    let count = t.uint_span(2, 6)
+    let anchors: Vec<Anchor> = []
+    let y: f64 = 0.0
+    for i in 0..count {
+        let on_end = (i == 0 || i == count - 1) && t.pick(3) == 0
+        let x = if on_end { 0.0 } else { (t.uint_span(5, 600)).to_f64() / 10.0 }
+        anchors.push(Anchor {
+            x
+            y
+            in_dx: random_handle(mut t)
+            in_dy: random_handle(mut t)
+            out_dx: random_handle(mut t)
+            out_dy: random_handle(mut t)
+        })
+        y += (t.uint_span(10, 400)).to_f64() / 10.0
+    }
+    Profile { anchors, steps: 8 * t.uint_span(1, 16), samples: t.uint_span(2, 24) }
+}
+
+priv fn random_handle(mut t: std.Tape) -> f64 { t.int_span(-150, 150).to_f64() / 10.0 }

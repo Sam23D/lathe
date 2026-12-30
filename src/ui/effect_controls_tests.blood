@@ -1,7 +1,5 @@
 namespace lathe
 
-priv fn planter_editor() -> Editor { Editor.new(Profile { drainage: Drainage {}, ..default_profiles()[1].clone() }) }
-
 test "the drainage switch turns holes on and opens the section; the planter starts with them" {
     let s = planter_editor()
     assert !s.sections.drainage
@@ -53,33 +51,53 @@ test "holes that don't fit are explained in the section and block export" {
     assert vase.info.problem == .Some(.Drainage { issue: .NoFloor })
 }
 
-priv fn typed(mut s: Editor, f: Num, text: str) {
-    s.apply(Msg.BeginEdit { field: .Num { num: f } })
-    s.apply(Msg.EditText { text: text.clone() })
-    s.apply(Msg.CommitEdit)
-}
-
-test "drainage values can be typed" {
-    let s = planter_editor()
-    s.apply(Msg.EffectOn { section: .Drainage, on: true })
-    typed(mut s, .HoleDiameter, "5,5 mm")
-    typed(mut s, .HoleCount, "9")
-    typed(mut s, .RingPos, "55 %")
-    typed(mut s, .HoleRotation, "-30°")
-    typed(mut s, .ChamferSize, "0.75")
-    let d = s.profile.drainage
-    assert d.diameter_mm == 5.5 && d.count == 9 && d.ring == 0.55 && d.rotation_deg == -30.0 && d.chamfer_mm == 0.75
-    assert s.field_text(.Num { num: .RingPos }) == "55"
-}
-
-test "View from below looks up at the base and toggles back" {
-    let s = planter_editor()
-    s.apply(Msg.ShowTab { preview: true })
-    s.apply(Msg.ViewBelow)
-    assert s.from_below()
-    assert s.view.orbit.pitch == BELOW_PITCH
+test "the pattern switch in the sidebar turns the pattern on" {
+    let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: side_id().child("view_btns").child("below") }, draw, on)
-    assert !s.from_below()
-    assert s.view.orbit.pitch == Orbit {}.pitch
+    let id = side_id().child("pattern").child("switch").child("on").child("action")
+    w.input_with(mut s, .Activate { id }, draw, on)
+    assert s.profile.pattern.enabled
+}
+
+test "clicking an effect's name shows and hides its controls without turning it on or off" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    let title = side_id().child("pattern").child("title")
+    w.input_with(mut s, .Activate { id: title }, draw, on)
+    assert s.sections.pattern
+    assert !s.profile.pattern.enabled
+    redraw(mut w, s)
+    assert w.control(side_id().child("pattern_body").child("pshape").child("diamonds")).is_some()
+    w.input_with(mut s, .Activate { id: title }, draw, on)
+    assert !s.sections.pattern
+    assert !s.profile.pattern.enabled
+    redraw(mut w, s)
+    assert w.control(side_id().child("pattern_body").child("pshape").child("diamonds")).is_none()
+}
+
+test "only the switch turns an effect on or off" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    let sw = side_id().child("swirl").child("switch").child("on").child("action")
+    w.input_with(mut s, .Activate { id: sw }, draw, on)
+    assert s.profile.swirl.enabled
+    // Turning it on shows the controls.
+    assert s.sections.swirl
+    redraw(mut w, s)
+    // Hiding the controls leaves the effect on.
+    w.input_with(mut s, .Activate { id: side_id().child("swirl").child("title") }, draw, on)
+    assert !s.sections.swirl
+    assert s.profile.swirl.enabled
+    redraw(mut w, s)
+    w.input_with(mut s, .Activate { id: sw }, draw, on)
+    assert !s.profile.swirl.enabled
+    assert !s.sections.swirl
+}
+
+test "controls of an effect that is off can still be set while open" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.ToggleSection { section: .Pattern })
+    e.apply(Msg.SetNum { num: .Cells, value: 24.0 })
+    assert e.profile.pattern.cells == 24
+    assert !e.profile.pattern.enabled
 }

@@ -1,0 +1,24 @@
+namespace lathe
+
+test "sample vase exports a closed mesh and a correctly sized STL" {
+    let p = Profile.sample()
+    let info = measure(p)
+    assert info.problem.is_none()
+    let m = revolve(p.polyline(), p.steps)
+    assert m.is_closed()
+    assert m.tris.len() == info.triangles
+    assert rel_err(m.signed_volume(), info.volume_mm3) < 0.000000001
+    let .Ok(bytes) = export_stl(p) else {
+        assert false
+        return
+    }
+    let raw = bytes.view_of()
+    assert bytes.len() == 84 + 50 * info.triangles
+    let count = raw[80].to_u64() | (raw[81].to_u64() << 8) | (raw[82].to_u64() << 16) | (raw[83].to_u64() << 24)
+    assert count == info.triangles
+}
+
+test "the STL size formula matches the bytes written" {
+    let m = revolve(Profile.sample().polyline(), 24)
+    assert stl_bytes(m, "t").len() == stl_size(m.tris.len())
+}

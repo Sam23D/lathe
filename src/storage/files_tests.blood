@@ -1,0 +1,31 @@
+namespace lathe
+
+test "export target splits the chosen path into folder and profile name" {
+    let (dir, name) = export_target("/Users/me/Parts/goblet v2.stl")
+    assert dir == "/Users/me/Parts"
+    assert name == "goblet v2"
+    let (_, upper) = export_target("/tmp/VASE.STL")
+    assert upper == "VASE"
+    // Names without the extension are kept whole.
+    let (_, bare) = export_target("/tmp/widget")
+    assert bare == "widget"
+}
+
+test "the command-line export never names its own input" {
+    assert stl_path_for("a.json") == "a.stl"
+    assert stl_path_for("A.JSON") == "A.stl"
+    assert stl_path_for("foo") == "foo.stl"
+    assert stl_path_for("a.json.d/x.json") == "a.json.d/x.stl"
+    assert stl_path_for("a.json.bak") == "a.json.bak.stl"
+}
+
+test "file errors read as plain sentences" {
+    assert FileError.of(0).is_none() && FileError.of(12).is_none()
+    assert FileError.of(-2) == .Some(FileError.Missing)
+    assert FileError.of(-13) == .Some(FileError.NoAccess)
+    assert (FileError.of(-28) ?? FileError.Exists).message() == "the disk is full"
+    assert (FileError.of(-5) ?? FileError.Exists).message() == "system error 5"
+    provide { Files } {
+        assert write_text("/nonexistent-lathe-folder/x.json", "{}") == .Some(FileError.Missing)
+    }
+}

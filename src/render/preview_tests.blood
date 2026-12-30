@@ -1,5 +1,49 @@
 namespace lathe
 
+test "the preview with a swirl stays under its triangle budget" {
+    let p = Profile { steps: 512, swirl: Swirl { enabled: true, creases: 16, twist_deg: 720.0, depth: 0.2 }, ..Profile.sample() }
+    let pv = build_preview(p) ?? Preview {}
+    assert pv.mesh.tris.len() > 0
+    assert pv.mesh.tris.len() <= 60000
+    assert pv.mesh.is_closed()
+}
+
+test "with very many creases the preview keeps two columns per crease over the budget" {
+    // 64 creases need at least 128 steps around; 720 degrees of twist then adds rings.
+    let p = Profile { steps: 512, swirl: Swirl { enabled: true, creases: 64, twist_deg: 720.0, depth: 0.2 }, ..Profile.sample() }
+    let pv = build_preview(p) ?? Preview {}
+    let rings = (pv.mesh.verts.len() - 1) / 128
+    assert rings > 0
+    assert pv.mesh.tris.len() <= 100000
+}
+
+test "thumbnail meshes stay small and closed for plain, swirled and patterned profiles" {
+    let heavy = [
+        Profile.sample()
+        Profile { swirl: Swirl { enabled: true, twist_deg: 720.0, creases: 64 }, ..Profile.sample() }
+        Profile { pattern: Pattern { enabled: true, cells: 96, samples: 48 }, ..Profile.sample() }
+        Profile { steps: 512, samples: 64, ..Profile.sample() }
+    ]
+    for p in heavy {
+        let pv = thumb_preview(p) ?? Preview {}
+        assert pv.mesh.tris.len() > 0
+        assert pv.mesh.tris.len() <= THUMB_TRIS + THUMB_TRIS / 4
+        assert pv.mesh.is_closed()
+    }
+}
+
+test "a profile that can't make a solid has no thumbnail mesh" {
+    let bad = Profile { anchors: [Anchor { x: 10.0, y: 0.0 }, Anchor { x: -5.0, y: 20.0 }, Anchor { x: 10.0, y: 40.0 }], samples: 1 }
+    assert thumb_preview(bad).is_none()
+}
+
+test "the patterned preview stays within its budget and is closed" {
+    let pv = build_preview(Profile { pattern: Pattern { enabled: true, cells: 96, samples: 24 }, ..Profile.sample() }) ?? Preview {}
+    assert pv.mesh.tris.len() > 0
+    assert pv.mesh.tris.len() <= 130000
+    assert pv.mesh.is_closed()
+}
+
 test "preview builds for valid profiles only, within its triangle budget" {
     let pv = build_preview(Profile.sample()) ?? Preview {}
     assert pv.mesh.tris.len() > 0
@@ -40,54 +84,4 @@ test "rendering culls back faces and keeps the rest on screen" {
     // About half of a closed solid faces away from any viewpoint.
     assert tris.len() > total * 35 / 100
     assert tris.len() < total * 65 / 100
-}
-
-test "orbit drags rotate from where the drag started and clamp the tilt" {
-    let e = Editor.new(Profile.sample())
-    e.apply(Msg.ShowTab { preview: true })
-    assert e.view.light.is_some()
-    let start = e.view.orbit
-    e.apply(Msg.Orbit { dx: 0.0, dy: 0.0, start: true })
-    e.apply(Msg.Orbit { dx: 100.0, dy: 0.0, start: false })
-    assert std.f64.abs(e.view.orbit.yaw - (start.yaw + 1.0)) < 0.000001
-    e.apply(Msg.Orbit { dx: 100.0, dy: 10000.0, start: false })
-    assert e.view.orbit.pitch == 1.45
-    e.apply(Msg.ResetView)
-    assert e.view.orbit == Orbit {}
-}
-
-test "the preview is rebuilt lazily, only when the 3D tab shows a changed profile" {
-    let e = Editor.new(Profile.sample())
-    assert e.view.light.is_none()
-    e.apply(Msg.ShowTab { preview: true })
-    let first = (e.view.light ?? Preview {}).mesh.tris.len()
-    e.apply(Msg.ShowTab { preview: false })
-    e.apply(Msg.StepsDown)
-    assert e.view.light_stale
-    e.apply(Msg.ShowTab { preview: true })
-    assert !e.view.light_stale
-    assert (e.view.light ?? Preview {}).mesh.tris.len() < first
-}
-
-test "dragging on the 3D stage through the real UI rotates the model" {
-    let s = Editor.new(Profile.sample())
-    s.apply(Msg.ShowTab { preview: true })
-    let w = scene_for(s)
-    let yaw0 = s.view.orbit.yaw
-    w.input_with(mut s, .Down { x: 300.0, y: 300.0 }, draw, on)
-    redraw(mut w, s)
-    w.input_with(mut s, .Move { x: 350.0, y: 300.0 }, draw, on)
-    redraw(mut w, s)
-    w.input_with(mut s, .Up { x: 350.0, y: 300.0 }, draw, on)
-    assert std.f64.abs(s.view.orbit.yaw - (yaw0 + 0.5)) < 0.000001
-}
-
-test "toolbar tab buttons switch tabs" {
-    let s = Editor.new(Profile.sample())
-    let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("tabs").child("preview") }, draw, on)
-    assert s.view.tab
-    redraw(mut w, s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("tabs").child("profile") }, draw, on)
-    assert !s.view.tab
 }

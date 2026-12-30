@@ -1,0 +1,61 @@
+namespace lathe
+
+test "steps double and halve within limits" {
+    let e = editor()
+    e.apply(Msg.StepsUp)
+    assert e.profile.steps == 256
+    for _ in 0..5 { e.apply(Msg.StepsUp) }
+    assert e.profile.steps == 512
+    for _ in 0..10 { e.apply(Msg.StepsDown) }
+    assert e.profile.steps == 16
+}
+
+test "Export asks for the export sheet only when the profile is valid" {
+    let e = editor()
+    e.apply(Msg.Export)
+    assert e.pending == .Export
+    let bad = Editor.new(Profile { anchors: [Anchor { x: 10.0, y: 0.0 }] })
+    bad.apply(Msg.Export)
+    assert bad.pending == .Nothing
+    assert bad.status.error
+}
+
+test "turning the swirl on changes the measured solid and marks the preview stale" {
+    let e = Editor.new(Profile.sample())
+    let plain = e.info.volume_mm3
+    e.apply(Msg.ShowTab { preview: true })
+    e.apply(Msg.ShowTab { preview: false })
+    e.apply(Msg.EffectOn { section: .Swirl, on: true })
+    assert e.view.light_stale
+    // Grooves only cut inward from the drawn curve, so volume drops.
+    assert e.info.volume_mm3 < plain
+    assert e.info.problem.is_none()
+}
+
+test "Export asks for the Save sheet; ExportPoll asks to check the answer" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.Export)
+    assert e.pending == .Export
+    e.pending = .Nothing
+    e.apply(Msg.ExportPoll)
+    assert e.pending == .ExportPoll
+}
+
+test "the profile name only changes through an export, not through polling" {
+    let e = Editor.new(Profile.sample())
+    e.apply(Msg.ExportPoll)
+    assert e.profile.name == "part"
+    assert e.export_dir == ""
+}
+
+test "turning the pattern on changes the solid and marks the preview stale" {
+    let e = Editor.new(Profile.sample())
+    let plain = e.info.volume_mm3
+    e.apply(Msg.ShowTab { preview: true })
+    e.apply(Msg.ShowTab { preview: false })
+    e.apply(Msg.EffectOn { section: .Pattern, on: true })
+    assert e.view.light_stale
+    assert e.info.problem.is_none()
+    // Default is outset: material is added.
+    assert e.info.volume_mm3 > plain
+}

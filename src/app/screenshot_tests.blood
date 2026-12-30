@@ -1,0 +1,12 @@
+namespace lathe
+
+test "screenshot settings are read from their variables" {
+    let s = Shot.parse([("LATHE_SHOT", "a.png"), ("LATHE_TAB", "3d"), ("LATHE_YAW", "0.5"), ("LATHE_ACTION", "menu"), ("LATHE_MENU_AT", "34, 38"), ("LATHE_SHOT_DELAY_MS", "oops")])
+    assert s.path == "a.png" && s.tab_3d && !s.open
+    assert s.yaw == .Some(0.5)
+    assert s.menu_x == 34.0 && s.menu_y == 38.0
+    assert s.delay_ms == 1500
+    let e = Editor.new(Profile.sample())
+    assert s.first_msg(e) is .Context { .. }
+    assert Shot.parse([]).first_msg(e) == Msg.BuildThumbs
+}

@@ -1,0 +1,16 @@
+namespace lathe
+
+test "opening a profile from Home expands the effects it uses" {
+    let e = home_with(["Plain"])
+    e.home.entries.push(Entry { file: "Fx", profile: Profile { name: "Fx", pattern: Pattern { enabled: true }, ..Profile.sample() } })
+    e.apply(Msg.OpenProfile { index: 1 })
+    assert e.sections.pattern && !e.sections.swirl
+    e.apply(Msg.GoHome)
+    e.apply(Msg.OpenProfile { index: 0 })
+    assert !e.sections.pattern && !e.sections.swirl
+}
+
+test "effects that are on start expanded, others collapsed" {
+    let s = Editor.new(Profile { swirl: Swirl { enabled: true }, ..Profile.sample() })
+    assert s.sections.swirl && !s.sections.pattern
+}

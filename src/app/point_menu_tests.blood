@@ -2,7 +2,7 @@ namespace lathe
 
 priv fn ed() -> Editor { Editor.new(Profile.sample()) }
 
-priv fn at(e: Editor, x: f64, y: f64) -> (f32, f32) {
+priv fn press_at(e: Editor, x: f64, y: f64) -> (f32, f32) {
     let s = e.to_screen(x, y)
     (s.x.to_f32(), s.y.to_f32())
 }
@@ -16,9 +16,35 @@ priv fn labels(e: Editor) -> Vec<MenuItem> {
     out
 }
 
+priv fn near_curve(p: math.DVec2, p0: math.DVec2, c1: math.DVec2, c2: math.DVec2, p1: math.DVec2) -> bool {
+    let n: u64 = 4000
+    for k in 0..=n {
+        if cubic_at(p0, c1, c2, p1, k.to_f64() / n.to_f64()).distance(p) < 0.01 { return true }
+    }
+    false
+}
+
+test "smooth/corner toggle and delete" {
+    let e = editor()
+    let s = screen_of(e, 1)
+    e.apply(Msg.Press { x: s.x.to_f32(), y: s.y.to_f32() })
+    e.apply(Msg.Release)
+    e.apply(Msg.ToggleSmooth)
+    let a = e.profile.anchors[1]
+    assert a.smooth
+    // Handles point along prev -> next and opposite each other.
+    assert a.in_dx * a.out_dx + a.in_dy * a.out_dy < 0.0
+    e.apply(Msg.ToggleSmooth)
+    assert !e.profile.anchors[1].smooth
+    assert e.profile.anchors[1].out_dx == 0.0
+    e.apply(Msg.DeletePoint)
+    assert e.profile.anchors.len() == 4
+    assert e.sel.is_none()
+}
+
 test "right-click on empty space offers adding a point at the end or start" {
     let e = ed()
-    let (x, y) = at(e, 40.0, 130.0)
+    let (x, y) = press_at(e, 40.0, 130.0)
     e.apply(Msg.Context { x, y })
     assert e.menu.is_some()
     assert labels(e) == [MenuItem.AddEnd, MenuItem.AddStart]
@@ -32,7 +58,7 @@ test "right-click on empty space offers adding a point at the end or start" {
 
 test "add at start puts the new point first" {
     let e = ed()
-    let (x, y) = at(e, 10.0, -20.0)
+    let (x, y) = press_at(e, 10.0, -20.0)
     e.apply(Msg.Context { x, y })
     e.apply(Msg.MenuPick { item: .AddStart })
     assert e.profile.anchors.len() == 6
@@ -43,7 +69,7 @@ test "add at start puts the new point first" {
 
 test "new points near the axis snap onto it" {
     let e = ed()
-    let (x, y) = at(e, 0.8, 130.0)
+    let (x, y) = press_at(e, 0.8, 130.0)
     e.apply(Msg.Context { x, y })
     e.apply(Msg.MenuPick { item: .AddEnd })
     assert e.profile.anchors[5].x == 0.0
@@ -54,7 +80,7 @@ test "right-click near the curve offers inserting a point, which keeps the shape
     let before = e.profile.clone()
     let (p0, c1, c2, p1) = before.controls(1)
     let q = cubic_at(p0, c1, c2, p1, 0.4)
-    let (x, y) = at(e, q.x, q.y)
+    let (x, y) = press_at(e, q.x, q.y)
     e.apply(Msg.Context { x, y })
     assert labels(e)[0] == MenuItem.Insert
     e.apply(Msg.MenuPick { item: .Insert })
@@ -79,18 +105,10 @@ test "right-click near the curve offers inserting a point, which keeps the shape
     assert std.f64.abs(e.info.volume_mm3 - measure(before).volume_mm3) / measure(before).volume_mm3 < 0.001
 }
 
-priv fn near_curve(p: math.DVec2, p0: math.DVec2, c1: math.DVec2, c2: math.DVec2, p1: math.DVec2) -> bool {
-    let n: u64 = 4000
-    for k in 0..=n {
-        if cubic_at(p0, c1, c2, p1, k.to_f64() / n.to_f64()).distance(p) < 0.01 { return true }
-    }
-    false
-}
-
 test "right-click on a point offers smooth/corner and delete" {
     let e = ed()
     let a = e.profile.anchors[1]
-    let (x, y) = at(e, a.x, a.y)
+    let (x, y) = press_at(e, a.x, a.y)
     e.apply(Msg.Context { x, y })
     assert e.sel == .Some(Grab { anchor: 1, part: .Point })
     let items = e.menu_items()
@@ -111,7 +129,7 @@ test "right-click on a point offers smooth/corner and delete" {
 
 test "the menu closes on Escape, a primary click, or switching tabs" {
     let e = ed()
-    let (x, y) = at(e, 40.0, 130.0)
+    let (x, y) = press_at(e, 40.0, 130.0)
     e.apply(Msg.Context { x, y })
     e.apply(Msg.CloseMenu)
     assert e.menu.is_none()
@@ -121,10 +139,6 @@ test "the menu closes on Escape, a primary click, or switching tabs" {
     e.apply(Msg.Context { x, y })
     e.apply(Msg.ShowTab { preview: true })
     assert e.menu.is_none()
-}
-
-priv fn host(kind: u32, mods: u32, x: f32, y: f32) -> ui.engine.HostEvent {
-    ui.engine.HostEvent { kind, mods, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: 1000u64 }
 }
 
 test "a real right-click opens the menu and clicking an item adds the point" {
@@ -138,9 +152,9 @@ test "a real right-click opens the menu and clicking an item adds the point" {
         let wy = 68.0 + p.y.to_f32()
         let right = 1u32 << ui.engine.BUTTON_SHIFT
         w.input_with(mut s, .Move { x: wx, y: wy }, draw, on)
-        assert sh.route_event_with(host(ui.engine.EV_DOWN, right, wx, wy), mut w, mut s, draw, on)
+        assert sh.route_event_with(host_event(ui.engine.EV_DOWN, right, wx, wy), mut w, mut s, draw, on)
         redraw(mut w, s)
-        assert sh.route_event_with(host(ui.engine.EV_UP, right, wx, wy), mut w, mut s, draw, on)
+        assert sh.route_event_with(host_event(ui.engine.EV_UP, right, wx, wy), mut w, mut s, draw, on)
         redraw(mut w, s)
         assert s.menu.is_some()
         assert s.profile.anchors.len() == 5
@@ -161,9 +175,9 @@ test "a real left press on empty canvas does not add a point" {
         let p = s.to_screen(-40.0, 150.0)
         let wx = 16.0 + p.x.to_f32()
         let wy = 68.0 + p.y.to_f32()
-        assert sh.route_event_with(host(ui.engine.EV_DOWN, 0u32, wx, wy), mut w, mut s, draw, on)
+        assert sh.route_event_with(host_event(ui.engine.EV_DOWN, 0u32, wx, wy), mut w, mut s, draw, on)
         redraw(mut w, s)
-        assert sh.route_event_with(host(ui.engine.EV_UP, 0u32, wx, wy), mut w, mut s, draw, on)
+        assert sh.route_event_with(host_event(ui.engine.EV_UP, 0u32, wx, wy), mut w, mut s, draw, on)
         assert s.profile.anchors.len() == 5
         assert s.menu.is_none()
     }

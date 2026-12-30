@@ -13,10 +13,6 @@ priv fn ptube(h: f64, move pat: Pattern) -> Profile {
     }
 }
 
-priv fn rings_of(p: Profile) -> (Vec<math.DVec2>, u64) {
-    if mesh_plan(p, Quality {}) is .Ok(m) { (m.rings.clone(), m.n) } else { ([], 0) }
-}
-
 priv fn height_at(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64) -> f64 { p.height_of(tile, p.distance(lay, tile, u, s), 0.0) }
 
 /// The profile seen in one mesh column: (radius, z) of every ring vertex at column `j`, for
@@ -247,13 +243,6 @@ test "the sidebar triangle count matches the exported patterned mesh" {
     assert measure(p).triangles == mesh_of(p).tris.len()
 }
 
-test "the patterned preview stays within its budget and is closed" {
-    let pv = build_preview(Profile { pattern: Pattern { enabled: true, cells: 96, samples: 24 }, ..Profile.sample() }) ?? Preview {}
-    assert pv.mesh.tris.len() > 0
-    assert pv.mesh.tris.len() <= 130000
-    assert pv.mesh.is_closed()
-}
-
 test "random patterned profiles stay closed, outward and unfolded" {
     verify.property(seed: 31, trials: 60) { mut t =>
         let anchors: Vec<Anchor> = []
@@ -292,25 +281,4 @@ test "random patterned profiles stay closed, outward and unfolded" {
             .Ok(m) => m.is_closed() && m.signed_volume() > 0.0 && columns_valid(p)
         }
     }
-}
-
-test "rings beside the axis never get tighter than the minimum vertex gap" {
-    // The sample vase eases out of the axis: its first base samples are a fraction of a mm out.
-    for samples in [12u64, 48] {
-        let p = Profile { pattern: Pattern { enabled: true, samples }, ..Profile.sample() }
-        let (rings, n) = rings_of(p)
-        for q in rings {
-            if !on_axis(q) { assert 2.0 * std.f64.PI * q.x / n.to_f64() >= MIN_RING_GAP_MM }
-        }
-        assert measure(p).triangles == mesh_of(p).tris.len()
-    }
-}
-
-test "finer detail adds rings where the part narrows, none on flat parts" {
-    let p = Profile { pattern: Pattern { enabled: true }, ..Profile.sample() }
-    let lay = p.pattern.layout(p.polyline())
-    assert p.pattern.ring_scale(lay, lay.w_ref * 16.0 / (2.0 * std.f64.PI)) == 1.0
-    assert p.pattern.ring_scale(lay, 0.0) == 0.25
-    let flat = [math.DVec2.new(0.0, 0.0), math.DVec2.new(30.0, 0.0)]
-    assert p.pattern.refine(lay, flat).len() == 2
 }

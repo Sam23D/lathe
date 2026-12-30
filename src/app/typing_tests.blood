@@ -1,5 +1,11 @@
 namespace lathe
 
+priv fn typed(mut s: Editor, f: Num, text: str) {
+    s.apply(Msg.BeginEdit { field: .Num { num: f } })
+    s.apply(Msg.EditText { text: text.clone() })
+    s.apply(Msg.CommitEdit)
+}
+
 priv fn fx_editor() -> Editor {
     Editor.new(Profile { swirl: Swirl { enabled: true }, pattern: Pattern { enabled: true }, ..Profile.sample() })
 }
@@ -8,6 +14,19 @@ priv fn type_into(mut e: Editor, f: Num, text: str) {
     e.apply(Msg.BeginEdit { field: .Num { num: f } })
     e.apply(Msg.EditText { text: text.clone() })
     e.apply(Msg.CommitEdit)
+}
+
+test "drainage values can be typed" {
+    let s = planter_editor()
+    s.apply(Msg.EffectOn { section: .Drainage, on: true })
+    typed(mut s, .HoleDiameter, "5,5 mm")
+    typed(mut s, .HoleCount, "9")
+    typed(mut s, .RingPos, "55 %")
+    typed(mut s, .HoleRotation, "-30°")
+    typed(mut s, .ChamferSize, "0.75")
+    let d = s.profile.drainage
+    assert d.diameter_mm == 5.5 && d.count == 9 && d.ring == 0.55 && d.rotation_deg == -30.0 && d.chamfer_mm == 0.75
+    assert s.field_text(.Num { num: .RingPos }) == "55"
 }
 
 test "typed text reads numbers with units, signs and decimal commas" {
