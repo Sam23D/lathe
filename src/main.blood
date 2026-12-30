@@ -3,6 +3,16 @@ namespace lathe
 
 priv const WIN_W: f32 = 1060.0
 priv const WIN_H: f32 = 740.0
+/// Room the title bar and borders take outside the window's content on Windows.
+priv const FRAME_W: f32 = 16.0
+priv const FRAME_H: f32 = 40.0
+
+/// How large to draw the app, in thousandths, so its window fits a `w`×`h` screen area.
+priv fn fit_scale(w: f32, h: f32) -> u64 {
+    let (fw, fh) = if toolbar_in_title() { (0.0f32, 0.0f32) } else { (FRAME_W, FRAME_H) }
+    let fit = std.f32.min((w - fw) / WIN_W, (h - fh) / WIN_H)
+    std.f32.floor(std.f32.max(std.f32.min(fit, 1.0), 0.75) * 1000.0).to_u64()
+}
 
 /// `lathe [--dir DIR]` opens the app with the collection in DIR (default: ~/Documents/Lathe).
 /// `lathe export PROFILE.json [-o OUT.stl]` exports without the editor.
@@ -10,17 +20,17 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.len() > 0 && args[0] == "export" {
+            provide { Files } { Files.use_console() }
             return cli_export(args)
         }
-        let dir = if args.len() > 1 && args[0] == "--dir" { args[1].clone() } else { default_dir() }
         provide { ui.WindowHost } {
-            provide { Files } { run_editor(dir) }
+            provide { Files } { run_editor(if args.len() > 1 && args[0] == "--dir" { app_path(args[1]) } else { default_dir() }) }
         }
     }
 }
 
 /// Where the collection is kept when `--dir` doesn't say.
-priv fn default_dir() -> str needs { std.sys.Host } { std.path.join(std.sys.Env.var("HOME") ?? "/tmp", "Documents/Lathe") }
+priv fn default_dir() -> str needs { Files } { std.path.join(documents_dir() ?? "/tmp", "Lathe") }
 
 priv fn cli_export(args: [str]) -> u8 needs { std.sys.Host } {
     let named = args.len() == 4 && args[2] == "-o"
@@ -98,9 +108,15 @@ priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } 
     }
     if shot.yaw is .Some(yaw) { ed.view.orbit.yaw = yaw }
     if shot.tab_3d { ed.apply(Msg.ShowTab { preview: true }) }
-    let sh = ui.Window.open(WIN_W, WIN_H, "Lathe", .Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: WIN_W, min_h_pt: WIN_H })
+    let sh = ui.Window.open(WIN_W, WIN_H, "Lathe", .Dark, ui.SurfaceMode.Standard { unified_toolbar: toolbar_in_title(), min_w_pt: WIN_W, min_h_pt: WIN_H })
     if !sh.is_open() { return 2u8 }
     defer sh.close()
+    // Small screens, like a laptop at 150%: draw everything smaller so the window fits.
+    if sh.window_display() is .Some(d) {
+        let screen = std.simd.f32x4.to_array(d.visible)
+        let fit = fit_scale(screen[2], screen[3])
+        if fit < 1000 && sh.set_ui_scale(fit) { Files.center_window() }
+    }
     let scene = ui.Scene.new<Msg>(WIN_W, WIN_H)
     let picture = !shot.path.is_empty()
     let quit_after = shot.delay_ms
@@ -108,7 +124,8 @@ priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } 
     let first = if picture { shot.first_msg(ed) } else { Msg.BuildThumbs }
     ui.dispatch_with(mut scene, mut ed, first, draw) { mut st, move msg, move cmds =>
         let out = step(mut st, move msg, move cmds, dir)
-        if picture { out.after(std.time.millis(quit_after), Msg.Quit) }
+        // On Windows, timers set before the window is up go off at once: only start counting then.
+        if picture { out.after(std.time.millis(1), Msg.QuitIn { ms: quit_after }) }
         out
     }
     sh.run_with(mut scene, mut ed, 16u64, draw) { mut st, move msg, move cmds => step(mut st, move msg, move cmds, dir) }

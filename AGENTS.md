@@ -15,7 +15,7 @@ src/
   storage/      files on disk: profiles and export history
   app/          what the app does: state, messages, settings, Home
   ui/           what the window looks like
-native/         C and Objective-C: file access and macOS dialogs
+native/         file access and system dialogs: files.c and appkit.m (macOS), windows.c
 examples/       profiles and pictures
 assets/         the app icon, drawn by tools/make-icon.swift
 tools/          the Clang wrapper, layer check, release build and icon
@@ -41,7 +41,17 @@ Each file starts with a `///` line saying what it is for. Tests for `x.blood` go
 `x_tests.blood` beside it; helpers used by several test files go in `src/support_tests.blood`.
 A `priv fn Type.method` is only visible in its own file; a `priv fn` is visible everywhere here.
 
+## macOS and Windows
+
+- A function in `native/` needs both versions, and its name in `symbols` in `package.blood`.
+- Paths have forward slashes everywhere in Blood code. `native/windows.c` converts them both ways,
+  and `app_path` converts what the user types.
+- Names and window differences go in `app/platform.blood`, not in `if`s around the app.
+- The release workflow tests both. Without a Windows PC, push a branch and run it from there; the
+  `windows-pictures` download shows the app as it looked.
+
 ## Releasing
+
 
 1. Set `version` in `package.blood`, commit and push.
 2. Tag that commit with the same version and push the tag: `git tag v1.2.0 && git push origin v1.2.0`.
@@ -49,7 +59,7 @@ A `priv fn Type.method` is only visible in its own file; a `priv fn` is visible 
 `.github/workflows/release.yml` then checks, tests, builds and publishes the release. A tag that
 doesn't match `package.blood` fails; one like `v1.2.0-beta` becomes a pre-release. For a trial run
 that publishes nothing, use **Run workflow** on the Actions page, or `tools/make-release` locally
-(it writes to `dist/`).
+(`tools/make-release.ps1` on Windows). Both write to `dist/`.
 
 `toolchain` in `package.blood` pins the compiler, for the workflow too. After changing it with
 `blood toolchain use X.Y.Z`, run `blood pkg update`.

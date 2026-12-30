@@ -183,7 +183,7 @@ priv fn export_row(e: Editor, i: u64, mut v: ui.View<Msg>) {
 priv fn short_folder(dir: str) -> str {
     let parts = dir.split("/")
     // /Users/<name>/rest → ~/rest
-    if parts.len() >= 3 && parts[1] == "Users" {
+    if parts.len() >= 3 && parts[1] == "Users" && !std.os.windows() {
         let rest: Vec<str> = []
         for k in 3..parts.len() { rest.push(parts[k].clone()) }
         return if rest.is_empty() { "~" } else { "~/${std.text.join(rest, "/")}" }

@@ -1,4 +1,4 @@
-# Pushing a tag like v1.2.0 tests, builds and publishes a release with the Mac app.
+# Pushing a tag like v1.2.0 tests, builds and publishes a release with the Mac and Windows apps.
 # The tag must match `version` in package.blood.
 #
 # "Run workflow" on the Actions page does a trial run: the same build, kept as a download on
@@ -17,7 +17,7 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
-  build:
+  macos:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -59,9 +59,87 @@ jobs:
           path: dist/*.zip*
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The linker needs Microsoft's libraries, which this puts within reach of later steps.
+      - name: Find Visual Studio
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "no Visual Studio C++ tools" }
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          $before = $env:PATH -split ';'
+          Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+          $env:PATH -split ';' | Where-Object { $_ -and $before -notcontains $_ } | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          foreach ($v in "INCLUDE", "LIB", "LIBPATH", "WindowsSdkDir", "WindowsSDKVersion", "VCToolsInstallDir", "VCToolsRedistDir") {
+            "$v=$([Environment]::GetEnvironmentVariable($v))" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Install Blood
+        run: |
+          $version = (Select-String -Path package.blood -Pattern '^\s*toolchain: "(.*)"').Matches[0].Groups[1].Value
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.ps1" -OutFile "$env:RUNNER_TEMP\install.ps1"
+          & "$env:RUNNER_TEMP\install.ps1" -Version $version
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Check
+        run: |
+          blood --version
+          clang --version
+          blood check --all-errors
+
+      - name: Test
+        env:
+          BLOOD_TEST_TIMEOUT_MS: 180000
+        run: blood test --slowest 5
+
+      - name: Build
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: tools/make-release.ps1 $env:TAG
+
+      # These machines have no graphics card, so Windows draws in software.
+      - name: Open the app
+        env:
+          LATHE_SHOT_DELAY_MS: 4000
+        run: |
+          New-Item -ItemType Directory -Force pictures | Out-Null
+          function Show([string]$Name, [hashtable]$Vars) {
+            $env:LATHE_SHOT = "$PWD\pictures\$Name.png"
+            foreach ($k in $Vars.Keys) { Set-Item "env:$k" $Vars[$k] }
+            $p = Start-Process dist/Lathe/Lathe.exe -ArgumentList "--dir", "$env:RUNNER_TEMP\collection" -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$Name did not finish" }
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $env:LATHE_SHOT)) { throw "$Name failed (exit code $($p.ExitCode))" }
+            foreach ($k in $Vars.Keys) { Remove-Item "env:$k" }
+          }
+          Show "home" @{}
+          Show "editor" @{ LATHE_OPEN = "1" }
+          Show "preview" @{ LATHE_OPEN = "1"; LATHE_TAB = "3d" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-pictures
+          path: pictures
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lathe-windows
+          path: dist/*.zip*
+          if-no-files-found: error
+
   publish:
     if: github.ref_type == 'tag' && github.event_name == 'push'
-    needs: build
+    needs: [macos, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -69,7 +147,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: lathe-macos
+          pattern: lathe-*
+          merge-multiple: true
 
       - name: Publish the release
         env:
@@ -79,11 +158,20 @@ jobs:
         run: |
           sha256sum --check ./*.sha256
           cat > notes.md <<'EOF'
-          Needs macOS 15 or later, on Apple silicon or Intel.
+          ## Mac
 
-          **Installing:** unzip and move **Lathe** to Applications. The app isn't signed with an Apple
-          developer certificate, so macOS blocks its first launch: open it once, then go to **System
-          Settings → Privacy & Security** and choose **Open Anyway**.
+          Needs macOS 15 or later, on Apple silicon or Intel. Unzip and move **Lathe** to Applications.
+          The app isn't signed with an Apple developer certificate, so macOS blocks its first launch. To
+          allow it:
+
+          1. Open Lathe. In the warning, click **Done**, not *Move to Trash*.
+          2. Within an hour, open **System Settings → Privacy & Security** and scroll down to **Security**.
+          3. Next to the message about Lathe, click **Open Anyway**, then confirm with your password.
+
+          ## Windows
+
+          Needs 64-bit Windows 10 or 11. Unzip and open **Lathe.exe**. The app isn't signed, so Windows
+          may warn about an unknown publisher: click **More info**, then **Run anyway**.
           EOF
           # Tags like v1.2.0-beta are marked as pre-releases.
           case "$TAG" in *-*) set -- --prerelease ;; *) set -- ;; esac

@@ -69,8 +69,8 @@ pub fn Home.items(h: Home, t: HomeTarget) -> Vec<(HomeItem, str)> {
             (HomeItem.Rename, "Rename…"),
             (HomeItem.Duplicate, "Duplicate"),
             (HomeItem.ExportStl, "Export STL…"),
-            (HomeItem.RevealProfile, "Show in Finder"),
-            (HomeItem.Delete, "Move to Trash"),
+            (HomeItem.RevealProfile, "Show in ${file_manager()}"),
+            (HomeItem.Delete, "Move to ${trash_name()}"),
         ]
         HomeTarget.Export { index } => {
             let missing = if h.exports.get_view(index) is .Some(r) { r.missing } else { true }
@@ -79,7 +79,7 @@ pub fn Home.items(h: Home, t: HomeTarget) -> Vec<(HomeItem, str)> {
                 (HomeItem.OpenExportCopy, "Open settings from this export"),
                 (HomeItem.Reexport, if missing { "Export again (file is missing)" } else { "Export again" }),
             ]
-            if !missing { out.push((HomeItem.RevealExport, "Show in Finder")) }
+            if !missing { out.push((HomeItem.RevealExport, "Show in ${file_manager()}")) }
             out.push((HomeItem.RemoveExport, "Remove from list"))
             out
         }

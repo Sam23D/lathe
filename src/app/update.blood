@@ -8,6 +8,7 @@ priv const MAX_STEPS: u64 = 512
 pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let had_name_box = e.dialog.has_name_box()
     let edited: Option<Field> = if msg is .BeginEdit { field } { .Some(field) } else { .None }
+    let quit_in: Option<i64> = if msg is .QuitIn { ms } { .Some(ms) } else { .None }
     e.apply(msg)
     let c = cmds
     e.home.schedule(mut c)
@@ -19,6 +20,7 @@ pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         // Wait for edits (slider drags) to settle before the expensive full build.
         c.after(std.time.millis(REFINE_DELAY_MS), Msg.Refine { gen: e.view.gen })
     }
+    if quit_in is .Some(ms) { c.after(std.time.millis(ms), Msg.Quit) }
     move c
 }
 
@@ -174,6 +176,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetChamfer { on } => e.profile.drainage.chamfer = on
         Msg.ViewBelow => e.view.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
         Msg.Quit => {}
+        Msg.QuitIn { .. } => {}
         Msg.ExportPoll => e.pending = .ExportPoll
         Msg.WriteExport { path } => e.pending = .WriteExport { path: path.clone() }
     }

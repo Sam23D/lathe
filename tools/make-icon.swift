@@ -1,4 +1,5 @@
-// Draws the app icon, a wireframe vase, into assets/icon.icns and assets/icon.png.
+// Draws the app icon, a wireframe vase, into assets/icon.icns (macOS),
+// assets/icon.ico (Windows) and assets/icon.png.
 //
 //   swiftc -O tools/make-icon.swift -o /tmp/make-icon && /tmp/make-icon
 //
@@ -93,10 +94,15 @@ func trace(_ count: Int, _ front: CGMutablePath, _ back: CGMutablePath, _ at: (C
     }
 }
 
-func draw(_ pixels: Int) -> CGImage {
+/// `margin` is the empty border around the tile; macOS wants 100 of 1024.
+func draw(_ pixels: Int, margin: CGFloat = 100) -> CGImage {
     let c = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     c.scaleBy(x: CGFloat(pixels) / 1024, y: CGFloat(pixels) / 1024)
+    let grow = (1024 - 2 * margin) / 824
+    c.translateBy(x: 512, y: 512)
+    c.scaleBy(x: grow, y: grow)
+    c.translateBy(x: -512, y: -512)
     let d = detail(pixels)
 
     // The tile: Apple's icon grid, 824 of 1024 with its shadow.
@@ -180,10 +186,22 @@ for points in [16, 32, 128, 256, 512] {
 }
 try save(512, assets.appendingPathComponent("icon.png"))
 
+// Windows: PNG pictures behind a small directory, with the tile filling more of the square.
+func little<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
+let sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+var directory = little(UInt16(0)) + little(UInt16(1)) + little(UInt16(sizes.count)), pictures = Data()
+for s in sizes {
+    let png = NSBitmapImageRep(cgImage: draw(s, margin: 24)).representation(using: .png, properties: [:])!
+    directory += Data([UInt8(s % 256), UInt8(s % 256), 0, 0]) + little(UInt16(1)) + little(UInt16(32))
+    directory += little(UInt32(png.count)) + little(UInt32(6 + 16 * sizes.count + pictures.count))
+    pictures += png
+}
+try (directory + pictures).write(to: assets.appendingPathComponent("icon.ico"))
+
 let tool = Process()
 tool.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 tool.arguments = ["-c", "icns", set.path, "-o", assets.appendingPathComponent("icon.icns").path]
 try tool.run()
 tool.waitUntilExit()
-print(tool.terminationStatus == 0 ? "assets/icon.icns, assets/icon.png" : "iconutil failed", set.path)
+print(tool.terminationStatus == 0 ? "assets/icon.icns, assets/icon.ico, assets/icon.png" : "iconutil failed", set.path)
 exit(tool.terminationStatus)

@@ -86,7 +86,8 @@ priv const TRAFFIC_LIGHTS_W: f32 = 84.0
 
 /// The toolbar's box; both screens use the key "toolbar".
 priv fn toolbar_box(mut v: ui.View<Msg>) -> ui.Box {
-    let bar = bar_st(mut v, ui.Insets { left: TRAFFIC_LIGHTS_W, top: 0.0, right: 12.0, bottom: 0.0, specified: true })
+    let left = if toolbar_in_title() { TRAFFIC_LIGHTS_W } else { 12.0 }
+    let bar = bar_st(mut v, ui.Insets { left, top: 0.0, right: 12.0, bottom: 0.0, specified: true })
     ui.Box { h: .Fixed { pt: TOOLBAR_H }, align: .Center, gap: 6.0, style: bar }
 }
 

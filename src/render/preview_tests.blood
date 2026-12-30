@@ -85,3 +85,66 @@ test "rendering culls back faces and keeps the rest on screen" {
     assert tris.len() > total * 35 / 100
     assert tris.len() < total * 65 / 100
 }
+
+priv fn snapped(v: f32) -> f32 { std.f32.round(v * 256.0) / 256.0 }
+
+/// Pixels of a 1x `w`×`h` picture that no triangle covers although all four neighbours are
+/// covered, deciding edges the way ui's shaders do: at a pixel position interpolated
+/// across each triangle's own box, whose corners Direct3D rounds to 1/256 pixel. So neighbours
+/// see slightly different positions for the same pixel.
+priv fn pinholes(tris: [ui.engine.TriInst], w: u64, h: u64) -> u64 {
+    let seen = Vec.filled(w * h, false)
+    for t in tris {
+        let p: Vec<math.Vec2> = []
+        for q in [t.a, t.b, t.c] {
+            let xy = std.simd.f32x2.to_array(q)
+            p.push(math.Vec2.new(xy[0], xy[1]))
+        }
+        let area = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x)
+        if std.f32.abs(area) < 0.00001 { continue }
+        let sgn: f32 = if area >= 0.0 { 1.0 } else { -1.0 }
+        let lo = p[0].min(p[1]).min(p[2]).sub(math.Vec2.new(1.5, 1.5))
+        let size = p[0].max(p[1]).max(p[2]).add(math.Vec2.new(1.5, 1.5)).sub(lo)
+        let at = math.Vec2.new(snapped(lo.x), snapped(lo.y))
+        let box = math.Vec2.new(snapped(lo.x + size.x), snapped(lo.y + size.y)).sub(at)
+        let x0 = std.f32.max(std.f32.min(p[0].x, std.f32.min(p[1].x, p[2].x)), 0.0).to_u64()
+        let y0 = std.f32.max(std.f32.min(p[0].y, std.f32.min(p[1].y, p[2].y)), 0.0).to_u64()
+        let x1 = std.num.min(std.f32.max(std.f32.max(p[0].x, std.f32.max(p[1].x, p[2].x)), 0.0).to_u64() + 1, w)
+        let y1 = std.num.min(std.f32.max(std.f32.max(p[0].y, std.f32.max(p[1].y, p[2].y)), 0.0).to_u64() + 1, h)
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let px = lo.x + size.x * ((x.to_f32() + 0.5 - at.x) / box.x)
+                let py = lo.y + size.y * ((y.to_f32() + 0.5 - at.y) / box.y)
+                let inside = true
+                for k in 0..3u64 {
+                    let (a, b) = (p[k], p[(k + 1) % 3])
+                    let (ex, ey) = (b.x - a.x, b.y - a.y)
+                    let d = sgn * (ex * (py - a.y) - ey * (px - a.x))
+                    let owns = ey * sgn < 0.0 || (ey == 0.0 && ex * sgn > 0.0)
+                    if !(d > 0.0 || (d == 0.0 && owns)) { inside = false }
+                }
+                if inside { let _ = seen.replace(y * w + x, true) catch { NotFound => false } }
+            }
+        }
+    }
+    let holes: u64 = 0
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let i = y * w + x
+            if !seen[i] && seen[i - 1] && seen[i + 1] && seen[i - w] && seen[i + w] { holes += 1 }
+        }
+    }
+    holes
+}
+
+test "a drawn part has no pinholes at normal screen resolution" {
+    for p in default_profiles() {
+        for yaw in [0.0f64, 0.7, 2.1] {
+            let pv = match build_preview(p) {
+                .Some(x) => x
+                .None => { assert false; return }
+            }
+            assert pinholes(render_preview(pv, Orbit { yaw, ..Orbit {} }, 680.0, 600.0), 680, 600) == 0
+        }
+    }
+}

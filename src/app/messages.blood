@@ -88,6 +88,8 @@ pub enum Msg {
     WriteExport { path: str }
     /// Screenshot mode: close the window loop so its picture can be saved.
     Quit
+    /// Quit after this long. Counted from when it is handled, so it can wait for the window.
+    QuitIn { ms: i64 }
 }
 
 /// File work the editor asks for after a message; `jobs.blood` does it.

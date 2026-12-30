@@ -24,8 +24,40 @@ test "file errors read as plain sentences" {
     assert FileError.of(-2) == .Some(FileError.Missing)
     assert FileError.of(-13) == .Some(FileError.NoAccess)
     assert (FileError.of(-28) ?? FileError.Exists).message() == "the disk is full"
+    assert (FileError.of(-16) ?? FileError.Exists).message() == "another app is using the file"
     assert (FileError.of(-5) ?? FileError.Exists).message() == "system error 5"
     provide { Files } {
         assert write_text("/nonexistent-lathe-folder/x.json", "{}") == .Some(FileError.Missing)
+    }
+}
+
+test "files can be written, read, replaced, listed, renamed and removed" {
+    provide { Files } {
+        let dir = scratch("files")
+        let deep = "$dir/profiles"
+        assert make_dirs(deep).is_none() && make_dirs(deep).is_none()
+        let (a, b) = ("$deep/jarrón ñ.json", "$deep/b.json")
+        assert write_text(a, "one").is_none() && write_text(a, "two").is_none()
+        assert read_text(a) == .Some("two")
+        assert Files.size(std.bytes.of_str(a)) == 3
+        let age = Files.now() - Files.mtime(std.bytes.of_str(a))
+        assert age > -60 && age < 60
+        assert list_files(deep) == ["jarrón ñ.json"]
+        assert write_text(b, "b").is_none()
+        assert rename_file(a, b) == .Some(.Exists)
+        assert rename_file(a, "$deep/c.json").is_none()
+        assert read_text(a).is_none() && read_text(b) == .Some("b")
+        assert list_files(deep).len() == 2
+        assert rename_file(a, b) == .Some(.Missing)
+        cleanup(dir)
+        assert !file_exists(b) && list_files(deep).is_empty()
+    }
+}
+
+test "Documents is a full path with forward slashes" {
+    provide { Files } {
+        let dir = documents_dir() ?? ""
+        assert dir.ends_with("/Documents")
+        assert !dir.contains("\\")
     }
 }

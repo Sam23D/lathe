@@ -1,8 +1,9 @@
 /// File access and native dialogs, usable while the window is open.
 namespace lathe
 
-/// File access usable inside the editor loop (`native/files.c`, `native/appkit.m`). Failures
-/// are negative errno values; the functions below turn them into `FileError`s.
+/// File access usable inside the editor loop: `native/files.c` and `native/appkit.m` on macOS,
+/// `native/windows.c` on Windows. Paths have forward slashes on both. Failures are negative errno
+/// values; the functions below turn them into `FileError`s.
 pub extern service Files {
     /// Writes `data` to `path` atomically: 0 or -errno.
     fn write(path: [u8], data: [u8]) -> i32 = "lathe_write_file"
@@ -23,14 +24,20 @@ pub extern service Files {
     fn make_dirs(path: [u8]) -> i32 = "lathe_make_dirs"
     /// Renames without replacing an existing file: 0, -17 (EEXIST), or -errno.
     fn rename(from: [u8], to: [u8]) -> i32 = "lathe_rename"
-    /// Moves a file to the Trash: 0 or -1.
+    /// Moves a file to the Trash or Recycle Bin: 0 or -1.
     fn trash(path: [u8]) -> i32 = "lathe_trash"
-    /// Shows a file selected in Finder: 0 or -1.
+    /// Shows a file selected in Finder or File Explorer: 0 or -1.
     fn reveal(path: [u8]) -> i32 = "lathe_reveal"
     /// Removes a file or an empty folder: 0 or -errno (tests clean up with it).
     fn remove(path: [u8]) -> i32 = "lathe_remove"
     /// Unix time in seconds.
     fn now() -> i64 = "lathe_now"
+    /// The user's Documents folder: its length in `out`, or -errno.
+    fn documents(mut out: [u8]) -> i64 = "lathe_documents"
+    /// Windows: shows messages in the console the app was run from. Does nothing on macOS.
+    fn use_console() = "lathe_use_console"
+    /// Windows: centres the window on its screen. Does nothing on macOS.
+    fn center_window() = "lathe_center_window"
 }
 
 /// Why file work failed.
@@ -40,6 +47,8 @@ pub enum FileError {
     Exists
     NoAccess
     DiskFull
+    /// Another program has the file open (Windows).
+    InUse
     Other { errno: i64 }
 }
 
@@ -53,6 +62,7 @@ pub fn FileError.of(rc: i64) -> Option<FileError> {
         13 => .NoAccess
         30 => .NoAccess
         28 => .DiskFull
+        16 => .InUse
         errno => .Other { errno }
     })
 }
@@ -64,6 +74,7 @@ pub fn FileError.message(e: FileError) -> str {
         FileError.Exists => "a file with that name already exists"
         FileError.NoAccess => "you don't have permission to write there"
         FileError.DiskFull => "the disk is full"
+        FileError.InUse => "another app is using the file"
         FileError.Other { errno } => "system error $errno"
     }
 }
@@ -108,6 +119,14 @@ pub fn list_files(dir: str) -> Vec<str> needs { Files } {
 }
 
 pub fn file_exists(path: str) -> bool needs { Files } { Files.size(std.bytes.of_str(path)) >= 0 }
+
+/// The user's Documents folder.
+pub fn documents_dir() -> Option<str> needs { Files } {
+    let buf = Vec.filled(4096, 0u8)
+    let n = Files.documents(mut buf.view_of_mut())
+    if n <= 0 { return .None }
+    (try std.text.from_utf8_slice(buf.slice(0, n.to_u64()).view_of())).ok()
+}
 
 /// Result of polling the export sheet.
 pub enum SheetResult {

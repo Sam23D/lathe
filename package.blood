@@ -3,16 +3,27 @@ Package {
     version: "0.1.0"
     entry: "lathe.main"
     deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "math", source: .Blood }, Dep { name: "verify", source: .Blood }, Dep { name: "ui.tokens", source: .Blood }]
-    // native/files.c: file access that works inside the ui loop.
-    // native/appkit.m: the export dialog, Move to Trash, Show in Finder.
+    // File access that works inside the ui loop, the export dialog, Move to Trash and Show in
+    // Finder: native/files.c and native/appkit.m on macOS, native/windows.c on Windows.
     ffi: .Some { value: Ffi {
-        symbols: ["lathe_write_file", "lathe_export_sheet_*", "lathe_file_size", "lathe_file_mtime", "lathe_read_file", "lathe_list_dir", "lathe_make_dirs", "lathe_rename", "lathe_now", "lathe_trash", "lathe_remove", "lathe_reveal"]
-        common: Link { c_sources: ["native/files.c"] }
+        symbols: ["lathe_write_file", "lathe_export_sheet_*", "lathe_file_size", "lathe_file_mtime", "lathe_read_file", "lathe_list_dir", "lathe_make_dirs", "lathe_rename", "lathe_now", "lathe_trash", "lathe_remove", "lathe_reveal", "lathe_documents", "lathe_use_console", "lathe_center_window"]
         macos: Link {
-            c_sources: ["native/appkit.m"]
+            c_sources: ["native/files.c", "native/appkit.m"]
             c_flags: ["-fobjc-arc"]
             frameworks: ["AppKit", "UniformTypeIdentifiers"]
         }
+        windows: Link {
+            c_sources: ["native/windows.c"]
+            libs: ["ole32", "shell32", "user32", "uuid"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
     } }
+    windows: Windows {
+        icon: "assets/icon.ico"
+        product: "Lathe"
+        description: "Lathe"
+        company: "Samuel Blanco"
+        copyright: "© 2026 Samuel Blanco. MIT License, provided as is."
+    }
     toolchain: "0.0.26"
 }
