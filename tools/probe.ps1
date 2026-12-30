@@ -12,6 +12,8 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(P p);
+  public static string At(P p) { var s = new StringBuilder(200); GetWindowText(WindowFromPoint(p), s, 200); return s.ToString(); }
   public struct R { public int L, T, Rt, B; } public struct P { public int X, Y; }
   public static string Front() { var s = new StringBuilder(200); GetWindowText(GetForegroundWindow(), s, 200); return s.ToString(); }
 }
@@ -19,7 +21,7 @@ public static class W {
 [W]::SetProcessDPIAware() | Out-Null
 $exe = "$PWD\dist\Lathe\Lathe.exe"; $col = "$env:RUNNER_TEMP\col"
 function Desk($n) { $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $m = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($m); $g.CopyFromScreen(0, 0, 0, 0, $m.Size); $m.Save("$PWD\probe\$n.png"); "$n $($b.Width)x$($b.Height) front='$([W]::Front())'" }
-function Click($p, $x, $y) { $q = New-Object W+P; $q.X = [int]($x * $k); $q.Y = [int]($y * $k); [W]::ClientToScreen($p.MainWindowHandle, [ref]$q) | Out-Null; [W]::SetCursorPos($q.X, $q.Y) | Out-Null; Start-Sleep -Milliseconds 200; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 700 }
+function Click($p, $x, $y) { $q = New-Object W+P; $q.X = [int]($x * $k); $q.Y = [int]($y * $k); [W]::ClientToScreen($p.MainWindowHandle, [ref]$q) | Out-Null; [W]::SetCursorPos($q.X, $q.Y) | Out-Null; Write-Host "  click $($q.X),$($q.Y) on '$([W]::At($q))' front '$([W]::Front())'"; Start-Sleep -Milliseconds 200; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 700 }
 
 Add-Type @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
@@ -40,7 +42,8 @@ public static class L {
 "@
 $k = [Math]::Min(1, [Math]::Min((1024 - 16) / 1060, (720 - 40) / 740))
 $docs = "$([Environment]::GetFolderPath('MyDocuments'))\Lathe"
-foreach ($n in 1..8) {
+(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+foreach ($n in 1..4) {
   "--- round $n"
   $p = Start-Process $exe -PassThru; Start-Sleep 4; $p.Refresh()
   "start: $([L]::Of($p.Id)) | front '$([W]::Front())'"
@@ -49,7 +52,7 @@ foreach ($n in 1..8) {
   "opened: $([L]::Of($p.Id)) | front '$([W]::Front())'"
   if ($n % 2 -eq 0) { Click $p 252 27; Start-Sleep 2 }
   Click $p 1008 27
-  foreach ($w in 1..8) { "  +$w`: $([L]::Of($p.Id)) | front '$([W]::Front())'"; if ([W]::Front() -eq "Export STL") { break }; Start-Sleep -Milliseconds 700 }
+  foreach ($w in 1..4) { "  +$w`: $([L]::Of($p.Id)) | front '$([W]::Front())'"; if ([W]::Front() -eq "Export STL") { break }; Start-Sleep -Milliseconds 700 }
   Desk "r$n"
   if ([W]::Front() -eq "Export STL") {
     [System.Windows.Forms.SendKeys]::SendWait($(if ($n -eq 3) { "{ESC}" } else { "round$n{ENTER}" })); Start-Sleep 2
