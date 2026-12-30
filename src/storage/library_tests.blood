@@ -141,3 +141,13 @@ test "the export history saves to library.json" {
         cleanup(dir)
     }
 }
+
+test "file names avoid what Windows refuses, only there" {
+    assert file_stem_on("a<b>c\"d|e?f*g", true) == "a-b-c-d-e-f-g"
+    assert file_stem_on("Vase?", false) == "Vase?"
+    for name in ["con", "NUL", "Com1", "lpt9.old"] {
+        assert file_stem_on(name, true) == "$name-"
+        assert file_stem_on(name, false) == name
+    }
+    for name in ["Cone", "com", "com10", "com0", "Console"] { assert file_stem_on(name, true) == name }
+}

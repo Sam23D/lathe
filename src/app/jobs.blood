@@ -71,17 +71,17 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
         }
         Pending.Trash { file } => {
             if Files.trash(std.bytes.of_str(profile_path(dir, file))) != 0 {
-                e.say("Could not move $file.json to the Trash", true)
+                e.say("Could not move $file.json to the ${trash_name()}", true)
             } else {
                 // The editor's copy (if it was this one) is now unsaved.
                 if e.file == file { e.file = "" }
-                e.say("Moved $file to the Trash", false)
+                e.say("Moved $file to the ${trash_name()}", false)
             }
             e.pending = .LoadHome
         }
         Pending.Reveal { profile, path } => {
             let target = if profile.is_empty() { path.clone() } else { profile_path(dir, profile) }
-            if Files.reveal(std.bytes.of_str(target)) != 0 { e.say("Could not show $target in Finder", true) }
+            if Files.reveal(std.bytes.of_str(target)) != 0 { e.say("Could not show $target in ${file_manager()}", true) }
         }
         Pending.Reexport { index } => {
             let .Some(row) = e.home.exports.get_view(index) else { return .None }

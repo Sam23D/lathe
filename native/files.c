@@ -1,10 +1,11 @@
-// File access for the app, usable inside the ui loop, where std.sys.Fs isn't available. Paths arrive as (bytes, length), not NUL-terminated.
+// macOS file access for the app (native/windows.c has the Windows version), usable inside the ui loop, where std.sys.Fs isn't available. Paths arrive as (bytes, length), not NUL-terminated.
 // Results: >= 0 for success (a size, a length or 0), negative errno on failure.
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -144,3 +145,14 @@ int32_t lathe_write_file(const uint8_t *path, size_t path_len, const uint8_t *da
 
 // Current time in Unix seconds.
 int64_t lathe_now(void) { return (int64_t)time(NULL); }
+
+// The user's Documents folder; its length, or -errno.
+int64_t lathe_documents(uint8_t *out, size_t cap) {
+    const char *home = getenv("HOME");
+    if (!home || !home[0]) return -ENOENT;
+    int n = snprintf((char *)out, cap, "%s/Documents", home);
+    return n < 0 || (size_t)n >= cap ? -ERANGE : n;
+}
+
+// Only Windows needs this.
+void lathe_use_console(void) {}

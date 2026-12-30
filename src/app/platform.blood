@@ -1,0 +1,15 @@
+/// What differs between macOS and Windows: names of system things, and the window's frame.
+namespace lathe
+
+/// The app that shows files.
+pub fn file_manager() -> str { if std.os.windows() { "File Explorer" } else { "Finder" } }
+
+/// Where deleted files go.
+pub fn trash_name() -> str { if std.os.windows() { "Recycle Bin" } else { "Trash" } }
+
+/// Whether the toolbar is also the title bar. On Windows, `ui` only lets such a bar drag the
+/// window, so its buttons wouldn't work; there the window has its own title bar above.
+pub fn toolbar_in_title() -> bool { !std.os.windows() }
+
+/// A path as the app keeps it: with forward slashes, on Windows too (`native/windows.c`).
+pub fn app_path(path: str) -> str { if std.os.windows() { std.text.join(path.split("\\"), "/") } else { path.clone() } }

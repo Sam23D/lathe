@@ -18,8 +18,14 @@ ready for slicing.
 Download the latest zip from [Releases](https://github.com/Sam23D/lathe/releases), unzip it and move
 **Lathe** to Applications. It needs macOS 15 or later, on Apple silicon or Intel.
 
-The app isn't signed with an Apple developer certificate, so macOS blocks its first launch: open it
-once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+The app isn't signed with an Apple developer certificate, so macOS blocks its first launch. To allow
+it:
+
+1. Open Lathe. In the warning, click **Done**, not *Move to Trash*.
+2. Within an hour, open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Next to the message about Lathe, click **Open Anyway**, then confirm with your password.
+
+You only do this once per download.
 
 ## Running
 

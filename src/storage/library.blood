@@ -50,18 +50,32 @@ pub fn profile_path(dir: str, stem: str) -> str { std.path.join(profiles_dir(dir
 
 /// A file stem for a profile name: characters macOS or Finder dislike (`/`, `:`, `\`, control
 /// characters) become `-`, outer spaces and dots are dropped, and it is cut to `MAX_STEM`
-/// bytes. An empty result is "Untitled".
-pub fn file_stem(name: str) -> str {
+/// bytes. An empty result is "Untitled". On Windows, what it refuses in names goes too.
+pub fn file_stem(name: str) -> str { file_stem_on(name, std.os.windows()) }
+
+pub fn file_stem_on(name: str, windows: bool) -> str {
     // Only ASCII bytes are replaced, so the result stays valid UTF-8.
     let b = std.bytes.Bytes.with_capacity(name.len())
     for i in 0..name.len() {
         let c = name.byte(i)
-        if c < 32 || c == 127 || c == '/' || c == ':' || c == '\\' { b.push_byte('-') } else { b.push_byte(c) }
+        if c < 32 || c == 127 || c == '/' || c == ':' || c == '\\' || (windows && (c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*')) { b.push_byte('-') } else { b.push_byte(c) }
     }
     let cleaned = b.to_str() ?? "Untitled"
     let trimmed = trim_dots(cleaned.trim())
     let cut = if trimmed.len() > MAX_STEM { trim_dots(trimmed[0..trimmed.floor_char_boundary(MAX_STEM)].trim()) } else { trimmed }
-    if cut.is_empty() { "Untitled" } else { cut }
+    if cut.is_empty() { return "Untitled" }
+    if windows && reserved_on_windows(cut) { "$cut-" } else { cut }
+}
+
+/// Names Windows keeps for devices, with or without an extension ("con", "COM1.old").
+priv fn reserved_on_windows(stem: str) -> bool {
+    let base = std.text.ascii_lower_str(stem.split(".")[0].trim())
+    for name in ["con", "prn", "aux", "nul"] {
+        if base == name { return true }
+    }
+    if base.len() != 4 || !(base.starts_with("com") || base.starts_with("lpt")) { return false }
+    let d = base.byte(3)
+    d >= '1' && d <= '9'
 }
 
 /// Drops leading and trailing dots (hidden files, Finder's extension handling).

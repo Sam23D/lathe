@@ -7,7 +7,7 @@ priv fn dialog(e: Editor, mut v: ui.View<Msg>) {
     let (title, hint, field, primary, danger) = match e.dialog {
         Dialog.SaveAs { text } => ("Save as", "Saves a copy of \"${e.profile.name}\" under a new name.", Option.Some(text.clone()), "Save", false)
         Dialog.Rename { text, .. } => ("Rename profile", "", Option.Some(text.clone()), "Rename", false)
-        Dialog.ConfirmDelete { name, .. } => ("Move to Trash?", "\"$name\" will be moved to the Trash. You can put it back from Finder.", Option.None<str>, "Move to Trash", true)
+        Dialog.ConfirmDelete { name, .. } => ("Move to ${trash_name()}?", "\"$name\" will be moved to the ${trash_name()}. You can put it back from ${if std.os.windows() { "there" } else { "Finder" }}.", Option.None<str>, "Move to ${trash_name()}", true)
         Dialog.Unsaved { .. } => ("Save changes to \"${e.profile.name}\"?", "Your changes will be lost if you don't save them.", Option.None<str>, "Save", false)
         Dialog.None => ("", "", Option.None<str>, "", false)
     }
