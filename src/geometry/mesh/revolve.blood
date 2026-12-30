@@ -451,3 +451,7 @@ priv fn put_next(mut groups: Vec<u32>, mut next: Vec<u32>, v: u32, x: u32) {
     let _ = groups.replace(at.to_u64(), x) catch { NotFound => 0u32 }
     let _ = next.replace(v.to_u64(), at + 1) catch { NotFound => 0u32 }
 }
+
+/// Unpatterned previews get a multiple of this many columns, so the turntable bands `render`
+/// paints on them follow mesh columns.
+priv const BANDS: u64 = 24

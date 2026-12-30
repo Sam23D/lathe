@@ -1,0 +1,18 @@
+namespace lathe
+
+/// Adds the default profiles to a collection once (the first launch of a new collection, or
+/// the first launch of this version for an existing one). Defaults whose names are already
+/// taken are skipped, and removing them later doesn't bring them back. Returns how many were
+/// added.
+pub fn seed_defaults(dir: str) -> u64 needs { Files } {
+    let idx = load_index(dir)
+    if idx.seeded { return 0 }
+    let taken = profile_stems(dir)
+    let added: u64 = 0
+    for p in default_profiles() {
+        if !stem_taken(taken.view_of(), file_stem(p.name)) && save_profile(dir, "", p).is_ok() { added += 1 }
+    }
+    idx.seeded = true
+    let _ = save_index(dir, idx)
+    added
+}

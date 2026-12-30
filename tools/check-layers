@@ -1,0 +1,68 @@
+#!/usr/bin/python3
+"""Checks that code in src/ only uses the layers below it.
+
+    main -> ui -> app -> render, storage -> geometry
+
+Asks the compiler who uses each definition, so it sees real references, not text.
+Tests may use anything. Prints each break as FILE:LINE and exits 1 if there are any.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+# What each folder of src/ may use, besides itself.
+MAY_USE = {
+    "geometry": set(),
+    "render": {"geometry"},
+    "storage": {"geometry"},
+    "app": {"geometry", "render", "storage"},
+    "ui": {"geometry", "render", "storage", "app"},
+    "main": {"geometry", "render", "storage", "app", "ui"},
+}
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BLOOD = os.environ.get("BLOOD") or shutil.which("blood") or os.path.expanduser("~/.blood/bin/blood")
+
+
+def blood(*args):
+    r = subprocess.run([BLOOD, *args, "--json"], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"check-layers: blood {args[0]} failed:\n{r.stdout}{r.stderr}")
+    return json.loads(r.stdout)
+
+
+def layer(path):
+    """The layer a source file is in; None for tests and files outside src/."""
+    if not path.startswith("src/") or path.endswith("_tests.blood"):
+        return None
+    parts = path.split("/")
+    return parts[1] if len(parts) > 2 else os.path.splitext(parts[1])[0]
+
+
+def main():
+    used = {}  # definition -> the file it is in
+    for d in blood("map", "src", "--all"):
+        if layer(d["file"]):
+            used[d["name"]] = d["file"]
+    unknown = sorted({layer(f) for f in used.values()} - set(MAY_USE))
+    if unknown:
+        sys.exit(f"check-layers: add {', '.join(unknown)} to MAY_USE in tools/check-layers")
+    names = sorted(used)
+    breaks = set()
+    for i in range(0, len(names), 100):
+        for item in blood("show", "--callers", *names[i : i + 100])["items"]:
+            name = item["target"]
+            below = layer(used[name])
+            for c in item["callers"]:
+                above = layer(c["file"])
+                if above and above != below and below not in MAY_USE[above]:
+                    breaks.add((c["file"], c["line"], c["name"], name, used[name]))
+    for file, line, user, name, home in sorted(breaks):
+        print(f"{file}:{line}: {user} uses {name} from {home}")
+    print(f"layers: {len(breaks)} breaks in {len(names)} definitions")
+    return 1 if breaks else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

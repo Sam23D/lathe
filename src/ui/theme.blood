@@ -1,23 +1,5 @@
 namespace lathe
 
-// Hufflepuff palette (color-hex.com/color-palette/816).
-pub const HP_GOLD: u32 = 0xecb939
-pub const HP_LIGHT_GOLD: u32 = 0xf0c75e
-pub const HP_TAUPE: u32 = 0x726255
-pub const HP_BROWN: u32 = 0x372e29
-pub const HP_BLACK: u32 = 0x000000
-
-// Shades derived from the palette for what it lacks: readable text on brown, a canvas a
-// step darker than the panels, and a red that stays legible for errors.
-/// Warm off-white for text and points.
-pub const HP_TEXT: u32 = 0xf6eedd
-/// Light taupe for secondary text.
-pub const HP_MUTED: u32 = 0xbfae99
-/// Drawing areas: between black and brown.
-pub const HP_CANVAS: u32 = 0x1a1512
-/// Errors and the Delete item: a warm red that sits with the gold.
-pub const HP_ERROR: u32 = 0xe8735a
-
 /// The app's palette in `ui.Theme` slots.
 pub fn palette() -> ui.Theme {
     ui.Theme {
@@ -144,10 +126,6 @@ pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32) {
 }
 
 // --- shared styles and small widgets ----------------------------------------------------
-
-priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
-
-priv fn rgba(hex: u32, a: f32) -> ui.Color { ui.Color.from_rgb(hex, a) }
 
 /// Plain text of a size and colour.
 priv fn text_st(mut v: ui.View<Msg>, size: f32, bold: bool, hex: u32) -> ui.StyleId {

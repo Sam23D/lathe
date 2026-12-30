@@ -6,9 +6,7 @@ priv const PREVIEW: Quality = Quality { samples: 16, cell_samples: 8, tris: 6000
 priv const THUMB_QUALITY: Quality = Quality { samples: 8, steps: 72, cell_samples: 6, least_cell: 1, tris: THUMB_TRIS, pattern_tris: THUMB_TRIS, twist_rings: 48.0 }
 /// Most triangles in a Home card thumbnail.
 pub const THUMB_TRIS: u64 = 16000
-/// Faint alternating bands around the axis (a turntable pattern), so spinning the
-/// symmetric solid is visible.
-priv const BANDS: u64 = 24
+
 priv const BAND_DIM: f32 = 0.07
 /// Corners whose averaged normal is further than ~37° from the face keep the face normal,
 /// so cap rims and sharp corners stay crisp while the sides shade smoothly.
@@ -99,70 +97,11 @@ pub fn Preview.of(move mesh: Mesh, bands: bool) -> Preview {
     Preview { mesh, smooth, flat, marks, banded: bands, center, radius }
 }
 
-/// Most triangles the full-detail preview may have (memory and draw time grow with it), and
-/// most to build just to replace estimated sizes while the Profile tab is showing.
-pub const FULL_PREVIEW_MAX_TRIS: u64 = 1500000
-pub const QUIET_BUILD_MAX_TRIS: u64 = 300000
-/// Full meshes up to this size are drawn while orbiting too (~20 ms a frame); bigger ones
-/// show the light preview during the drag and the full mesh when it ends.
-pub const FULL_DRAG_TRIS: u64 = 150000
-
 /// The export mesh as a preview.
 pub fn build_full(p: Profile) -> Option<Preview> {
     match solid(p) {
         .Ok(m) => .Some(Preview.of(move m, plain(p)))
         .Err(_) => .None
-    }
-}
-
-/// The 3D tab: its camera, meshes and drawn frame.
-pub struct View3D {
-    /// True while the tab is showing.
-    pub tab: bool = false
-    pub orbit: Orbit = Orbit {}
-    /// Orbit when the current rotate-drag started, and whether one is in progress.
-    pub orbit_start: Orbit = Orbit {}
-    pub orbiting: bool = false
-    /// The light mesh, rebuilt when the profile changed and the tab is showing.
-    pub light: Option<Preview> = .None
-    pub light_stale: bool = true
-    /// The export-detail mesh (exactly what Export STL writes), built shortly after edits
-    /// settle; `.None` while stale or too large.
-    pub full: Option<Preview> = .None
-    /// Bumped on every profile change; `full_gen` is the generation `full` was built for.
-    pub gen: u64 = 0
-    pub full_gen: u64 = std.u64.MAX
-    /// Set by `apply` when `on` should schedule a `Refine`.
-    pub refine_due: bool = false
-    /// The drawn frame, whether it shows the full mesh, and what it was made from.
-    pub shot: Vec<ui.engine.TriInst> = []
-    pub shot_full: bool = false
-    pub shot_key: Option<ShotKey> = .None
-}
-
-/// What a rendered 3D frame was made from.
-@derive(Copy, Eq, Show)
-pub struct ShotKey {
-    pub gen: u64
-    pub full: bool
-    pub orbit: Orbit
-}
-
-/// Re-renders the cached 3D frame from the full mesh when it is ready (and either the drag
-/// is over or the mesh is light enough to orbit), otherwise from the light preview.
-/// Does nothing when neither the mesh nor the camera changed since the last frame.
-pub fn Editor.redraw(mut e: Editor) {
-    let use_full = if e.view.full is .Some(f) { !e.view.orbiting || f.mesh.tris.len() <= FULL_DRAG_TRIS } else { false }
-    let key = ShotKey { gen: e.view.gen, full: use_full, orbit: e.view.orbit }
-    if e.view.shot_key == .Some(key) { return }
-    e.view.shot_key = .Some(key)
-    e.view.shot_full = use_full
-    e.view.shot = if use_full && e.view.full is .Some(f) {
-        render_preview(f, e.view.orbit, CANVAS_W, CANVAS_H)
-    } else if e.view.light is .Some(pv) {
-        render_preview(pv, e.view.orbit, CANVAS_W, CANVAS_H)
-    } else {
-        []
     }
 }
 
