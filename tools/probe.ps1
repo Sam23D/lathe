@@ -21,32 +21,44 @@ $exe = "$PWD\dist\Lathe\Lathe.exe"; $col = "$env:RUNNER_TEMP\col"
 function Desk($n) { $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $m = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($m); $g.CopyFromScreen(0, 0, 0, 0, $m.Size); $m.Save("$PWD\probe\$n.png"); "$n $($b.Width)x$($b.Height) front='$([W]::Front())'" }
 function Click($p, $x, $y) { $q = New-Object W+P; $q.X = [int]($x * $k); $q.Y = [int]($y * $k); [W]::ClientToScreen($p.MainWindowHandle, [ref]$q) | Out-Null; [W]::SetCursorPos($q.X, $q.Y) | Out-Null; Start-Sleep -Milliseconds 200; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 700 }
 
-"--- timers"
-foreach ($d in 1000, 4000, 10000) {
-  $env:LATHE_SHOT = "$PWD\probe\t$d.png"; $env:LATHE_SHOT_DELAY_MS = "$d"; $env:LATHE_OPEN = "1"; $env:LATHE_TAB = "3d"
-  $t = Measure-Command { $p = Start-Process $exe -ArgumentList "--dir", $col -PassThru; $p.WaitForExit(60000) | Out-Null }
-  "asked $d ms, ran $([int]$t.TotalMilliseconds) ms, exit $($p.ExitCode)"
+Add-Type @"
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class L {
+  delegate bool E(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(E e, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  public static string Of(uint pid) {
+    var o = new List<string>(); var f = GetForegroundWindow();
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) { var s = new StringBuilder(99); GetWindowText(h, s, 99); o.Add("'" + s + "'" + (IsWindowEnabled(h) ? "" : " disabled") + (h == f ? " FRONT" : "")); } return true; }, IntPtr.Zero);
+    return string.Join(", ", o);
+  }
 }
-"LATHE vars: " + (Get-ChildItem env:LATHE* | ForEach-Object { "$($_.Name)=$($_.Value)" })
-Remove-Item env:LATHE_*
-
+"@
 $k = [Math]::Min(1, [Math]::Min((1024 - 16) / 1060, (720 - 40) / 740))
-"--- default folder, real window"
-$p = Start-Process $exe -PassThru; Start-Sleep 5
-$p.Refresh(); "handle $($p.MainWindowHandle) title '$($p.MainWindowTitle)' alive $(-not $p.HasExited)"
-$p.Modules | Where-Object { $_.ModuleName -match 'vcruntime' } | ForEach-Object { $_.FileName }
-"Documents: $([Environment]::GetFolderPath('MyDocuments'))"; Get-ChildItem "$([Environment]::GetFolderPath('MyDocuments'))\Lathe" -Recurse | ForEach-Object { $_.FullName }
-[W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1; Desk "1-home"
-Click $p 640 200; Desk "2-opened-vase"
-Click $p 252 27; Start-Sleep 2; Desk "3-tab-3d"
-Click $p 1008 27; Start-Sleep 3; Desk "4-export-dialog"
-[System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 3; Desk "5-exported"
-"after export: alive $(-not $p.HasExited)"
-Get-ChildItem "$([Environment]::GetFolderPath('MyDocuments'))\Lathe" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.Length)" }
-Get-Content "$([Environment]::GetFolderPath('MyDocuments'))\Lathe\library.json" -TotalCount 12
-Click $p 41 27; Desk "6-back-home"
-$r = New-Object W+R; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null; "window $($r.L),$($r.T) to $($r.Rt),$($r.B)"
-$p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(8000)) { "did not close"; $p.Kill() } else { "closed, exit $($p.ExitCode)" }
+$docs = "$([Environment]::GetFolderPath('MyDocuments'))\Lathe"
+foreach ($n in 1..8) {
+  "--- round $n"
+  $p = Start-Process $exe -PassThru; Start-Sleep 4; $p.Refresh()
+  "start: $([L]::Of($p.Id)) | front '$([W]::Front())'"
+  [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
+  Click $p 640 200
+  "opened: $([L]::Of($p.Id)) | front '$([W]::Front())'"
+  if ($n % 2 -eq 0) { Click $p 252 27; Start-Sleep 2 }
+  Click $p 1008 27
+  foreach ($w in 1..8) { "  +$w`: $([L]::Of($p.Id)) | front '$([W]::Front())'"; if ([W]::Front() -eq "Export STL") { break }; Start-Sleep -Milliseconds 700 }
+  Desk "r$n"
+  if ([W]::Front() -eq "Export STL") {
+    [System.Windows.Forms.SendKeys]::SendWait($(if ($n -eq 3) { "{ESC}" } else { "round$n{ENTER}" })); Start-Sleep 2
+    "after: $([L]::Of($p.Id)) | front '$([W]::Front())'"
+  }
+  Desk "r$n-after"
+  $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(8000)) { "did not close"; $p.Kill() } else { "closed, exit $($p.ExitCode)" }
+}
+Get-ChildItem $docs -File | ForEach-Object { "$($_.Name) $($_.Length)" }
 
 "--- command line"
 $x = Start-Process $exe -ArgumentList "export", "nope.json" -Wait -PassThru -RedirectStandardError probe\err.txt; "missing file: exit $($x.ExitCode)"
