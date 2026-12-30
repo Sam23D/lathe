@@ -43,7 +43,7 @@ public static class L {
 $k = [double]680 / 740
 $docs = "$([Environment]::GetFolderPath('MyDocuments'))\Lathe"
 
-foreach ($n in 1..8) {
+foreach ($n in 1..6) {
   "--- round $n"
   $p = Start-Process $exe -PassThru; Start-Sleep 4; $p.Refresh()
   "start: $([L]::Of($p.Id)) | front '$([W]::Front())'"
@@ -52,10 +52,14 @@ foreach ($n in 1..8) {
   "opened: $([L]::Of($p.Id)) | front '$([W]::Front())'"
   if ($n % 2 -eq 0) { Click $p 252 27; Start-Sleep 2 }
   Click $p 1008 27
+  $p.Refresh(); $c1 = $p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 3; $p.Refresh(); "  dialog open 3 s: processor $([int]($p.TotalProcessorTime.TotalMilliseconds - $c1)) ms"
   foreach ($w in 1..4) { "  +$w`: $([L]::Of($p.Id)) | front '$([W]::Front())'"; if ([W]::Front() -eq "Export STL") { break }; Start-Sleep -Milliseconds 700 }
   Desk "r$n"
   if ([W]::Front() -eq "Export STL") {
-    [System.Windows.Forms.SendKeys]::SendWait($(if ($n -eq 3) { "{ESC}" } else { "round$n{ENTER}" })); Start-Sleep 2
+    [System.Windows.Forms.SendKeys]::SendWait($(if ($n -eq 3) { "{ESC}" } else { "round$n{ENTER}" })); $t0 = Get-Date; $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalMilliseconds; $f = "$docs\round$n.stl"
+    while (-not (Test-Path $f) -and ((Get-Date) - $t0).TotalSeconds -lt 25) { Start-Sleep -Milliseconds 100 }
+    $p.Refresh(); "  file: $(Test-Path $f) after $([int]((Get-Date) - $t0).TotalMilliseconds) ms, processor $([int]($p.TotalProcessorTime.TotalMilliseconds - $c0)) ms"
+    Start-Sleep 1
     "after: $([L]::Of($p.Id)) | front '$([W]::Front())'"
   }
   Desk "r$n-after"
