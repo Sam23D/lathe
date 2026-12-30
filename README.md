@@ -12,12 +12,12 @@
 <p align="center">
   <a href="https://github.com/Sam23D/lathe/releases/latest"><b>Download</b></a> ·
   <a href="docs/guide.md">Guide</a> ·
-  <a href="docs/showcase.mp4">Video</a> ·
+  <a href="https://cdn.jsdelivr.net/gh/Sam23D/lathe@main/docs/showcase.mp4">Video</a> ·
   <a href="AGENTS.md">Contributing</a>
 </p>
 
 <p align="center">
-  <a href="docs/showcase.mp4"><img src="docs/showcase.webp" alt="Lathe's features in turn: draw, spin, hollow, swirl, pattern, drain, collect and export, then the command line" width="800"></a>
+  <a href="https://cdn.jsdelivr.net/gh/Sam23D/lathe@main/docs/showcase.mp4"><img src="docs/showcase.webp" alt="Lathe's features in turn: draw, spin, hollow, swirl, pattern, drain, collect and export, then the command line" width="800"></a>
 </p>
 
 ## Features

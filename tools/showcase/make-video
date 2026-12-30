@@ -38,7 +38,7 @@ if [ "${1:-all}" != encode ]; then
 fi
 
 mkdir -p docs
-# GitHub only previews files under 2 MB.
+# The README links to this through jsDelivr, because GitHub only offers repo videos as downloads.
 ffmpeg -v error -y -i "$work/master.mp4" -an -c:v libx264 -preset veryslow -crf 22 \
     -pix_fmt yuv420p -movflags +faststart docs/showcase.mp4
 # GitHub plays no video inside a README, so that shows an animated picture instead.
