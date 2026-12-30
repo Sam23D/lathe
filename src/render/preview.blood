@@ -185,9 +185,30 @@ pub fn render_preview(pv: Preview, o: Orbit, w: f32, h: f32) -> Vec<ui.engine.Tr
         let ka = if mark & 1 != 0 { face } else if in_band { ink_dim[ia.to_u64()] } else { ink[ia.to_u64()] }
         let kb = if mark & 2 != 0 { face } else if in_band { ink_dim[ib.to_u64()] } else { ink[ib.to_u64()] }
         let kc = if mark & 4 != 0 { face } else if in_band { ink_dim[ic.to_u64()] } else { ink[ic.to_u64()] }
-        out.push(ui.engine.tri_inst(a.x.to_f32(), a.y.to_f32(), b.x.to_f32(), b.y.to_f32(), c.x.to_f32(), c.y.to_f32(), ka, kb, kc, 1.0, ui.engine.NO_CLIP, sharp))
+        let (ax, ay) = grown(c, a, b)
+        let (bx, by) = grown(a, b, c)
+        let (qx, qy) = grown(b, c, a)
+        out.push(ui.engine.tri_inst(ax, ay, bx, by, qx, qy, ka, kb, kc, 1.0, ui.engine.NO_CLIP, sharp))
     }
     out
+}
+
+/// How far each triangle reaches over its neighbours (points). A pixel's position is off by up to
+/// 1/512 pixel, differently for each triangle, so without this a pixel on a shared edge is
+/// sometimes left to neither side and shows as a speck.
+priv const OVERLAP: f64 = 0.01
+
+/// Corner `p` of a front-facing triangle on screen, between corners `before` and `after`, with
+/// both its edges moved outwards by `OVERLAP`. Needle-sharp corners grow by at most half a point.
+priv fn grown(before: math.DVec3, p: math.DVec3, after: math.DVec3) -> (f32, f32) {
+    let (ux, uy) = (p.x - before.x, p.y - before.y)
+    let (vx, vy) = (after.x - p.x, after.y - p.y)
+    let lu = std.f64.max(std.f64.hypot(ux, uy), 0.000001)
+    let lv = std.f64.max(std.f64.hypot(vx, vy), 0.000001)
+    let along = (ux * vx + uy * vy) / (lu * lv)
+    let k = OVERLAP / std.f64.max(1.0 + along, 0.001)
+    // Front faces run clockwise in this sense, so outwards is to the right of each edge.
+    ((p.x - (uy / lu + vy / lv) * k).to_f32(), (p.y + (ux / lu + vx / lv) * k).to_f32())
 }
 
 /// The lamp, with the directions shading needs.

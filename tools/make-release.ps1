@@ -28,6 +28,18 @@ $env:BLOOD_CPU = "x86-64"
 blood build --release -o "$app/Lathe.exe"
 if ($LASTEXITCODE -ne 0) { throw "the build failed" }
 
+# Microsoft's runtime isn't part of Windows, so it goes beside the program, as its licence allows.
+$redist = $env:VCToolsRedistDir
+if (-not $redist) { throw "run this from a Visual Studio developer prompt (VCToolsRedistDir is not set)" }
+$crt = Get-ChildItem "$redist/x64" -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
+Copy-Item "$($crt.FullName)/vcruntime140.dll" $app
+
+# Everything else it loads must come with Windows.
+$needs = & dumpbin /nologo /dependents "$app/Lathe.exe" | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+if (-not $needs) { throw "dumpbin listed no DLLs" }
+$ours = $needs | Where-Object { $_ -match '^(vcruntime|msvcp|concrt|vcomp|libomp)' -and -not (Test-Path "$app/$_") }
+if ($ours) { throw "Lathe.exe needs $($ours -join ', '), which Windows doesn't have" }
+
 # The program contains parts of Blood, whose licences ask for their notices to come along.
 $blood = Split-Path (Split-Path (Get-Command blood).Source)
 Copy-Item LICENSE "$app/Licenses/Lathe.txt"
