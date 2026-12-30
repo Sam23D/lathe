@@ -33,6 +33,7 @@ $redist = $env:VCToolsRedistDir
 if (-not $redist) { throw "run this from a Visual Studio developer prompt (VCToolsRedistDir is not set)" }
 $crt = Get-ChildItem "$redist/x64" -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
 Copy-Item "$($crt.FullName)/vcruntime140.dll" $app
+Set-Content "$app/Licenses/Microsoft.txt" "vcruntime140.dll is the Microsoft Visual C++ runtime, (c) Microsoft Corporation, included as Visual Studio's license terms for redistributable files allow."
 
 # Everything else it loads must come with Windows.
 $needs = & dumpbin /nologo /dependents "$app/Lathe.exe" | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }

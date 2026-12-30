@@ -15,8 +15,12 @@ ready for slicing.
 
 ## Installing
 
-Download the latest zip from [Releases](https://github.com/Sam23D/lathe/releases), unzip it and move
-**Lathe** to Applications. It needs macOS 15 or later, on Apple silicon or Intel.
+Download the latest zip for your system from
+[Releases](https://github.com/Sam23D/lathe/releases).
+
+### Mac
+
+Needs macOS 15 or later, on Apple silicon or Intel. Unzip and move **Lathe** to Applications.
 
 The app isn't signed with an Apple developer certificate, so macOS blocks its first launch. To allow
 it:
@@ -27,6 +31,11 @@ it:
 
 You only do this once per download.
 
+### Windows
+
+Needs 64-bit Windows 10 or 11. Unzip and open **Lathe.exe**; keep the files beside it. The app isn't
+signed, so Windows may warn about an unknown publisher: click **More info**, then **Run anyway**.
+
 ## Running
 
 ```sh
@@ -34,7 +43,9 @@ You only do this once per download.
 ./lathe --dir DIR    # keep the collection in DIR instead
 ```
 
-With the downloaded app, use `/Applications/Lathe.app/Contents/MacOS/lathe` in place of `./lathe`.
+With the downloaded app, use `/Applications/Lathe.app/Contents/MacOS/lathe` (Mac) or `Lathe.exe`
+(Windows) in place of `./lathe`. On Windows the collection is in `Documents\Lathe`, and the menus say
+*File Explorer* and *Recycle Bin* where this page says Finder and Trash.
 
 ## Home
 
@@ -277,4 +288,5 @@ Working on the code? Start with [AGENTS.md](AGENTS.md).
 ## License
 
 [MIT](LICENSE): free to use, change and share, and provided as is, without warranty. The app also
-contains parts of Blood, under the licences in `Lathe.app/Contents/Resources/Licenses`.
+contains parts of Blood, and on Windows Microsoft's C runtime, under the licences in its `Licenses`
+folder (on a Mac, inside `Lathe.app/Contents/Resources`).
