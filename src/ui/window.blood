@@ -1,0 +1,31 @@
+/// The window: toolbar, page, status line, and anything over them.
+namespace lathe
+
+/// Root view: toolbar on top, the drawing area and an info sidebar below.
+pub fn draw(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let root = v.style(ui.Style { bg: .Some(t.bg) })
+    v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if e.screen == .Home { home_column(e, mut v) } else { main_column(e, mut v) }
+        }
+        if e.screen == .Home && e.home.menu is .Some(m) { home_menu(e, m, mut v) }
+        if e.dialog != .None { dialog(e, mut v) }
+    }
+}
+
+/// Toolbar, drawing area with sidebar, status bar.
+priv fn main_column(e: Editor, mut v: ui.View<Msg>) {
+    toolbar(e, mut v)
+    let body = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+    v.row("body", ui.Box { h: .Fill, gap: 16.0, style: body }) { mut v =>
+        if e.view.tab { stage_3d(e, mut v) } else { stage(e, mut v) }
+        sidebar(e, mut v)
+    }
+    status_bar(e, mut v)
+}
+
+/// The curve's problem while it has one, otherwise the last status message.
+priv fn status_bar(e: Editor, mut v: ui.View<Msg>) {
+    if e.info.problem is .Some(p) { status_line(mut v, p.message(), true) } else { status_line(mut v, e.status.text, e.status.error) }
+}

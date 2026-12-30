@@ -1,0 +1,87 @@
+/// The triangle mesh, its volume and the watertight check.
+namespace lathe
+
+/// An indexed triangle mesh in millimetres. Triangles are wound counter-clockwise seen
+/// from outside, so their normals point out of the solid.
+pub struct Mesh {
+    pub verts: Vec<math.DVec3> = []
+    pub tris: Vec<(u32, u32, u32)> = []
+}
+
+/// Volume enclosed by the mesh (sum of signed tetrahedra to the origin); positive when the
+/// triangles face outward.
+pub fn Mesh.signed_volume(m: Mesh) -> f64 {
+    let v: f64 = 0.0
+    for t in m.tris {
+        let (ia, ib, ic) = t
+        let a = m.verts[ia.to_u64()]
+        let b = m.verts[ib.to_u64()]
+        let c = m.verts[ic.to_u64()]
+        v += a.dot(b.cross(c))
+    }
+    v / 6.0
+}
+
+/// Reverses the winding of every triangle from `start` on.
+priv fn flip_from(mut m: Mesh, start: u64) {
+    for t in start..m.tris.len() {
+        let (a, b, c) = m.tris[t]
+        let _ = m.tris.replace(t, (a, c, b)) catch { NotFound => (a, b, c) }
+    }
+}
+
+/// True when every edge is used by exactly two triangles, once in each direction: the
+/// mesh is closed (watertight) and consistently wound.
+///
+/// Groups the directed edges by start and by end vertex (counting sort), then checks at every
+/// vertex that no edge leaves twice and that the edges leaving and arriving pair up.
+pub fn Mesh.is_closed(m: Mesh) -> bool {
+    let nv = m.verts.len()
+    let first = Vec.filled(nv + 1, 0u32)
+    for t in m.tris {
+        let (a, b, c) = t
+        if a == b || b == c || a == c { return false }
+        for v in [a, b, c] {
+            let at = v.to_u64() + 1
+            let _ = first.replace(at, first[at] + 1) catch { NotFound => 0u32 }
+        }
+    }
+    // Each vertex of a triangle starts one edge and ends one, so both groupings share offsets.
+    for v in 1..=nv {
+        let _ = first.replace(v, first[v] + first[v - 1]) catch { NotFound => 0u32 }
+    }
+    let edges = 3 * m.tris.len()
+    let to = Vec.filled(edges, 0u32)
+    let from = Vec.filled(edges, 0u32)
+    let to_at = first.clone()
+    let from_at = first.clone()
+    for t in m.tris {
+        let (a, b, c) = t
+        for e in [(a, b), (b, c), (c, a)] {
+            let (s, d) = e
+            put_next(mut to, mut to_at, s, d)
+            put_next(mut from, mut from_at, d, s)
+        }
+    }
+    // seen[b] = v + 1 when an edge v -> b exists.
+    let seen = Vec.filled(nv, 0u32)
+    for v in 0..nv {
+        let mark = v.to_u32() + 1
+        for k in first[v].to_u64()..first[v + 1].to_u64() {
+            let b = to[k].to_u64()
+            if seen[b] == mark { return false }
+            let _ = seen.replace(b, mark) catch { NotFound => 0u32 }
+        }
+        for k in first[v].to_u64()..first[v + 1].to_u64() {
+            if seen[from[k].to_u64()] != mark { return false }
+        }
+    }
+    true
+}
+
+/// Appends `x` to vertex `v`'s group.
+priv fn put_next(mut groups: Vec<u32>, mut next: Vec<u32>, v: u32, x: u32) {
+    let at = next[v.to_u64()]
+    let _ = groups.replace(at.to_u64(), x) catch { NotFound => 0u32 }
+    let _ = next.replace(v.to_u64(), at + 1) catch { NotFound => 0u32 }
+}

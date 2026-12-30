@@ -1,0 +1,72 @@
+/// The editor's state.
+namespace lathe
+
+pub struct Editor {
+    pub profile: Profile
+    /// The profile's file in the collection (its stem; "" until first saved) and the profile
+    /// as last saved or opened, to tell whether it has unsaved edits.
+    pub file: str = ""
+    pub saved: Profile = Profile {}
+    /// What the sidebar shows about the profile.
+    pub info: Build = Build {}
+    pub screen: Screen = .Editor
+    pub home: Home = Home {}
+    pub view: View3D = View3D {}
+    pub sel: Option<Grab> = .None
+    pub drag: Option<Grab> = .None
+    /// Points per millimetre on the canvas.
+    pub scale: f64 = DEFAULT_SCALE
+    /// The canvas context menu, when open.
+    pub menu: Option<ContextMenu> = .None
+    /// Whether each effect's controls are showing in the sidebar.
+    pub sections: Sections = Sections {}
+    /// The value being typed, if any.
+    pub editing: Option<TypedEdit> = .None
+    pub dialog: Dialog = .None
+    pub status: Status = Status {}
+    /// File work for `jobs.blood`.
+    pub pending: Pending = .Nothing
+    /// Where to go once the save started from the unsaved-changes prompt succeeds.
+    pub after_save: Option<Next> = .None
+    /// Folder the Save dialog opens in; empty until the first export (then the project dir).
+    pub export_dir: str = ""
+}
+
+/// The line at the bottom of the window.
+@derive(Eq, Show)
+pub struct Status {
+    pub text: str = ""
+    pub error: bool = false
+}
+
+pub fn Editor.new(move profile: Profile) -> Editor {
+    let p = profile.clamped()
+    Editor { info: measure(p), sections: Sections.of(p), saved: p.clone(), profile: p }
+}
+
+/// Asks for the profile to be saved to its file (a new one if it has none).
+pub fn Editor.request_save(mut e: Editor) { e.pending = .Save { as_new: e.file.is_empty() } }
+
+/// Asks for the export sheet, or says why the profile can't be exported.
+pub fn Editor.request_export(mut e: Editor) {
+    if e.info.problem is .Some(p) { e.say(p.message(), true) } else { e.pending = .Export }
+}
+
+/// True when the profile differs from its last saved (or opened) state.
+pub fn Editor.dirty(e: Editor) -> bool { e.profile != e.saved }
+
+/// Called after a successful save to `stem`.
+pub fn Editor.saved_as(mut e: Editor, stem: str) {
+    e.file = stem.clone()
+    e.saved = e.profile.clone()
+    if e.after_save is .Some(next) {
+        e.after_save = .None
+        e.go(next)
+    }
+}
+
+/// Sets the status line.
+pub fn Editor.say(mut e: Editor, text: str, error: bool) {
+    e.status.text = text.clone()
+    e.status.error = error
+}

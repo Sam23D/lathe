@@ -1,0 +1,153 @@
+/// The right-click menu on the drawing area, and the point edits it makes.
+namespace lathe
+
+/// Items in the canvas context menu.
+@derive(Copy, Eq, Show)
+pub enum MenuItem { AddEnd, AddStart, Insert, ToggleSmooth, Delete }
+
+/// The open right-click menu: where it was opened (canvas points), the point it was opened
+/// on (if any), and where on the curve "Insert point" would split it.
+@derive(Copy, Eq, Show)
+pub struct ContextMenu {
+    pub x: f64
+    pub y: f64
+    pub target: Option<u64> = .None
+    pub insert: Option<CurveHit> = .None
+}
+
+/// Secondary click: a menu for the point under the pointer (selecting it), or for empty space.
+pub fn Editor.open_menu(mut e: Editor, sx: f64, sy: f64) {
+    e.drag = .None
+    if e.hit(sx, sy) is .Some(g) {
+        e.sel = .Some(Grab { anchor: g.anchor, part: .Point })
+        e.menu = .Some(ContextMenu { x: sx, y: sy, target: .Some(g.anchor) })
+        return
+    }
+    e.menu = .Some(ContextMenu { x: sx, y: sy, insert: e.curve_hit(sx, sy) })
+}
+
+/// The menu entries for the open menu, in display order, with their labels.
+pub fn Editor.menu_items(e: Editor) -> Vec<(MenuItem, str)> {
+    let .Some(m) = e.menu else { return [] }
+    if m.target is .Some(i) {
+        let smooth = i < e.profile.anchors.len() && e.profile.anchors[i].smooth
+        return [(MenuItem.ToggleSmooth, if smooth { "Make corner" } else { "Make smooth" }), (MenuItem.Delete, "Delete point")]
+    }
+    let items: Vec<(MenuItem, str)> = []
+    if m.insert.is_some() { items.push((MenuItem.Insert, "Insert point on curve")) }
+    items.push((MenuItem.AddEnd, "Add point at end"))
+    if e.profile.anchors.len() > 0 { items.push((MenuItem.AddStart, "Add point at start")) }
+    items
+}
+
+pub fn Editor.pick(mut e: Editor, item: MenuItem) {
+    let .Some(m) = e.menu else { return }
+    e.menu = .None
+    let w = e.snap(e.to_world(m.x, m.y))
+    match item {
+        MenuItem.AddEnd => {
+            e.profile.anchors.push(Anchor { x: w.x, y: w.y })
+            e.sel = .Some(Grab { anchor: e.profile.anchors.len() - 1, part: .Point })
+        }
+        MenuItem.AddStart => {
+            let rest = std.mem.take(mut e.profile.anchors)
+            e.profile.anchors.push(Anchor { x: w.x, y: w.y })
+            for a in move rest { e.profile.anchors.push(a) }
+            e.sel = .Some(Grab { anchor: 0, part: .Point })
+        }
+        MenuItem.Insert => {
+            if m.insert is .Some(h) {
+                e.split(h)
+                e.sel = .Some(Grab { anchor: h.segment + 1, part: .Point })
+            }
+        }
+        MenuItem.ToggleSmooth => {
+            if m.target is .Some(i) {
+                e.sel = .Some(Grab { anchor: i, part: .Point })
+                e.toggle_smooth()
+            }
+        }
+        MenuItem.Delete => {
+            if m.target is .Some(i) {
+                e.sel = .Some(Grab { anchor: i, part: .Point })
+                e.delete_selected()
+            }
+        }
+    }
+}
+
+pub fn Editor.delete_selected(mut e: Editor) {
+    let .Some(g) = e.sel else { return }
+    let rest = std.mem.take(mut e.profile.anchors)
+    for i in 0..rest.len() {
+        if i != g.anchor { e.profile.anchors.push(rest[i]) }
+    }
+    e.sel = .None
+}
+
+/// Splits segment `h.segment` at `h.t` with de Casteljau's construction: the curve keeps
+/// exactly its shape, and the new point is smooth with handles along the curve.
+priv fn Editor.split(mut e: Editor, h: CurveHit) {
+    let i = h.segment
+    if i + 1 >= e.profile.anchors.len() { return }
+    let (p0, c1, c2, p1) = e.profile.controls(i)
+    let t = h.t
+    let a = p0.lerp(c1, t)
+    let b = c1.lerp(c2, t)
+    let c = c2.lerp(p1, t)
+    let d = a.lerp(b, t)
+    let f = b.lerp(c, t)
+    let m = d.lerp(f, t)
+    let left = e.profile.anchors[i]
+    let right = e.profile.anchors[i + 1]
+    left.out_dx = a.x - p0.x
+    left.out_dy = a.y - p0.y
+    right.in_dx = c.x - p1.x
+    right.in_dy = c.y - p1.y
+    let mid = Anchor { x: m.x, y: m.y, in_dx: d.x - m.x, in_dy: d.y - m.y, out_dx: f.x - m.x, out_dy: f.y - m.y, smooth: true }
+    let rest = std.mem.take(mut e.profile.anchors)
+    for k in 0..rest.len() {
+        if k == i {
+            e.profile.anchors.push(left)
+            e.profile.anchors.push(mid)
+        } else if k == i + 1 {
+            e.profile.anchors.push(right)
+        } else {
+            e.profile.anchors.push(rest[k])
+        }
+    }
+}
+
+/// Smooth: give the point handles along the line between its neighbours (1/3 of the way
+/// to each). Corner: remove its handles, so both segments arrive straight.
+pub fn Editor.toggle_smooth(mut e: Editor) {
+    let .Some(g) = e.sel else { return }
+    let n = e.profile.anchors.len()
+    if g.anchor >= n { return }
+    let a = e.profile.anchors[g.anchor]
+    if a.smooth {
+        a.smooth = false
+        a.in_dx = 0.0
+        a.in_dy = 0.0
+        a.out_dx = 0.0
+        a.out_dy = 0.0
+    } else {
+        a.smooth = true
+        let prev = if g.anchor > 0 { e.profile.anchors[g.anchor - 1] } else { a }
+        let next = if g.anchor + 1 < n { e.profile.anchors[g.anchor + 1] } else { a }
+        let tx = next.x - prev.x
+        let ty = next.y - prev.y
+        let len = std.f64.hypot(tx, ty)
+        if len > 0.0 {
+            let ux = tx / len
+            let uy = ty / len
+            let back = std.f64.hypot(a.x - prev.x, a.y - prev.y) / 3.0
+            let fwd = std.f64.hypot(next.x - a.x, next.y - a.y) / 3.0
+            a.in_dx = -ux * back
+            a.in_dy = -uy * back
+            a.out_dx = ux * fwd
+            a.out_dy = uy * fwd
+        }
+    }
+    let _ = e.profile.anchors.replace(g.anchor, a) catch { NotFound => a }
+}

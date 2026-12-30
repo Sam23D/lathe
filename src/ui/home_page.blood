@@ -1,3 +1,4 @@
+/// Draws the Home screen.
 namespace lathe
 
 priv const CARD_W: f32 = 232.0

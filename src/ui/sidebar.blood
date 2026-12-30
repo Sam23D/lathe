@@ -1,0 +1,65 @@
+/// The editor's sidebar.
+namespace lathe
+
+priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let panel = v.style(ui.Style { bg: .Some(t.surface), radius: 8.0, border_w: 1.0, border: .Some(t.border), clip_children: true })
+    v.scroll("side_scroll", ui.Box { w: .Fill, h: .Fixed { pt: CANVAS_H }, style: panel }) { mut v =>
+    let inner = v.style(ui.Style { pad: ui.Insets.all(14.0) })
+    v.col("side", ui.Box { w: .Fill, gap: 10.0, style: inner }) { mut v =>
+        let label = label_st(mut v)
+        v.text("h_solid", "Solid", heading_st(mut v))
+        if e.info.problem.is_none() {
+            let about = if e.info.exact { "" } else { "≈ " }
+            stat(mut v, "vol", "Volume", "$about${fmt_mm(e.info.volume_mm3 / 1000.0)} cm³")
+            stat(mut v, "dia", "Max diameter", "$about${fmt_mm(e.info.diameter_mm)} mm")
+            stat(mut v, "hgt", "Height", "${fmt_mm(e.info.height_mm)} mm")
+            stat(mut v, "tri", "Triangles", "${e.info.triangles}")
+        } else {
+            v.text("na", "—", label)
+        }
+        divider(mut v, "rule1")
+        v.text("h_mesh", "Mesh", heading_st(mut v))
+        v.row("steps", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+            v.text("l", "Steps around", label)
+            v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+            v.button_styled("dn", "−", btn(mut v, false), Msg.StepsDown)
+            v.text("n", "${e.profile.steps}", value_st(mut v))
+            v.button_styled("up", "+", btn(mut v, false), Msg.StepsUp)
+        }
+        v.row("zoom", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+            v.text("l", "Grid ${fmt_mm(grid_step(e.scale))} mm", label)
+            v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+            v.button_styled("out", "−", btn(mut v, false), Msg.ZoomOut)
+            v.button_styled("in", "+", btn(mut v, false), Msg.ZoomIn)
+        }
+        divider(mut v, "rule_fx")
+        effects(e, mut v)
+        divider(mut v, "rule2")
+        v.text("h_help", "How to", heading_st(mut v))
+        if e.view.tab {
+            v.text("help1", "Drag the model to rotate it.", label)
+            v.text("help2", "When edits settle, the preview shows the exact export mesh (up to 1.5M triangles).", label)
+            v.row("view_btns", ui.Box { gap: 6.0 }) { mut v =>
+                v.button_styled("reset_view", "Reset view", btn(mut v, false), Msg.ResetView)
+                v.button_styled("below", if e.from_below() { "View from above" } else { "View from below" }, btn(mut v, false), Msg.ViewBelow)
+            }
+        } else {
+            v.text("help1", "Right-click empty space to add a point (or insert one on the curve).", label)
+            v.text("help2", "Right-click a point to make it smooth/corner or delete it. Drag points; select one to drag its handles.", label)
+            v.text("help3", "x is the radius, the dashed y axis is the axis of revolution. Points near it snap onto it.", label)
+            v.text("help4", "Ends off the axis are closed with flat discs.", label)
+        }
+    }
+    }
+}
+
+priv fn value_st(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { font: ui.Font { size_pt: 13.0, tabular_digits: true } }) }
+
+priv fn stat(mut v: ui.View<Msg>, key: str, name: str, val: str) {
+    v.row(key, ui.Box { align: .Center }) { mut v =>
+        v.text("k", name, label_st(mut v))
+        v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+        v.text("v", val, value_st(mut v))
+    }
+}

@@ -1,0 +1,37 @@
+/// What effects share: heights along the part, and fading out towards its ends.
+namespace lathe
+
+/// `x` kept within [lo, hi].
+priv fn clampf(x: f64, lo: f64, hi: f64) -> f64 { std.f64.max(std.f64.min(x, hi), lo) }
+
+/// Smooth 0→1 ramp.
+priv fn ramp(x: f64) -> f64 {
+    let t = clampf(x, 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// An effect's strength at normalised height t: smooth ramps up over the bottom `bottom` and
+/// down over the top `top` fractions of the height, 1 between.
+priv fn end_fade(t: f64, bottom: f64, top: f64) -> f64 {
+    let k: f64 = 1.0
+    if bottom > 0.0 && t < bottom { k = ramp(t / bottom) }
+    if top > 0.0 && t > 1.0 - top { k = std.f64.min(k, ramp((1.0 - t) / top)) }
+    k
+}
+
+/// Normalised height of `y` between `lo` and `hi`.
+pub fn norm_height(y: f64, lo: f64, hi: f64) -> f64 {
+    if hi - lo <= 0.000000001 { return 0.0 }
+    (y - lo) / (hi - lo)
+}
+
+/// Lowest and highest y of a polyline.
+pub fn height_range(pts: [math.DVec2]) -> (f64, f64) {
+    let lo = pts[0].y
+    let hi = pts[0].y
+    for p in pts {
+        lo = std.f64.min(lo, p.y)
+        hi = std.f64.max(hi, p.y)
+    }
+    (lo, hi)
+}

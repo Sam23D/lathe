@@ -1,0 +1,110 @@
+/// Everything the window can ask the editor to do, and file work the editor asks for.
+namespace lathe
+
+/// Everything the editor sends itself. Canvas coordinates are points from the
+/// drawing area's top-left corner.
+@derive(Eq, Show)
+pub enum Msg {
+    Press { x: f32, y: f32 }
+    /// Secondary (right) click on the canvas: open the context menu there.
+    Context { x: f32, y: f32 }
+    MenuPick { item: MenuItem }
+    CloseMenu
+    DragTo { x: f32, y: f32 }
+    Release
+    ToggleSmooth
+    DeletePoint
+    StepsDown
+    StepsUp
+    ZoomIn
+    ZoomOut
+    Reset
+    Save
+    Export
+    /// Switch between the profile editor and the 3D preview.
+    ShowTab { preview: bool }
+    /// Drag in the 3D view: `dx`/`dy` are points moved since the drag started.
+    Orbit { dx: f32, dy: f32, start: bool }
+    /// The rotate-drag ended.
+    OrbitEnd
+    /// Debounced: build the full-detail preview if the profile is still generation `gen`.
+    Refine { gen: u64 }
+    ResetView
+    /// Effects: on/off, show or hide the controls (doesn't turn it on or off), and a slider
+    /// moved (it sends continuous values; they are rounded to its step and clamped).
+    EffectOn { section: Section, on: bool }
+    ToggleSection { section: Section }
+    SetNum { num: Num, value: f32 }
+    /// Swirl settings.
+    SetShape { shape: CreaseShape }
+    SetEasing { easing: Easing }
+    /// Typed values: start editing (`on` puts the caret in the box), the text changed,
+    /// Enter/Tab, Escape.
+    BeginEdit { field: Field }
+    EditText { text: str }
+    CommitEdit
+    CancelEdit
+    /// "Save as…" opens a dialog asking for a name; typing, confirming and cancelling it.
+    SaveAs
+    DialogText { text: str }
+    DialogConfirm
+    DialogCancel
+    /// The unsaved-changes prompt's "Don't save" button.
+    DialogDiscard
+    /// Screens: back to Home (asks first if there are unsaved changes), open a saved profile,
+    /// open a recent export's profile, start a new profile.
+    GoHome
+    OpenProfile { index: u64 }
+    OpenExport { index: u64 }
+    NewProfile
+    /// Home right-click menus.
+    HomeContext { target: HomeTarget, x: f32, y: f32 }
+    /// Home's search box and sort order.
+    SearchText { text: str }
+    SetSort { sort: SortBy }
+    /// Thumbnails: build the next few; the pointer entered/left a card; next spin frame.
+    BuildThumbs
+    HoverCard { card: Option<u64> }
+    Spin
+    HomePick { item: HomeItem }
+    CloseHomeMenu
+    /// Surface pattern settings.
+    SetPatternShape { shape: PatternShape }
+    SetRelief { relief: Relief }
+    SetInvert { on: bool }
+    SetEdge { edge: EdgeProfile }
+    SetFollowSwirl { on: bool }
+    /// Drainage settings.
+    SetHoleLayout { layout: HoleLayout }
+    SetChamfer { on: bool }
+    /// 3D tab: look up at the base, or back to the standard angle.
+    ViewBelow
+    /// Check whether the export Save sheet has been answered.
+    ExportPoll
+    /// Write the export the sheet was answered with.
+    WriteExport { path: str }
+    /// Screenshot mode: close the window loop so its picture can be saved.
+    Quit
+}
+
+/// File work the editor asks for after a message; `jobs.blood` does it.
+@derive(Eq, Show)
+pub enum Pending {
+    Nothing
+    /// Save into the collection: to the profile's own file, or (`as_new`) to a new file.
+    Save { as_new: bool }
+    Export
+    ExportPoll
+    WriteExport { path: str }
+    /// Reload Home's lists from disk.
+    LoadHome
+    /// Collection changes from Home.
+    Rename { file: str, name: str }
+    Duplicate { file: str }
+    Trash { file: str }
+    RemoveExport { path: str }
+    /// Write a recent export's STL again from the settings it was made with.
+    Reexport { index: u64 }
+    /// Show a profile (by stem) or a file (by path) in Finder.
+    Reveal { profile: str, path: str }
+}

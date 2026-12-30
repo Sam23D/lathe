@@ -1,0 +1,186 @@
+/// Decides rings, columns and triangle counts before any mesh is built.
+namespace lathe
+
+/// How finely a profile is meshed. The default is export quality: the profile's own settings,
+/// however many triangles that takes.
+@derive(Copy)
+pub struct Quality {
+    /// At most this many samples per Bézier segment, steps around, and pattern samples per cell.
+    pub samples: u64 = std.u64.MAX
+    pub steps: u64 = std.u64.MAX
+    pub cell_samples: u64 = std.u64.MAX
+    /// Coarsen until under this many triangles, without and with a pattern (but keep at least
+    /// `least_cell` samples per cell). `NO_LIMIT` means export quality.
+    pub tris: u64 = NO_LIMIT
+    pub pattern_tris: u64 = NO_LIMIT
+    pub least_cell: u64 = 2
+    /// Most rings a twist may add.
+    pub twist_rings: f64 = EXPORT_TWIST_RINGS
+}
+
+pub const NO_LIMIT: u64 = std.u64.MAX
+/// Exports above this many triangles (500 MB) are refused; the largest pattern settings
+/// would otherwise ask for tens of millions.
+pub const MAX_EXPORT_TRIS: u64 = 10000000
+/// Columns that fit both the swirl and the pattern are used up to this many.
+priv const MAX_SHARED_COLUMNS: u64 = 4096
+
+/// Everything decided about a mesh before building it: the single description that export,
+/// measuring, the 3D preview and the thumbnails share, so they always agree.
+pub struct MeshPlan {
+    /// Profile points, one per ring (already cut open at the floor when there are holes).
+    pub rings: Vec<math.DVec2>
+    /// Columns around.
+    pub n: u64
+    pub swirl: Swirl
+    pub pattern: Pattern
+    pub floor: Option<(Floor, Plan)> = .None
+}
+
+/// Plans the mesh for a profile, or says why it can't be a solid.
+///
+/// Creases need no extra validation: twist and depth depend only on height, so the swirl
+/// maps (r, θ, h) to (r·m(θ, h), θ + twist(h), h) with m > 0, a one-to-one map of space
+/// that can't make a valid profile's surface run into itself, however deep the creases.
+///
+/// At preview quality, holes that don't fit are left out instead of refused.
+pub fn mesh_plan(profile: Profile, q: Quality) -> Result<MeshPlan, Problem> {
+    let p = profile.clamped()
+    p.samples = std.num.min(p.samples, q.samples)
+    p.steps = std.num.min(p.steps, q.steps)
+    let pts = p.polyline()
+    if validate(pts) is .Some(problem) { return .Err(problem) }
+    let exact = q.tris == NO_LIMIT
+    let (rings, n) = if p.pattern.active() {
+        let sp = std.num.min(p.pattern.samples, q.cell_samples)
+        let first = true
+        loop {
+            p.pattern.samples = sp
+            let columns = if exact { columns(p) } else { p.pattern.unit() }
+            let tiled = p.pattern.refine(p.pattern.layout(pts), pts)
+            if first && p.pattern.problem(tiled) is .Some(problem) { return .Err(problem) }
+            first = false
+            let twisted = p.swirl.refine(tiled, columns, q.twist_rings)
+            if exact || sp <= q.least_cell || 2 * columns * twisted.len() <= q.pattern_tris { break (twisted, columns) }
+            sp -= 1
+        }
+    } else if exact {
+        let columns = columns(p)
+        (p.swirl.refine(pts, columns, q.twist_rings), columns)
+    } else {
+        layout_within(pts, p.steps, p.swirl, q)
+    }
+    let kept = trim_near_axis(rings, n)
+    let plan = MeshPlan { rings: kept, n, swirl: p.swirl, pattern: p.pattern.clone() }
+    if p.drainage.active() {
+        match p.drainage.layout_for(plan.rings, p.swirl, p.pattern) {
+            .Ok((f, holes)) => {
+                plan.rings = cut_floor(plan.rings, f)
+                plan.floor = .Some((f, holes))
+            }
+            .Err(issue) => if exact { return .Err(.Drainage { issue }) }
+        }
+    }
+    if exact {
+        let triangles = plan.triangles()
+        if triangles > MAX_EXPORT_TRIS { return .Err(.TooDetailed { triangles }) }
+    }
+    .Ok(plan)
+}
+
+/// Rings and steps around for an unpatterned mesh under `q.tris`. Without a swirl, steps are a
+/// multiple of the turntable band count so band edges follow mesh meridians; with one, a
+/// multiple of 2·creases.
+priv fn layout_within(pts: [math.DVec2], want: u64, sw: Swirl, q: Quality) -> (Vec<math.DVec2>, u64) {
+    if !sw.active() {
+        let fit = std.num.min(want, q.tris / (2 * pts.len()))
+        return (pts.to_vec(), std.num.max((fit + BANDS / 2) / BANDS * BANDS, BANDS))
+    }
+    let unit = 2 * sw.creases
+    let steps = sw.steps_for(want)
+    loop {
+        let rings = sw.refine(pts, steps, q.twist_rings)
+        if 2 * steps * rings.len() <= q.tris || steps <= unit { return (rings, steps) }
+        steps = std.num.max((steps / 2 + unit - 1) / unit * unit, unit)
+    }
+}
+
+/// Triangles the planned mesh will have.
+pub fn MeshPlan.triangles(m: MeshPlan) -> u64 {
+    let last = m.rings.len() - 1
+    let sides: u64 = 0
+    for i in 0..last {
+        if !on_axis(m.rings[i]) { sides += 1 }
+        if !on_axis(m.rings[i + 1]) { sides += 1 }
+    }
+    if m.floor is .Some((_, holes)) { return sides * m.n + holes.tris(m.n) }
+    if !on_axis(m.rings[0]) { sides += 1 }
+    if !on_axis(m.rings[last]) { sides += 1 }
+    sides * m.n
+}
+
+priv fn tight(q: math.DVec2, r_min: f64) -> bool { !on_axis(q) && q.x < r_min }
+
+/// Smallest gap between neighbouring vertices on a ring next to the axis. Closer than this,
+/// STL's 32-bit floats and slicers' vertex welding can merge them.
+pub const MIN_RING_GAP_MM: f64 = 0.002
+
+/// Drops points next to an axis end point whose ring would be tighter than `MIN_RING_GAP_MM`
+/// with `n` columns (curves that ease out of the axis put their first samples very close to
+/// it). The curve then runs straight from the axis to the next kept point: within 0.5 mm of
+/// the axis even at 1536 columns, so the shape barely changes.
+priv fn trim_near_axis(pts: [math.DVec2], n: u64) -> Vec<math.DVec2> {
+    let r_min = MIN_RING_GAP_MM * n.to_f64() / (2.0 * std.f64.PI)
+    let last = pts.len() - 1
+    if pts.len() < 4 { return pts.to_vec() }
+    let start: u64 = 1
+    if on_axis(pts[0]) {
+        loop {
+            if start + 2 > last || !tight(pts[start], r_min) { break }
+            start += 1
+        }
+    }
+    let end: u64 = last - 1
+    if on_axis(pts[last]) {
+        loop {
+            if end <= start + 1 || !tight(pts[end], r_min) { break }
+            end -= 1
+        }
+    }
+    let out: Vec<math.DVec2> = [pts[0]]
+    for i in start..=end { out.push(pts[i]) }
+    out.push(pts[last])
+    out
+}
+
+/// Steps around: the profile's setting, rounded up so every swirl crease and pattern cell
+/// gets whole columns (both when they combine into a reasonable number, else the pattern's).
+pub fn columns(p: Profile) -> u64 {
+    let base = std.num.max(p.steps, 3)
+    if !p.pattern.active() { return p.swirl.steps_for(base) }
+    let unit = p.pattern.unit()
+    let both = if p.swirl.active() { lcm(unit, 2 * p.swirl.creases) } else { unit }
+    let step = if both <= MAX_SHARED_COLUMNS { both } else { unit }
+    (std.num.max(base, step) + step - 1) / step * step
+}
+
+priv fn gcd(a: u64, b: u64) -> u64 {
+    loop (x: u64 = a, y: u64 = b) {
+        if y == 0 { return x }
+        continue(y, x % y)
+    }
+}
+
+priv fn lcm(a: u64, b: u64) -> u64 { a / gcd(a, b) * b }
+
+/// Unpatterned previews get a multiple of this many columns, so the turntable bands `render`
+/// paints on them follow mesh columns.
+priv const BANDS: u64 = 24
+
+/// The solid for a profile, exactly as exported.
+pub fn solid(p: Profile) -> Result<Mesh, Problem> {
+    match mesh_plan(p, Quality {}) {
+        .Ok(plan) => .Ok(plan.build())
+        .Err(problem) => .Err(problem)
+    }
+}

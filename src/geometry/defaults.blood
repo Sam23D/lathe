@@ -1,3 +1,4 @@
+/// The profiles a new collection starts with.
 namespace lathe
 
 /// The profiles a new collection starts with: the sample vase, a planter and a highball glass.

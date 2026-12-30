@@ -1,0 +1,124 @@
+/// The Effects part of the sidebar.
+namespace lathe
+
+/// The effects: a collapsible section each.
+priv fn effects(e: Editor, mut v: ui.View<Msg>) {
+    v.text("h_fx", "Effects", heading_st(mut v))
+    effect(e, mut v, .Swirl, "Swirl creases") { mut v => swirl_controls(e, mut v) }
+    divider(mut v, "rule_pat")
+    effect(e, mut v, .Pattern, "Surface pattern") { mut v => pattern_controls(e, mut v) }
+    divider(mut v, "rule_drain")
+    effect(e, mut v, .Drainage, "Drainage holes") { mut v => drain_controls(e, mut v) }
+}
+
+/// One effect. The name (with a chevron) shows or hides its controls; only the switch on the
+/// right turns the effect on or off. Controls are dimmed, but still work, while it is off.
+priv fn effect(e: Editor, mut v: ui.View<Msg>, s: Section, title: str, controls: |mut ui.View<Msg>| -> ()) {
+    let open = e.sections.shows(s)
+    let on = e.profile.effect_on(s)
+    // Same vertical padding as the switch, so the title centres on the track.
+    let st = ghost_btn(mut v, 13.0, true, ui.Insets { left: 0.0, top: 12.0, right: 6.0, bottom: 12.0, specified: true })
+    v.row(s.key(), ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center }) { mut v =>
+        v.button_box("title", "${if open { "▾" } else { "▸" }}  $title", .Fill, .Fill, st, Msg.ToggleSection { section: s })
+        v.col("switch", ui.Box { w: .Fixed { pt: 64.0 }, h: .Fill }) { mut v =>
+            switch(mut v, "on", "", on, Msg.EffectOn { section: s, on: !on })
+        }
+    }
+    if !open { return }
+    let dim = v.style(ui.Style { opacity: if on { 1.0 } else { 0.45 } })
+    v.col("${s.key()}_body", ui.Box { w: .Fill, gap: 8.0, style: dim }) { mut v => controls(mut v) }
+}
+
+priv fn swirl_controls(e: Editor, mut v: ui.View<Msg>) {
+    let s = e.profile.swirl
+    v.row("shape", chip_row()) { mut v =>
+        chip(mut v, "flutes", "Flutes", s.shape == .Flutes, Msg.SetShape { shape: .Flutes })
+        chip(mut v, "facets", "Facets", s.shape == .Facets, Msg.SetShape { shape: .Facets })
+        chip(mut v, "creases", "Creases", s.shape == .Creases, Msg.SetShape { shape: .Creases })
+    }
+    num_row(e, mut v, .Creases)
+    num_row(e, mut v, .Twist)
+    let flat_at = Unit.Percent.show(100.0 * (1.0 - std.f64.cos(std.f64.PI / s.creases.to_f64())))
+    num_row_noted(e, mut v, .SwirlDepth, if s.shape == .Facets { " (flat at $flat_at)" } else { "" })
+    v.row("easing", chip_row()) { mut v =>
+        v.text("l", "Twist easing  ", label_st(mut v))
+        chip(mut v, "lin", "Linear", s.easing == .Linear, Msg.SetEasing { easing: .Linear })
+        chip(mut v, "ease", "Ease in-out", s.easing == .EaseInOut, Msg.SetEasing { easing: .EaseInOut })
+    }
+    num_row(e, mut v, .SwirlFadeBottom)
+    num_row(e, mut v, .SwirlFadeTop)
+}
+
+priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
+    let p = e.profile.pattern
+    v.row("pshape", chip_row()) { mut v =>
+        chip(mut v, "diamonds", "Diamonds", p.shape == .Diamonds, Msg.SetPatternShape { shape: .Diamonds })
+        chip(mut v, "hexagons", "Hexagons", p.shape == .Hexagons, Msg.SetPatternShape { shape: .Hexagons })
+    }
+    v.row("relief", chip_row()) { mut v =>
+        chip(mut v, "outset", "Outset", p.relief == .Outset, Msg.SetRelief { relief: .Outset })
+        chip(mut v, "inset", "Inset", p.relief == .Inset, Msg.SetRelief { relief: .Inset })
+        v.spacer("g", .Fixed { pt: 8.0 }, .Fixed { pt: 0.0 })
+        chip(mut v, "invert", "Invert", p.invert, Msg.SetInvert { on: !p.invert })
+    }
+    num_row(e, mut v, .Cells)
+    num_row(e, mut v, .Ratio)
+    num_row(e, mut v, .Gap)
+    num_row(e, mut v, .PatternDepth)
+    v.text("l_edge", "Edges", label_st(mut v))
+    v.row("edge", chip_row()) { mut v =>
+        chip(mut v, "sharp", "Sharp", p.edge == .Sharp, Msg.SetEdge { edge: .Sharp })
+        chip(mut v, "bevel", "Bevel", p.edge == .Bevel, Msg.SetEdge { edge: .Bevel })
+        chip(mut v, "round", "Round", p.edge == .Round, Msg.SetEdge { edge: .Round })
+        chip(mut v, "pillow", "Pillow", p.edge == .Pillow, Msg.SetEdge { edge: .Pillow })
+    }
+    if p.edge == .Bevel || p.edge == .Round { num_row(e, mut v, .EdgeWidth) }
+    num_row(e, mut v, .Corner)
+    num_row(e, mut v, .PatternFadeBottom)
+    num_row(e, mut v, .PatternFadeTop)
+    num_row(e, mut v, .Samples)
+    if e.profile.swirl.enabled {
+        switch(mut v, "follow", "Follow swirl twist", p.follow_swirl, Msg.SetFollowSwirl { on: !p.follow_swirl })
+    }
+}
+
+/// Layout, sizes, and why the holes don't fit (when they don't).
+priv fn drain_controls(e: Editor, mut v: ui.View<Msg>) {
+    let d = e.profile.drainage
+    v.row("layout", chip_row()) { mut v =>
+        chip(mut v, "centre", "Centre", d.layout == .Centre, Msg.SetHoleLayout { layout: .Centre })
+        chip(mut v, "ring", "Ring", d.layout == .Ring, Msg.SetHoleLayout { layout: .Ring })
+        chip(mut v, "both", "Centre + ring", d.layout == .CentreRing, Msg.SetHoleLayout { layout: .CentreRing })
+    }
+    if d.enabled && e.info.problem is .Some(Problem.Drainage { issue }) {
+        v.text("issue", issue.message(), text_st(mut v, 12.0, false, HP_ERROR))
+    }
+    num_row(e, mut v, .HoleDiameter)
+    if d.layout != .Centre {
+        num_row(e, mut v, .HoleCount)
+        num_row(e, mut v, .RingPos)
+        num_row(e, mut v, .HoleRotation)
+    }
+    switch(mut v, "chamfer", "Chamfer the bottom edge", d.chamfer, Msg.SetChamfer { on: !d.chamfer })
+    if d.chamfer { num_row(e, mut v, .ChamferSize) }
+}
+
+priv fn num_row(e: Editor, mut v: ui.View<Msg>, n: Num) { num_row_noted(e, mut v, n, "") }
+
+/// A setting's label, value and slider. Click the value to type one: Enter or Tab applies it,
+/// Escape cancels, and doing anything else applies it too. `note` follows the value.
+priv fn num_row_noted(e: Editor, mut v: ui.View<Msg>, n: Num, note: str) {
+    let s = n.spec()
+    let x = n.get(e.profile)
+    v.row("l_${s.key}", ui.Box { align: .Center, h: .Fixed { pt: 26.0 } }) { mut v =>
+        v.text("k", s.label, label_st(mut v))
+        v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+        if e.editing is .Some(t) && t.field == (Field.Num { num: n }) {
+            let st = field_st(mut v, 12.0, false, if t.error { HP_ERROR } else { HP_GOLD }, .Right)
+            typing_box(mut v, s.label, t.text, ui.FieldSpec { w: .Fixed { pt: 96.0 }, h: .Fixed { pt: 24.0 }, style: st })
+        } else {
+            v.button_styled("edit", "${s.unit.show(x)}$note", ghost_btn(mut v, 12.0, false, ui.Insets.xy(6.0, 2.0)), Msg.BeginEdit { field: .Num { num: n } })
+        }
+    }
+    slider(mut v, n, s, x.to_f32())
+}

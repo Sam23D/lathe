@@ -1,9 +1,8 @@
+/// The collection on disk, in a project folder:
+///   <dir>/profiles/<name>.json   one saved profile per file
+///   <dir>/library.json           export history (newest first)
+/// A profile's identity is its file name without `.json` (its "stem").
 namespace lathe
-
-// The collection in a project folder:
-//   <dir>/profiles/<name>.json   one saved profile per file
-//   <dir>/library.json           export history (newest first)
-// A profile's identity is its file name without `.json` (its "stem").
 
 /// Most exports kept in the history.
 pub const MAX_EXPORTS: u64 = 50

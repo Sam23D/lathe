@@ -1,3 +1,4 @@
+/// Screenshot mode, driven by environment variables.
 namespace lathe
 
 /// Screenshot mode, for docs and checks: with `LATHE_SHOT=out.png` the app opens, does one

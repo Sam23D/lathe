@@ -1,3 +1,4 @@
+/// The profile: a chain of Bézier segments plus its mesh and effect settings.
 namespace lathe
 
 /// One point of the profile curve, in millimetres. `x` is the radius (distance from the

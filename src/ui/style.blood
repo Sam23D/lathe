@@ -1,0 +1,122 @@
+/// Shared text, button, chip and bar styles.
+namespace lathe
+
+/// The app's palette in `ui.Theme` slots.
+pub fn palette() -> ui.Theme {
+    ui.Theme {
+        bg: rgb(HP_BLACK)
+        surface: rgb(HP_BROWN)
+        border: rgb(HP_TAUPE)
+        text: rgb(HP_TEXT)
+        muted: rgb(HP_MUTED)
+        subtle: rgb(HP_TAUPE)
+        accent: rgb(HP_GOLD)
+    }
+}
+
+/// A 1 pt horizontal rule in the border colour.
+pub fn divider(mut v: ui.View<Msg>, key: str) {
+    let st = v.style(ui.Style { bg: .Some(palette().border) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
+}
+
+/// Plain text of a size and colour.
+priv fn text_st(mut v: ui.View<Msg>, size: f32, bold: bool, hex: u32) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, if bold { 1u8 } else { 0u8 }), color: .Some(rgb(hex)) })
+}
+
+/// Section headings, small labels next to controls, and the secondary text on Home.
+priv fn heading_st(mut v: ui.View<Msg>) -> ui.StyleId { text_st(mut v, 13.0, true, HP_TEXT) }
+priv fn label_st(mut v: ui.View<Msg>) -> ui.StyleId { text_st(mut v, 12.0, false, HP_MUTED) }
+
+/// Toolbar and dialog buttons: gold when `primary`.
+priv fn btn(mut v: ui.View<Msg>, primary: bool) -> ui.StyleId { solid_btn(mut v, if primary { HP_GOLD } else { HP_BROWN }, primary) }
+
+/// A red button for destructive actions.
+priv fn danger_btn(mut v: ui.View<Msg>) -> ui.StyleId { solid_btn(mut v, HP_ERROR, true) }
+
+priv fn solid_btn(mut v: ui.View<Msg>, hex: u32, strong: bool) -> ui.StyleId {
+    let base = rgb(hex)
+    v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 5.0)
+        radius: 6.0
+        bg: .Some(base)
+        hover_bg: .Some(ui.Color.over_srgb(base, rgb(HP_TEXT), 0.10))
+        pressed_bg: .Some(ui.Color.over_srgb(base, rgb(HP_TEXT), 0.18))
+        color: .Some(rgb(if strong { HP_BLACK } else { HP_TEXT }))
+        font: ui.Font.sized(12.0, if strong { 1u8 } else { 0u8 })
+    })
+}
+
+/// Text that is also a button: no background until the pointer is over it.
+priv fn ghost_btn(mut v: ui.View<Msg>, size: f32, bold: bool, pad: ui.Insets) -> ui.StyleId {
+    v.style(ui.Style {
+        pad
+        radius: 6.0
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.over_srgb(rgb(HP_BROWN), rgb(HP_TEXT), 0.08))
+        color: .Some(rgb(HP_TEXT))
+        font: ui.Font.sized(size, if bold { 1u8 } else { 0u8 })
+        text_align: .Some(.Left)
+    })
+}
+
+/// A text box on the canvas colour, with a border of colour `border`.
+priv fn field_st(mut v: ui.View<Msg>, size: f32, bold: bool, border: u32, align: ui.TextAlign) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(HP_CANVAS))
+        border_w: 1.0
+        border: .Some(rgb(border))
+        radius: 6.0
+        pad: ui.Insets.xy(8.0, 2.0)
+        color: .Some(rgb(HP_TEXT))
+        font: ui.Font.sized(size, if bold { 1u8 } else { 0u8 })
+        text_align: .Some(align)
+    })
+}
+
+/// A brown bar across the window (toolbar, status line).
+priv fn bar_st(mut v: ui.View<Msg>, pad: ui.Insets) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(rgb(HP_BROWN)), border_w: 1.0, border: .Some(rgb(HP_TAUPE)), pad })
+}
+
+priv const TOOLBAR_H: f32 = 52.0
+/// Room for the macOS traffic lights inside the unified toolbar.
+priv const TRAFFIC_LIGHTS_W: f32 = 84.0
+
+/// The toolbar's box; both screens use the key "toolbar".
+priv fn toolbar_box(mut v: ui.View<Msg>) -> ui.Box {
+    let bar = bar_st(mut v, ui.Insets { left: TRAFFIC_LIGHTS_W, top: 0.0, right: 12.0, bottom: 0.0, specified: true })
+    ui.Box { h: .Fixed { pt: TOOLBAR_H }, align: .Center, gap: 6.0, style: bar }
+}
+
+/// The status line at the bottom of the window.
+priv fn status_line(mut v: ui.View<Msg>, text: str, error: bool) {
+    let bar = bar_st(mut v, ui.Insets.xy(16.0, 0.0))
+    v.row("status", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, style: bar }) { mut v =>
+        v.text("msg", if text.is_empty() { "Ready" } else { text }, text_st(mut v, 12.0, false, if error { HP_ERROR } else { HP_MUTED }))
+    }
+}
+
+/// One chip of a segmented control: selected ones are gold with dark text; the others dark
+/// with muted text, so the choice reads the same on the black toolbar and the brown sidebar.
+priv fn chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, msg: Msg) {
+    let bg = rgb(if on { HP_GOLD } else { HP_CANVAS })
+    let st = v.style(ui.Style {
+        pad: ui.Insets.xy(12.0, 4.0)
+        radius: 6.0
+        bg: .Some(bg)
+        hover_bg: .Some(if on { rgb(HP_LIGHT_GOLD) } else { ui.Color.over_srgb(bg, rgb(HP_TEXT), 0.10) })
+        color: .Some(rgb(if on { HP_BLACK } else { HP_MUTED }))
+        font: ui.Font.sized(12.0, if on { 1u8 } else { 0u8 })
+    })
+    v.button_styled(key, label, st, msg.clone())
+}
+
+/// The box for a row of chips.
+priv fn chip_row() -> ui.Box { ui.Box { w: .Hug, gap: 2.0, align: .Center } }
+
+/// The same on a dark track (toolbars).
+priv fn chip_track(mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { w: .Hug, gap: 2.0, style: v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, pad: ui.Insets.all(2.0) }) }
+}

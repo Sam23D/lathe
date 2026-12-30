@@ -1,3 +1,4 @@
+/// Checks that a profile revolves into a valid solid, and explains when it doesn't.
 namespace lathe
 
 /// Points closer than this to the y axis count as on it (mm).
@@ -49,14 +50,6 @@ pub fn Problem.spoils_shape(p: Problem) -> bool {
         Problem.TooDetailed { .. } => false
         _ => true
     }
-}
-
-/// `x` rounded to one decimal, as text.
-pub fn fmt_mm(x: f64) -> str {
-    let neg = x < 0.0
-    let tenths = std.f64.round(std.f64.abs(x) * 10.0).to_u64()
-    let s = if neg { "-" } else { "" }
-    "$s${tenths / 10}.${tenths % 10}"
 }
 
 /// True when `p` lies on the y axis.

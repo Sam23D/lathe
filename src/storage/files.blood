@@ -1,3 +1,4 @@
+/// File access and native dialogs, usable while the window is open.
 namespace lathe
 
 /// File access usable inside the editor loop (`native/files.c`, `native/appkit.m`). Failures

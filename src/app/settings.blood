@@ -1,8 +1,7 @@
+/// Every numeric effect setting in one table: how it is labelled, its range and slider step,
+/// and where it lives in the profile. The sidebar, typed values and slider messages all work
+/// from it, so adding a setting means adding it to `Num`, `spec`, `get` and `put`.
 namespace lathe
-
-// Every numeric effect setting in one table: how it is labelled, its range and slider step,
-// and where it lives in the profile. The sidebar, typed values and slider messages all work
-// from it, so adding a setting means adding it to `Num`, `spec`, `get` and `put`.
 
 @derive(Copy, Eq, Show)
 pub enum Num {
@@ -160,79 +159,4 @@ pub fn parse_typed(text: str) -> Option<f64> {
         if t.ends_with(unit) { t = t[0..t.len() - unit.len()].trim() }
     }
     (try std.num.parse_f64(t)).ok()
-}
-
-/// The effects, each a collapsible section of the sidebar.
-@derive(Copy, Eq, Show)
-pub enum Section { Swirl, Pattern, Drainage }
-
-/// The section's key in the view; its controls are under "<key>_body".
-pub fn Section.key(s: Section) -> str {
-    match s {
-        Section.Swirl => "swirl"
-        Section.Pattern => "pattern"
-        Section.Drainage => "drain"
-    }
-}
-
-/// The section a setting's controls are in.
-pub fn Num.section(n: Num) -> Section {
-    match n {
-        Num.Creases => .Swirl
-        Num.Twist => .Swirl
-        Num.SwirlDepth => .Swirl
-        Num.SwirlFadeBottom => .Swirl
-        Num.SwirlFadeTop => .Swirl
-        Num.HoleDiameter => .Drainage
-        Num.HoleCount => .Drainage
-        Num.RingPos => .Drainage
-        Num.HoleRotation => .Drainage
-        Num.ChamferSize => .Drainage
-        _ => .Pattern
-    }
-}
-
-pub fn Profile.effect_on(p: Profile, s: Section) -> bool {
-    match s {
-        Section.Swirl => p.swirl.enabled
-        Section.Pattern => p.pattern.enabled
-        Section.Drainage => p.drainage.enabled
-    }
-}
-
-pub fn Profile.set_effect(mut p: Profile, s: Section, on: bool) {
-    match s {
-        Section.Swirl => p.swirl.enabled = on
-        Section.Pattern => p.pattern.enabled = on
-        Section.Drainage => p.drainage.enabled = on
-    }
-}
-
-/// Which sections are showing their controls.
-@derive(Copy, Eq, Show)
-pub struct Sections {
-    pub swirl: bool = false
-    pub pattern: bool = false
-    pub drainage: bool = false
-}
-
-/// Effects that are on start expanded.
-pub fn Sections.of(p: Profile) -> Sections {
-    Sections { swirl: p.swirl.enabled, pattern: p.pattern.enabled, drainage: p.drainage.enabled }
-}
-
-pub fn Sections.shows(x: Sections, s: Section) -> bool {
-    match s {
-        Section.Swirl => x.swirl
-        Section.Pattern => x.pattern
-        Section.Drainage => x.drainage
-    }
-}
-
-pub fn Sections.set(mut x: Sections, s: Section, open: bool) {
-    match s {
-        Section.Swirl => x.swirl = open
-        Section.Pattern => x.pattern = open
-        Section.Drainage => x.drainage = open
-    }
 }

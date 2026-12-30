@@ -1,0 +1,68 @@
+/// Panels over the window: dialog background and popup menus.
+namespace lathe
+
+/// A raised panel over the window (dialogs, menus).
+priv fn panel_st(mut v: ui.View<Msg>, radius: f32, pad: f32, blur: f32) -> ui.StyleId {
+    v.style(ui.Style {
+        overlay: true
+        blocks_input: true
+        bg: .Some(rgb(HP_BROWN))
+        border_w: 1.0
+        border: .Some(rgb(HP_TAUPE))
+        radius
+        pad: ui.Insets.all(pad)
+        shadow_blur: blur
+        shadow_dy: blur / 3.0
+        shadow_alpha: 0.45
+    })
+}
+
+/// An invisible layer filling its parent.
+priv fn clear_st(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(ui.Color.clear()) }) }
+
+/// A layer over everything beneath it: a left click outside its content sends `close`.
+priv fn over_layer(mut v: ui.View<Msg>, key: str, tint: ui.Color, close: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(tint) })
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: scrim }) { mut v =>
+        v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: clear_st(mut v) })
+        v.on_click(close.clone())
+        body(mut v)
+    }
+}
+
+/// One line of a popup menu; `danger` ones are drawn in red.
+pub struct MenuLine {
+    pub label: str
+    pub msg: Msg
+    pub danger: bool = false
+}
+
+priv const MENU_LINE_H: f32 = 28.0
+
+/// A popup menu at (x, y), kept inside `within`. A left click outside, or Escape, closes it.
+priv fn popup_menu(mut v: ui.View<Msg>, key: str, x: f32, y: f32, within: ui.Size, width: f32, lines: [MenuLine], close: Msg) {
+    let left = std.f32.min(x + 2.0, within.w - width - 6.0)
+    let top = std.f32.min(y + 2.0, within.h - (8.0 + MENU_LINE_H * lines.len().to_f32()) - 6.0)
+    over_layer(mut v, key, ui.Color.clear(), close) { mut v =>
+        let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0, specified: true } })
+        v.col("place", ui.Box { w: .Fill, h: .Fill, style: place }) { mut v =>
+            v.col("menu", ui.Box { w: .Fixed { pt: width }, style: panel_st(mut v, 8.0, 4.0, 16.0) }) { mut v =>
+                v.key(.Escape, ui.Mods {}, close.clone())
+                for i in 0..lines.len() {
+                    let danger = lines[i].danger
+                    let ink = if danger { HP_ERROR } else { HP_GOLD }
+                    let st = v.style(ui.Style {
+                        pad: ui.Insets.xy(10.0, 6.0)
+                        radius: 5.0
+                        bg: .Some(ui.Color.clear())
+                        hover_bg: .Some(rgba(ink, 0.22))
+                        pressed_bg: .Some(rgba(ink, 0.36))
+                        color: .Some(rgb(if danger { HP_ERROR } else { HP_TEXT }))
+                        font: ui.Font.sized(13.0, 0u8)
+                    })
+                    v.button_box("item_$i", lines[i].label, .Fill, .Fixed { pt: MENU_LINE_H }, st, lines[i].msg.clone())
+                }
+            }
+        }
+    }
+}

@@ -1,3 +1,4 @@
+/// Adds the default profiles to a new collection.
 namespace lathe
 
 /// Adds the default profiles to a collection once (the first launch of a new collection, or

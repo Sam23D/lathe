@@ -1,0 +1,164 @@
+/// The drawing area: its coordinates, what is under the pointer, and dragging.
+namespace lathe
+
+/// Size of the drawing area in points.
+pub const CANVAS_W: f32 = 680.0
+pub const CANVAS_H: f32 = 600.0
+/// Distance (pt) within which a press grabs a point or handle, and an anchor snaps to the axis.
+priv const HIT_PT: f64 = 10.0
+
+/// A spot on the curve: segment index and Bézier parameter.
+@derive(Copy, Eq, Show)
+pub struct CurveHit {
+    pub segment: u64
+    pub t: f64
+}
+
+/// Points per millimetre on the Profile tab at the standard zoom.
+pub const DEFAULT_SCALE: f64 = 4.5
+
+/// Which part of an anchor is grabbed.
+@derive(Copy, Eq, Show)
+pub enum Part { Point, In, Out }
+
+@derive(Copy, Eq, Show)
+pub struct Grab {
+    pub anchor: u64
+    pub part: Part
+}
+
+/// Canvas position of the world origin (the y axis is centred; y = 0 sits near the bottom).
+priv fn origin() -> math.DVec2 { math.DVec2.new(CANVAS_W.to_f64() / 2.0, CANVAS_H.to_f64() - 40.0) }
+
+pub fn Editor.to_screen(e: Editor, x: f64, y: f64) -> math.DVec2 {
+    let o = origin()
+    math.DVec2.new(o.x + x * e.scale, o.y - y * e.scale)
+}
+
+pub fn Editor.to_world(e: Editor, sx: f64, sy: f64) -> math.DVec2 {
+    let o = origin()
+    math.DVec2.new((sx - o.x) / e.scale, (o.y - sy) / e.scale)
+}
+
+/// Primary press: grab the point or handle under the pointer, or deselect on empty space.
+pub fn Editor.press(mut e: Editor, sx: f64, sy: f64) {
+    if e.hit(sx, sy) is .Some(g) {
+        e.sel = .Some(g)
+        e.drag = .Some(g)
+        return
+    }
+    e.sel = .None
+    e.drag = .None
+}
+
+/// Nearest spot on the curve within the hit distance of (sx, sy), if any.
+pub fn Editor.curve_hit(e: Editor, sx: f64, sy: f64) -> Option<CurveHit> {
+    let at = math.DVec2.new(sx, sy)
+    let best: Option<CurveHit> = .None
+    let best_d = HIT_PT
+    let n: u64 = 96
+    for i in 0..e.profile.segments() {
+        let (p0, c1, c2, p1) = e.profile.controls(i)
+        // Skip the very ends: a click there means the end point, not a split.
+        for k in 1..n {
+            let t = k.to_f64() / n.to_f64()
+            let q = cubic_at(p0, c1, c2, p1, t)
+            let d = e.to_screen(q.x, q.y).distance(at)
+            if d <= best_d {
+                best_d = d
+                best = .Some(CurveHit { segment: i, t })
+            }
+        }
+    }
+    best
+}
+
+/// The handle or point under (sx, sy): the selected point's handles first, then points.
+pub fn Editor.hit(e: Editor, sx: f64, sy: f64) -> Option<Grab> {
+    let at = math.DVec2.new(sx, sy)
+    if e.sel is .Some(s) {
+        if s.anchor < e.profile.anchors.len() {
+            let a = e.profile.anchors[s.anchor]
+            if a.out_dx != 0.0 || a.out_dy != 0.0 {
+                if e.to_screen(a.x + a.out_dx, a.y + a.out_dy).distance(at) <= HIT_PT { return .Some(Grab { anchor: s.anchor, part: .Out }) }
+            }
+            if a.in_dx != 0.0 || a.in_dy != 0.0 {
+                if e.to_screen(a.x + a.in_dx, a.y + a.in_dy).distance(at) <= HIT_PT { return .Some(Grab { anchor: s.anchor, part: .In }) }
+            }
+        }
+    }
+    let best: Option<Grab> = .None
+    let best_d = HIT_PT
+    for i in 0..e.profile.anchors.len() {
+        let a = e.profile.anchors[i]
+        let d = e.to_screen(a.x, a.y).distance(at)
+        if d <= best_d {
+            best_d = d
+            best = .Some(Grab { anchor: i, part: .Point })
+        }
+    }
+    best
+}
+
+/// Keeps points on the right of the axis and snaps them onto it when close.
+pub fn Editor.snap(e: Editor, w: math.DVec2) -> math.DVec2 {
+    let x = if w.x * e.scale < HIT_PT { 0.0 } else { w.x }
+    math.DVec2.new(x, w.y)
+}
+
+pub fn Editor.drag_to(mut e: Editor, sx: f64, sy: f64) {
+    let .Some(g) = e.drag else { return }
+    if g.anchor >= e.profile.anchors.len() { return }
+    let w = e.to_world(sx, sy)
+    let a = e.profile.anchors[g.anchor]
+    match g.part {
+        Part.Point => {
+            let p = e.snap(w)
+            a.x = p.x
+            a.y = p.y
+        }
+        Part.Out => {
+            a.out_dx = w.x - a.x
+            a.out_dy = w.y - a.y
+            if a.smooth {
+                let (dx, dy) = mirror(a.out_dx, a.out_dy, a.in_dx, a.in_dy)
+                a.in_dx = dx
+                a.in_dy = dy
+            }
+        }
+        Part.In => {
+            a.in_dx = w.x - a.x
+            a.in_dy = w.y - a.y
+            if a.smooth {
+                let (dx, dy) = mirror(a.in_dx, a.in_dy, a.out_dx, a.out_dy)
+                a.out_dx = dx
+                a.out_dy = dy
+            }
+        }
+    }
+    let _ = e.profile.anchors.replace(g.anchor, a) catch { NotFound => a }
+}
+
+/// The opposite handle for a smooth point: pointing away from (dx, dy), keeping the
+/// other handle's length (or matching this one when the other has none).
+priv fn mirror(dx: f64, dy: f64, ox: f64, oy: f64) -> (f64, f64) {
+    let len = std.f64.hypot(dx, dy)
+    if len == 0.0 { return (ox, oy) }
+    let other = std.f64.hypot(ox, oy)
+    let k = (if other > 0.0 { other } else { len }) / len
+    (-dx * k, -dy * k)
+}
+
+/// Zooms the Profile tab so the whole profile fits (at most the default zoom).
+pub fn Editor.fit_view(mut e: Editor) {
+    let max_x: f64 = 1.0
+    let max_y: f64 = 1.0
+    for a in e.profile.anchors {
+        max_x = std.f64.max(max_x, std.f64.abs(a.x))
+        max_y = std.f64.max(max_y, a.y)
+    }
+    // The origin sits 40 pt above the bottom, the axis in the middle; keep 30 pt spare.
+    let fit_y = (CANVAS_H.to_f64() - 40.0 - 30.0) / max_y
+    let fit_x = (CANVAS_W.to_f64() / 2.0 - 30.0) / max_x
+    e.scale = std.f64.max(std.f64.min(std.f64.min(fit_x, fit_y), DEFAULT_SCALE), 1.0)
+}

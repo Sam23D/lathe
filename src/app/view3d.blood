@@ -1,3 +1,4 @@
+/// The 3D tab's state: camera, meshes and drawn frame.
 namespace lathe
 
 /// Most triangles the full-detail preview may have (memory and draw time grow with it), and
@@ -7,6 +8,12 @@ pub const QUIET_BUILD_MAX_TRIS: u64 = 300000
 /// Full meshes up to this size are drawn while orbiting too (~20 ms a frame); bigger ones
 /// show the light preview during the drag and the full mesh when it ends.
 pub const FULL_DRAG_TRIS: u64 = 150000
+
+/// Camera pitch for "View from below" (looking up at the base).
+pub const BELOW_PITCH: f64 = -1.2
+
+/// How long edits must settle before the full-detail build starts.
+pub const REFINE_DELAY_MS: i64 = 300
 
 /// The 3D tab: its camera, meshes and drawn frame.
 pub struct View3D {
@@ -58,3 +65,14 @@ pub fn Editor.redraw(mut e: Editor) {
         []
     }
 }
+
+/// Whether the export-detail mesh should be built (once edits settle): to show in the 3D tab,
+/// or, for meshes that build quickly, to replace estimated sizes in the sidebar.
+pub fn Editor.wants_full(e: Editor) -> bool {
+    if e.screen != .Editor || e.view.full_gen == e.view.gen || e.info.problem.is_some() { return false }
+    let most = if e.view.tab { FULL_PREVIEW_MAX_TRIS } else if !e.info.exact { QUIET_BUILD_MAX_TRIS } else { 0 }
+    e.info.triangles <= most
+}
+
+/// The 3D camera is looking up at the base.
+pub fn Editor.from_below(e: Editor) -> bool { e.view.orbit.pitch < -0.5 }

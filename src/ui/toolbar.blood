@@ -1,0 +1,37 @@
+/// The editor's toolbar.
+namespace lathe
+
+priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
+    v.row("toolbar", toolbar_box(mut v)) { mut v =>
+        v.button_styled("home", "‹ Home", btn(mut v, false), Msg.GoHome)
+        title(e, mut v)
+        v.spacer("gap", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
+        v.row("tabs", chip_track(mut v)) { mut v =>
+            chip(mut v, "profile", "Profile", !e.view.tab, Msg.ShowTab { preview: false })
+            chip(mut v, "preview", "3D Preview", e.view.tab, Msg.ShowTab { preview: true })
+        }
+        v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
+        v.button_styled("reset", "New", btn(mut v, false), Msg.Reset)
+        v.button_styled("save", "Save", btn(mut v, false), Msg.Save)
+        v.button_styled("save_as", "Save as…", btn(mut v, false), Msg.SaveAs)
+        v.button_styled("export", "Export STL", btn(mut v, true), Msg.Export)
+    }
+}
+
+/// The profile's name in the toolbar: click to rename (Enter applies, Escape cancels), with a
+/// mark when it has unsaved changes.
+priv fn title(e: Editor, mut v: ui.View<Msg>) {
+    v.row("title", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+        if e.editing is .Some(t) && t.field == .Name {
+            let st = field_st(mut v, 14.0, true, if t.error { HP_ERROR } else { HP_GOLD }, .Left)
+            typing_box(mut v, "Profile name", t.text, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 28.0 }, style: st })
+        } else {
+            v.button_styled("edit", e.profile.name, ghost_btn(mut v, 15.0, true, ui.Insets.xy(8.0, 3.0)), Msg.BeginEdit { field: .Name })
+        }
+        if e.file.is_empty() {
+            v.text("mark", "• Not saved", text_st(mut v, 11.0, false, HP_MUTED))
+        } else if e.dirty() {
+            v.text("mark", "• Edited", text_st(mut v, 11.0, false, HP_GOLD))
+        }
+    }
+}

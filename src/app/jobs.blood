@@ -1,6 +1,5 @@
+/// Does the file work the editor asks for (`Pending`) after each message; `on` itself stays pure.
 namespace lathe
-
-// File work the editor asks for (`Pending`), done after each message: `on` itself stays pure.
 
 /// How often to check the export sheet while it is open.
 priv const SHEET_POLL_MS: i64 = 100

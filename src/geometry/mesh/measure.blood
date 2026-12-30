@@ -1,0 +1,47 @@
+/// The sizes the sidebar shows, quick enough for every edit.
+namespace lathe
+
+/// Everything the editor shows about a profile.
+pub struct Build {
+    pub problem: Option<Problem> = .None
+    pub volume_mm3: f64 = 0.0
+    /// Exactly the export's triangle count.
+    pub triangles: u64 = 0
+    pub height_mm: f64 = 0.0
+    pub diameter_mm: f64 = 0.0
+    /// False when volume and diameter come from a coarser mesh (close estimates).
+    pub exact: bool = true
+}
+
+/// Exports up to this size are built outright on every edit (under 10 ms).
+pub const DRAFT_TRIS: u64 = 100000
+
+/// Measures the solid for `p`, quickly enough for every step of a slider drag: large meshes
+/// are measured on a coarser one until the full build replaces the estimate (`Build.refine`).
+pub fn measure(p: Profile) -> Build {
+    let plan = match mesh_plan(p, Quality {}) {
+        .Ok(plan) => plan
+        .Err(problem) => return Build { problem: .Some(problem) }
+    }
+    let info = Build { triangles: plan.triangles() }
+    let draft = Quality { tris: DRAFT_TRIS, pattern_tris: DRAFT_TRIS, twist_rings: LIVE_TWIST_RINGS }
+    let light = if info.triangles <= DRAFT_TRIS { Option.None<MeshPlan> } else { mesh_plan(p, draft).ok() }
+    info.refine(if light is .Some(coarse) { coarse.build() } else { plan.build() })
+    info.exact = light.is_none()
+    info
+}
+
+/// Takes the sizes from a built mesh.
+pub fn Build.refine(mut b: Build, m: Mesh) {
+    let (lo, hi) = (m.verts[0].z, m.verts[0].z)
+    let r2: f64 = 0.0
+    for v in m.verts {
+        lo = std.f64.min(lo, v.z)
+        hi = std.f64.max(hi, v.z)
+        r2 = std.f64.max(r2, v.x * v.x + v.y * v.y)
+    }
+    b.volume_mm3 = m.signed_volume()
+    b.height_mm = hi - lo
+    b.diameter_mm = 2.0 * std.f64.sqrt(r2)
+    b.exact = true
+}

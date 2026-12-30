@@ -1,3 +1,4 @@
+/// Starts the app, or exports from the command line.
 namespace lathe
 
 priv const WIN_W: f32 = 1060.0

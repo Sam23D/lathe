@@ -1,3 +1,4 @@
+/// Binary STL output.
 namespace lathe
 
 /// Size in bytes of the binary STL for `tris` triangles: an 80-byte header, a 4-byte count,
@@ -6,26 +7,6 @@ pub fn stl_size(tris: u64) -> u64 { 84 + 50 * tris }
 
 /// Triangles in a binary STL of `bytes` bytes.
 pub fn stl_triangles(bytes: u64) -> u64 { (bytes - 84) / 50 }
-
-/// A file size for people: "840 B", "12 KB", "4.4 MB", "1.2 GB" (decimal units, as Finder
-/// shows them); one decimal below 10, whole numbers above.
-pub fn human_size(bytes: u64) -> str {
-    if bytes < 1000 { return "$bytes B" }
-    let units = ["KB", "MB", "GB"]
-    let v = bytes.to_f64() / 1000.0
-    let i: u64 = 0
-    loop {
-        if v < 999.5 || i + 1 >= units.len() { break }
-        v = v / 1000.0
-        i += 1
-    }
-    let unit = units[i]
-    if v < 9.95 {
-        let tenths = std.f64.round(v * 10.0).to_u64()
-        return "${tenths / 10}.${tenths % 10} $unit"
-    }
-    "${std.f64.round(v).to_u64()} $unit"
-}
 
 /// Encodes `m` as a binary STL: an 80-byte header, a little-endian u32 triangle count, then
 /// 50 bytes per triangle (normal, three vertices as f32 x/y/z, and a zero u16).
@@ -56,51 +37,6 @@ priv fn push_vec(mut out: std.bytes.Bytes, v: math.DVec3) {
     out.push_u32_le(std.f32.to_bits(v.x.to_f32()))
     out.push_u32_le(std.f32.to_bits(v.y.to_f32()))
     out.push_u32_le(std.f32.to_bits(v.z.to_f32()))
-}
-
-/// Everything the editor shows about a profile.
-pub struct Build {
-    pub problem: Option<Problem> = .None
-    pub volume_mm3: f64 = 0.0
-    /// Exactly the export's triangle count.
-    pub triangles: u64 = 0
-    pub height_mm: f64 = 0.0
-    pub diameter_mm: f64 = 0.0
-    /// False when volume and diameter come from a coarser mesh (close estimates).
-    pub exact: bool = true
-}
-
-/// Exports up to this size are built outright on every edit (under 10 ms).
-pub const DRAFT_TRIS: u64 = 100000
-
-/// Measures the solid for `p`, quickly enough for every step of a slider drag: large meshes
-/// are measured on a coarser one until the full build replaces the estimate (`Build.refine`).
-pub fn measure(p: Profile) -> Build {
-    let plan = match mesh_plan(p, Quality {}) {
-        .Ok(plan) => plan
-        .Err(problem) => return Build { problem: .Some(problem) }
-    }
-    let info = Build { triangles: plan.triangles() }
-    let draft = Quality { tris: DRAFT_TRIS, pattern_tris: DRAFT_TRIS, twist_rings: LIVE_TWIST_RINGS }
-    let light = if info.triangles <= DRAFT_TRIS { Option.None<MeshPlan> } else { mesh_plan(p, draft).ok() }
-    info.refine(if light is .Some(coarse) { coarse.build() } else { plan.build() })
-    info.exact = light.is_none()
-    info
-}
-
-/// Takes the sizes from a built mesh.
-pub fn Build.refine(mut b: Build, m: Mesh) {
-    let (lo, hi) = (m.verts[0].z, m.verts[0].z)
-    let r2: f64 = 0.0
-    for v in m.verts {
-        lo = std.f64.min(lo, v.z)
-        hi = std.f64.max(hi, v.z)
-        r2 = std.f64.max(r2, v.x * v.x + v.y * v.y)
-    }
-    b.volume_mm3 = m.signed_volume()
-    b.height_mm = hi - lo
-    b.diameter_mm = 2.0 * std.f64.sqrt(r2)
-    b.exact = true
 }
 
 /// Builds the STL for `p`, or the reason it can't be built.

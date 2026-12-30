@@ -1,3 +1,4 @@
+/// Drainage holes through the floor of a hollow part.
 namespace lathe
 
 /// Where the drainage holes go on the floor.
@@ -451,13 +452,5 @@ priv fn strip(mut m: Mesh, lower: [u32], upper: [u32]) {
         let k = (j + 1) % n
         m.tris.push((lower[k], lower[j], upper[j]))
         m.tris.push((lower[k], upper[j], upper[k]))
-    }
-}
-
-/// Reverses the winding of every triangle from `start` on.
-priv fn flip_from(mut m: Mesh, start: u64) {
-    for t in start..m.tris.len() {
-        let (a, b, c) = m.tris[t]
-        let _ = m.tris.replace(t, (a, c, b)) catch { NotFound => (a, b, c) }
     }
 }

@@ -1,0 +1,30 @@
+/// Lengths and file sizes as text.
+namespace lathe
+
+/// A file size for people: "840 B", "12 KB", "4.4 MB", "1.2 GB" (decimal units, as Finder
+/// shows them); one decimal below 10, whole numbers above.
+pub fn human_size(bytes: u64) -> str {
+    if bytes < 1000 { return "$bytes B" }
+    let units = ["KB", "MB", "GB"]
+    let v = bytes.to_f64() / 1000.0
+    let i: u64 = 0
+    loop {
+        if v < 999.5 || i + 1 >= units.len() { break }
+        v = v / 1000.0
+        i += 1
+    }
+    let unit = units[i]
+    if v < 9.95 {
+        let tenths = std.f64.round(v * 10.0).to_u64()
+        return "${tenths / 10}.${tenths % 10} $unit"
+    }
+    "${std.f64.round(v).to_u64()} $unit"
+}
+
+/// `x` rounded to one decimal, as text.
+pub fn fmt_mm(x: f64) -> str {
+    let neg = x < 0.0
+    let tenths = std.f64.round(std.f64.abs(x) * 10.0).to_u64()
+    let s = if neg { "-" } else { "" }
+    "$s${tenths / 10}.${tenths % 10}"
+}

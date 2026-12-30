@@ -1,3 +1,4 @@
+/// Ids of the text boxes the editor puts the caret in. They must match the view.
 namespace lathe
 
 pub fn side_id() -> ui.Id { ui.key("root").child("main").child("body").child("side_scroll").child("side") }

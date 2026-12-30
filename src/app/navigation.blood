@@ -1,0 +1,109 @@
+/// Opening profiles and moving between Home and the editor.
+namespace lathe
+
+/// Which screen the window shows.
+@derive(Copy, Eq, Show)
+pub enum Screen { Home, Editor }
+
+/// Where to go after the unsaved-changes prompt (or the save it triggers).
+@derive(Copy, Eq, Show)
+pub enum Next { Home, New }
+
+/// Opens a profile in the editor (as saved: clean, nothing selected).
+pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
+    e.profile = p.clamped()
+    e.saved = e.profile.clone()
+    e.file = file.clone()
+    e.sel = .None
+    e.drag = .None
+    e.menu = .None
+    e.editing = .None
+    e.dialog = .None
+    e.view.tab = false
+    e.profile_changed()
+    e.fit_view()
+    e.screen = .Editor
+    e.home.hover = .None
+    e.sections = Sections.of(e.profile)
+    e.say("Opened ${p.name}", false)
+}
+
+/// Starts a new, unsaved profile in the editor.
+pub fn Editor.start_new(mut e: Editor) {
+    e.open("", Profile { name: "Untitled", ..Profile.sample() })
+    e.say("New profile", false)
+}
+
+/// Leaves the editor for `next` — after asking, when there are unsaved changes.
+pub fn Editor.leave(mut e: Editor, next: Next) {
+    if e.dirty() {
+        e.dialog = .Unsaved { next }
+        return
+    }
+    e.go(next)
+}
+
+/// Goes to `next` without asking.
+pub fn Editor.go(mut e: Editor, next: Next) {
+    match next {
+        Next.Home => {
+            e.screen = .Home
+            e.view.tab = false
+            e.home.menu = .None
+            e.pending = .LoadHome
+        }
+        Next.New => e.start_new()
+    }
+}
+
+/// Opens the profile a recent export came from (its current version), or, when that profile
+/// is gone, the export's own settings as a new unsaved profile.
+pub fn Editor.open_export(mut e: Editor, index: u64, copy: bool) {
+    let .Some(row) = e.home.exports.get_view(index) else { return }
+    let rec = row.rec.clone()
+    if !copy && e.home.entry(rec.profile_file) is .Some(entry) {
+        e.open(entry.file, entry.profile)
+        return
+    }
+    e.open("", Profile { name: "${rec.name} (exported)", ..rec.settings.clone() })
+    e.say("Opened the settings ${rec.name} was exported with (not saved yet)", false)
+}
+
+/// Handles a Home menu choice.
+pub fn Editor.home_pick(mut e: Editor, item: HomeItem) {
+    let .Some(m) = e.home.menu else { return }
+    e.home.menu = .None
+    match m.target {
+        HomeTarget.Profile { index } => {
+            let .Some(entry) = e.home.entries.get_view(index) else { return }
+            let file = entry.file.clone()
+            let name = entry.profile.name.clone()
+            match item {
+                HomeItem.Open => e.open(file, entry.profile)
+                HomeItem.Rename => e.dialog = .Rename { file, text: name }
+                HomeItem.Duplicate => e.pending = .Duplicate { file }
+                HomeItem.ExportStl => {
+                    e.open(file, entry.profile)
+                    e.request_export()
+                }
+                HomeItem.Delete => e.dialog = .ConfirmDelete { file, name }
+                HomeItem.RevealProfile => e.pending = .Reveal { profile: file, path: "" }
+                _ => {}
+            }
+        }
+        HomeTarget.Export { index } => {
+            match item {
+                HomeItem.OpenProfile => e.open_export(index, false)
+                HomeItem.OpenExportCopy => e.open_export(index, true)
+                HomeItem.RemoveExport => {
+                    if e.home.exports.get_view(index) is .Some(row) { e.pending = .RemoveExport { path: row.rec.path.clone() } }
+                }
+                HomeItem.Reexport => e.pending = .Reexport { index }
+                HomeItem.RevealExport => {
+                    if e.home.exports.get_view(index) is .Some(row) { e.pending = .Reveal { profile: "", path: row.rec.path.clone() } }
+                }
+                _ => {}
+            }
+        }
+    }
+}

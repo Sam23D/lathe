@@ -1,3 +1,4 @@
+/// Surface pattern: raised or sunken tiles over the side of the part.
 namespace lathe
 
 /// Tile shape of the surface pattern.

@@ -1,0 +1,46 @@
+/// Typing a value instead of dragging its slider.
+namespace lathe
+
+/// A value that can be typed: click it to edit.
+@derive(Copy, Eq, Show)
+pub enum Field {
+    /// The profile's name (the title in the toolbar).
+    Name
+    /// An effect setting, next to its slider.
+    Num { num: Num }
+}
+
+/// A value being typed: its field, the text so far, and whether the last attempt to apply it
+/// failed (the box stays open, marked red).
+@derive(Eq, Show)
+pub struct TypedEdit {
+    pub field: Field
+    pub text: str
+    pub error: bool = false
+}
+
+/// A field's current value as typed text, in the units the sidebar shows (no unit suffix).
+pub fn Editor.field_text(e: Editor, f: Field) -> str {
+    match f {
+        Field.Name => e.profile.name.clone()
+        Field.Num { num } => num_text(num.get(e.profile))
+    }
+}
+
+/// Applies the typed text to its field: numbers with their unit's typed precision (`clamped`
+/// keeps them in range). False when the text isn't a number, or the name is empty.
+pub fn Editor.commit_edit(mut e: Editor) -> bool {
+    let .Some(t) = e.editing else { return true }
+    match t.field {
+        Field.Name => {
+            let name = t.text.trim()
+            if name.is_empty() { return false }
+            e.profile.name = name
+        }
+        Field.Num { num } => {
+            let .Some(x) = parse_typed(t.text) else { return false }
+            num.put(mut e.profile, round_to(x, num.spec().unit.typed_step()))
+        }
+    }
+    true
+}

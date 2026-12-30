@@ -1,0 +1,230 @@
+/// The Profile tab: grid, curve, guides and handles.
+namespace lathe
+
+/// The drawing area: grid, mirrored silhouette, curve and handles as stacked canvases,
+/// with a transparent layer on top that turns presses and drags into messages.
+priv fn stage(e: Editor, mut v: ui.View<Msg>) {
+    let t = palette()
+    let frame = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, border_w: 1.0, border: .Some(t.border), clip_children: true })
+    let size = ui.Size { w: CANVAS_W, h: CANVAS_H }
+    v.stack("stage", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: frame }) { mut v =>
+        v.canvas_static("grid", size) { mut c => paint_grid(e, mut c) }
+        v.canvas_static("shape", size) { mut c => paint_shape(e, mut c) }
+        if e.profile.swirl.active() {
+            v.canvas_static("grooves", size) { mut c => paint_grooves(e, mut c) }
+        }
+        if e.profile.pattern.active() {
+            v.canvas_static("relief", size) { mut c => paint_relief(e, mut c) }
+        }
+        v.canvas_static("handles", size) { mut c => paint_handles(e, mut c) }
+        v.rect("input", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: clear_st(mut v) })
+        v.on_drag { ev =>
+            let x = ev.x - ev.rect.x
+            let y = ev.y - ev.rect.y
+            match ev.kind {
+                ui.DragKind.Start => .Some(Msg.Press { x, y })
+                ui.DragKind.Move => .Some(Msg.DragTo { x, y })
+                _ => .Some(Msg.Release)
+            }
+        }
+        if e.menu is .Some(m) { context_menu(e, m, mut v) }
+    }
+    // Right-clicks are handled on the stage container: secondary presses on the drag layer
+    // (or the menu's backdrop) travel up to the nearest `on_input`, which is this one.
+    v.on_input { move ev => right_click(ev) }
+}
+
+/// Secondary-button presses open the context menu; everything else passes through to the
+/// drag handler. `ev.x`/`ev.y` are already relative to the node.
+priv fn right_click(ev: ui.InputEvent) -> ui.Reply<Msg> {
+    match ev.kind {
+        ui.InputKind.Down { button, .. } => {
+            if button is .Right { .Send(Msg.Context { x: ev.x, y: ev.y }) } else { .Pass }
+        }
+        _ => .Pass
+    }
+}
+
+/// The right-click menu at the click. A right click outside it reopens it there.
+priv fn context_menu(e: Editor, m: ContextMenu, mut v: ui.View<Msg>) {
+    let lines: Vec<MenuLine> = []
+    for entry in e.menu_items() {
+        let (item, label) = entry
+        lines.push(MenuLine { label: label.clone(), msg: Msg.MenuPick { item }, danger: item == MenuItem.Delete })
+    }
+    popup_menu(mut v, "context", m.x.to_f32(), m.y.to_f32(), ui.Size { w: CANVAS_W, h: CANVAS_H }, 200.0, lines, Msg.CloseMenu)
+}
+
+/// Grid spacing in mm that keeps lines at least ~24 pt apart.
+pub fn grid_step(scale: f64) -> f64 {
+    if scale * 5.0 >= 24.0 { return 5.0 }
+    if scale * 10.0 >= 24.0 { return 10.0 }
+    if scale * 20.0 >= 24.0 { return 20.0 }
+    50.0
+}
+
+priv fn paint_grid(e: Editor, mut c: ui.canvas.Ctx) {
+    let w = CANVAS_W.to_f64()
+    let h = CANVAS_H.to_f64()
+    let step = grid_step(e.scale)
+    let lo = e.to_world(0.0, h)
+    let hi = e.to_world(w, 0.0)
+    let minor = stroke(1.0, rgba(HP_TEXT, 0.05))
+    let major = stroke(1.0, rgba(HP_TEXT, 0.10))
+    let gx = std.f64.floor(lo.x / step) * step
+    loop {
+        if gx > hi.x { break }
+        let sx = e.to_screen(gx, 0.0).x
+        let is_major = std.f64.abs(std.f64.round(gx / step)) % 5.0 == 0.0
+        c.line(cpt(math.DVec2.new(sx, 0.0)), cpt(math.DVec2.new(sx, h)), if is_major { major } else { minor })
+        gx += step
+    }
+    let gy = std.f64.floor(lo.y / step) * step
+    loop {
+        if gy > hi.y { break }
+        let sy = e.to_screen(0.0, gy).y
+        let is_major = std.f64.abs(std.f64.round(gy / step)) % 5.0 == 0.0
+        c.line(cpt(math.DVec2.new(0.0, sy)), cpt(math.DVec2.new(w, sy)), if is_major { major } else { minor })
+        gy += step
+    }
+    // Axes: x (radius) horizontal, y (the axis of revolution) vertical and highlighted.
+    let o = e.to_screen(0.0, 0.0)
+    c.line(cpt(math.DVec2.new(0.0, o.y)), cpt(math.DVec2.new(w, o.y)), stroke(1.5, rgba(HP_TEXT, 0.35)))
+    let axis = ui.canvas.StrokeStyle { width: 1.5, ink: rgba(HP_LIGHT_GOLD, 0.8), caps: ui.CAP_DASH, dash_period: 10.0, dash_duty: 0.6 }
+    c.line(cpt(math.DVec2.new(o.x, 0.0)), cpt(math.DVec2.new(o.x, h)), axis)
+}
+
+priv fn paint_shape(e: Editor, mut c: ui.canvas.Ctx) {
+    let p = e.profile
+    let n = p.anchors.len()
+    if n == 0 { return }
+    let bad = e.info.problem.is_some()
+    let ink = if bad { rgb(HP_ERROR) } else { rgb(HP_GOLD) }
+    let ghost = if bad { rgba(HP_ERROR, 0.30) } else { rgba(HP_GOLD, 0.35) }
+    // Mirrored half first (the silhouette's left side), then the editable right side.
+    for i in 0..p.segments() {
+        let (p0, c1, c2, p1) = p.controls(i)
+        c.cubic_bezier(cpt(e.to_screen(-p0.x, p0.y)), cpt(e.to_screen(-c1.x, c1.y)), cpt(e.to_screen(-c2.x, c2.y)), cpt(e.to_screen(-p1.x, p1.y)), stroke(1.5, ghost))
+    }
+    for i in 0..p.segments() {
+        let (p0, c1, c2, p1) = p.controls(i)
+        c.cubic_bezier(cpt(e.to_screen(p0.x, p0.y)), cpt(e.to_screen(c1.x, c1.y)), cpt(e.to_screen(c2.x, c2.y)), cpt(e.to_screen(p1.x, p1.y)), stroke(2.5, ink))
+    }
+    // Cap lines across the full width at ends that are off the axis.
+    if n >= 2 {
+        let a = p.anchors[0]
+        let b = p.anchors[n - 1]
+        let cap = stroke(1.5, ghost)
+        if a.x > AXIS_EPS { c.line(cpt(e.to_screen(-a.x, a.y)), cpt(e.to_screen(a.x, a.y)), cap) }
+        if b.x > AXIS_EPS { c.line(cpt(e.to_screen(-b.x, b.y)), cpt(e.to_screen(b.x, b.y)), cap) }
+    }
+}
+
+/// Dashed line where the groove bottoms fall (radius × (1 − depth) at each height).
+priv fn paint_grooves(e: Editor, mut c: ui.canvas.Ctx) {
+    let pts = e.profile.polyline()
+    if pts.len() < 2 { return }
+    let s = e.profile.swirl
+    let (lo, hi) = height_range(pts)
+    let bottoms: Vec<math.DVec2> = []
+    for q in pts { bottoms.push(math.DVec2.new(q.x * (1.0 - s.depth_at(norm_height(q.y, lo, hi))), q.y)) }
+    mirrored_dashes(e, mut c, bottoms, rgba(HP_LIGHT_GOLD, 0.55), 6.0)
+}
+
+/// Dashed line at the pattern's reach: tile tops for Outset, the bottom of the cut for Inset
+/// (scaled by the fades and the wall factor, so flat parts show none).
+priv fn paint_relief(e: Editor, mut c: ui.canvas.Ctx) {
+    let pts = e.profile.polyline()
+    if pts.len() < 2 { return }
+    let (lo, hi) = height_range(pts)
+    let (_, wall) = frames(pts, 0.0)
+    let reached: Vec<math.DVec2> = []
+    for i in 0..pts.len() {
+        let q = pts[i]
+        reached.push(math.DVec2.new(q.x + e.profile.pattern.reach(q.x, wall[i], norm_height(q.y, lo, hi)), q.y))
+    }
+    mirrored_dashes(e, mut c, reached, rgba(HP_MUTED, 0.85), 5.0)
+}
+
+priv fn paint_handles(e: Editor, mut c: ui.canvas.Ctx) {
+    let p = e.profile
+    let sel_ix = if e.sel is .Some(g) { g.anchor } else { std.u64.MAX }
+    if sel_ix < p.anchors.len() {
+        let a = p.anchors[sel_ix]
+        let at = e.to_screen(a.x, a.y)
+        let arm = stroke(1.0, rgba(HP_TEXT, 0.6))
+        if a.in_dx != 0.0 || a.in_dy != 0.0 {
+            let h = e.to_screen(a.x + a.in_dx, a.y + a.in_dy)
+            c.line(cpt(at), cpt(h), arm)
+            dot(mut c, h, 4.0, rgb(HP_TEXT))
+        }
+        if a.out_dx != 0.0 || a.out_dy != 0.0 {
+            let h = e.to_screen(a.x + a.out_dx, a.y + a.out_dy)
+            c.line(cpt(at), cpt(h), arm)
+            dot(mut c, h, 4.0, rgb(HP_TEXT))
+        }
+    }
+    for i in 0..p.anchors.len() {
+        let a = p.anchors[i]
+        let at = e.to_screen(a.x, a.y)
+        if i == sel_ix {
+            dot(mut c, at, 7.0, rgb(HP_LIGHT_GOLD))
+            dot(mut c, at, 3.5, rgb(HP_CANVAS))
+        } else {
+            dot(mut c, at, 5.5, rgb(HP_TEXT))
+        }
+    }
+}
+
+/// A dashed line along `pts` and its mirror image.
+priv fn mirrored_dashes(e: Editor, mut c: ui.canvas.Ctx, pts: [math.DVec2], ink: ui.Color, period: f64) {
+    let line: Vec<math.DVec2> = []
+    for q in pts { line.push(e.to_screen(q.x, q.y)) }
+    let axis = e.to_screen(0.0, 0.0).x
+    let st = stroke(1.0, ink)
+    for dash in dashes(line, period) {
+        let (a, b) = dash
+        c.line(cpt(a), cpt(b), st)
+        c.line(cpt(math.DVec2.new(2.0 * axis - a.x, a.y)), cpt(math.DVec2.new(2.0 * axis - b.x, b.y)), st)
+    }
+}
+
+/// Most dashes in one line: two mirrored lines stay inside one canvas's 256 strokes.
+pub const MAX_DASHES: u64 = 120
+
+/// Evenly spaced dashes along a polyline, half on and half off. The spacing grows past
+/// `period` when the line would need more than `MAX_DASHES`.
+pub fn dashes(line: [math.DVec2], period: f64) -> Vec<(math.DVec2, math.DVec2)> {
+    let out: Vec<(math.DVec2, math.DVec2)> = []
+    let total: f64 = 0.0
+    for i in 1..line.len() { total += line[i].distance(line[i - 1]) }
+    if total <= 0.0 { return out }
+    let step = std.f64.max(period, total / MAX_DASHES.to_f64())
+    // `k` counts dash ends: even ones start a dash, odd ones finish it.
+    let k: u64 = 0
+    let from = line[0]
+    let walked: f64 = 0.0
+    for i in 1..line.len() {
+        let len = line[i].distance(line[i - 1])
+        loop {
+            let at = k.to_f64() * step / 2.0
+            if len <= 0.0 || at > walked + len { break }
+            let q = line[i - 1].lerp(line[i], (at - walked) / len)
+            if k % 2 == 0 { from = q } else if out.len() < MAX_DASHES { out.push((from, q)) }
+            k += 1
+        }
+        walked += len
+    }
+    out
+}
+
+priv fn stroke(width: f32, ink: ui.Color) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND }
+}
+
+priv fn cpt(p: math.DVec2) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x.to_f32(), p.y.to_f32()) }
+
+/// A filled disc: a full arc whose stroke width covers the radius.
+priv fn dot(mut c: ui.canvas.Ctx, at: math.DVec2, radius: f32, ink: ui.Color) {
+    c.arc(cpt(at), radius / 2.0, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { width: radius, ink })
+}

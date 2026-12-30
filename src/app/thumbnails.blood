@@ -1,0 +1,121 @@
+/// 3D thumbnails for the Home cards, built a few at a time.
+namespace lathe
+
+/// Thumbnail size inside a card.
+pub const THUMB_W: f32 = 212.0
+pub const THUMB_H: f32 = 150.0
+/// Thumbnails built per `BuildThumbs` message (the rest follow in later messages, so a big
+/// collection doesn't freeze the window).
+pub const THUMBS_PER_STEP: u64 = 3
+/// Hover spin: frame interval and turn per frame (about a third of a turn per second... a
+/// slow turntable).
+pub const SPIN_MS: i64 = 33
+pub const SPIN_STEP: f64 = 0.06
+/// Thumbnail camera.
+priv const THUMB_YAW: f64 = 0.6
+priv const THUMB_PITCH: f64 = 0.35
+
+/// A card's 3D thumbnail, cached for one version of one profile.
+pub struct Thumb {
+    pub file: str
+    /// The profile it was built from; a different profile means it is stale.
+    pub profile: Profile
+    /// `.None` when the profile isn't a valid solid.
+    pub preview: Option<Preview> = .None
+    /// The rendered frame.
+    pub shot: Vec<ui.engine.TriInst> = []
+    pub yaw: f64 = THUMB_YAW
+}
+
+/// Renders a thumbnail's frame at its current angle.
+pub fn Thumb.render(mut t: Thumb) {
+    t.shot = if t.preview is .Some(pv) { render_preview(pv, Orbit { yaw: t.yaw, pitch: THUMB_PITCH }, THUMB_W, THUMB_H) } else { [] }
+}
+
+/// The cached thumbnail for a profile file, if it is built and current.
+pub fn Home.thumb(h: Home, file: str) -> Option<view Thumb> {
+    for t in h.thumbs {
+        if t.file == file { return .Some(t) }
+    }
+    .None
+}
+
+/// After the lists reload: keeps thumbnails whose profile is unchanged, drops the rest, and
+/// asks for the missing ones to be built.
+pub fn Home.sync_thumbs(mut h: Home) {
+    let old = std.mem.take(mut h.thumbs)
+    for t in move old {
+        let keep = {
+            let found: bool = false
+            for entry in h.entries {
+                if entry.file == t.file && entry.profile == t.profile { found = true }
+            }
+            found
+        }
+        if keep { h.thumbs.push(t) }
+    }
+    h.hover = .None
+    h.build_due = h.thumbs.len() < h.entries.len()
+}
+
+/// Schedules the thumbnail work `Home` asked for: the next build step and spin frame.
+pub fn Home.schedule(mut h: Home, mut c: ui.Cmds<Msg>) {
+    if h.build_due && !h.building {
+        h.build_due = false
+        h.building = true
+        c.after(std.time.millis(1), Msg.BuildThumbs)
+    }
+    if h.spin_due && !h.spinning {
+        h.spin_due = false
+        h.spinning = true
+        c.after(std.time.millis(SPIN_MS), Msg.Spin)
+    }
+}
+
+/// Builds up to `THUMBS_PER_STEP` missing thumbnails, in card order; asks for another step
+/// while some are still missing.
+pub fn Home.build_thumbs(mut h: Home) {
+    h.building = false
+    let built: u64 = 0
+    for entry in h.entries {
+        if built >= THUMBS_PER_STEP { break }
+        if h.thumb(entry.file).is_some() { continue }
+        let t = Thumb { file: entry.file.clone(), profile: entry.profile.clone(), preview: thumb_preview(entry.profile) }
+        t.render()
+        h.thumbs.push(t)
+        built += 1
+    }
+    h.build_due = h.thumbs.len() < h.entries.len()
+}
+
+/// The pointer moved onto (or off) a card: start (or stop) its spin. A card that stops
+/// spinning goes back to the standard angle.
+pub fn Home.set_hover(mut h: Home, card: Option<u64>) {
+    if h.hover == card { return }
+    if h.hover is .Some(old) { h.turn(old, .None) }
+    h.hover = card
+    if card.is_some() && !h.spinning { h.spin_due = true }
+}
+
+/// One spin frame for the hovered card.
+pub fn Home.spin(mut h: Home) {
+    h.spinning = false
+    let .Some(i) = h.hover else { return }
+    h.turn(i, .Some(SPIN_STEP))
+    h.spin_due = true
+}
+
+/// Turns card `i`'s thumbnail by `by`, or (`.None`) back to the standard angle.
+priv fn Home.turn(mut h: Home, i: u64, by: Option<f64>) {
+    let .Some(entry) = h.entries.get_view(i) else { return }
+    let file = entry.file.clone()
+    for k in 0..h.thumbs.len() {
+        if h.thumbs[k].file == file {
+            let t = h.thumbs.replace(k, Thumb { file: "", profile: Profile {} }) catch { NotFound => return }
+            t.yaw = if by is .Some(d) { t.yaw + d } else { THUMB_YAW }
+            t.render()
+            let _ = h.thumbs.replace(k, move t) catch { NotFound => Thumb { file: "", profile: Profile {} } }
+            return
+        }
+    }
+}

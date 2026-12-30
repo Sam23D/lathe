@@ -1,0 +1,36 @@
+/// Draws the open dialog.
+namespace lathe
+
+/// The open dialog over a dimmed window: Save as, Rename, Move to Trash, or the
+/// unsaved-changes prompt. Enter confirms, Escape or a click outside cancels.
+priv fn dialog(e: Editor, mut v: ui.View<Msg>) {
+    let (title, hint, field, primary, danger) = match e.dialog {
+        Dialog.SaveAs { text } => ("Save as", "Saves a copy of \"${e.profile.name}\" under a new name.", Option.Some(text.clone()), "Save", false)
+        Dialog.Rename { text, .. } => ("Rename profile", "", Option.Some(text.clone()), "Rename", false)
+        Dialog.ConfirmDelete { name, .. } => ("Move to Trash?", "\"$name\" will be moved to the Trash. You can put it back from Finder.", Option.None<str>, "Move to Trash", true)
+        Dialog.Unsaved { .. } => ("Save changes to \"${e.profile.name}\"?", "Your changes will be lost if you don't save them.", Option.None<str>, "Save", false)
+        Dialog.None => ("", "", Option.None<str>, "", false)
+    }
+    over_layer(mut v, "dialog", rgba(HP_BLACK, 0.6), Msg.DialogCancel) { mut v =>
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed { pt: 400.0 }, gap: 12.0, style: panel_st(mut v, 10.0, 20.0, 24.0) }) { mut v =>
+                v.key(.Escape, ui.Mods {}, Msg.DialogCancel)
+                if field.is_none() { v.key(.Enter, ui.Mods {}, Msg.DialogConfirm) }
+                v.text("title", title, text_st(mut v, 15.0, true, HP_TEXT))
+                if !hint.is_empty() { v.text("hint", hint, label_st(mut v)) }
+                if field is .Some(text) {
+                    let st = field_st(mut v, 13.0, false, HP_GOLD, .Left)
+                    v.field("name", "Name", text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 30.0 }, style: st }) { move s => Msg.DialogText { text: s } }
+                    v.on_key(.Enter, ui.Mods {}, Msg.DialogConfirm)
+                    v.on_key(.Escape, ui.Mods {}, Msg.DialogCancel)
+                }
+                v.row("buttons", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    if e.dialog is .Unsaved { .. } { v.button_styled("discard", "Don't save", btn(mut v, false), Msg.DialogDiscard) }
+                    v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
+                    v.button_styled("cancel", "Cancel", btn(mut v, false), Msg.DialogCancel)
+                    v.button_styled("confirm", primary, if danger { danger_btn(mut v) } else { btn(mut v, true) }, Msg.DialogConfirm)
+                }
+            }
+        }
+    }
+}

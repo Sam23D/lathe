@@ -1,0 +1,48 @@
+/// Dialogs over the window, and what confirming them does.
+namespace lathe
+
+/// An in-app dialog over the window.
+@derive(Eq, Show)
+pub enum Dialog {
+    None
+    /// "Save as…": asks for the new profile's name.
+    SaveAs { text: str }
+    /// Home: rename a saved profile.
+    Rename { file: str, text: str }
+    /// Home: move a profile to the Trash?
+    ConfirmDelete { file: str, name: str }
+    /// Leaving the editor with unsaved changes: Save, Discard or Cancel.
+    Unsaved { next: Next }
+}
+
+pub fn Dialog.has_name_box(d: Dialog) -> bool {
+    match d {
+        Dialog.SaveAs { .. } => true
+        Dialog.Rename { .. } => true
+        _ => false
+    }
+}
+
+/// The dialog's primary button (or Enter).
+pub fn Editor.confirm_dialog(mut e: Editor) {
+    match e.dialog {
+        Dialog.SaveAs { text } => {
+            let name = text.trim()
+            if name.is_empty() { return }
+            e.profile.name = name
+            e.pending = .Save { as_new: true }
+        }
+        Dialog.Rename { file, text } => {
+            let name = text.trim()
+            if name.is_empty() { return }
+            e.pending = .Rename { file: file.clone(), name }
+        }
+        Dialog.ConfirmDelete { file, .. } => e.pending = .Trash { file: file.clone() }
+        Dialog.Unsaved { next } => {
+            e.request_save()
+            e.after_save = .Some(next)
+        }
+        Dialog.None => return
+    }
+    e.dialog = .None
+}
