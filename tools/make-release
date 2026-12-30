@@ -1,0 +1,85 @@
+#!/bin/sh
+# Builds dist/Lathe-VERSION-macos.zip: Lathe.app for Apple silicon and Intel Macs.
+#
+#   tools/make-release           uses the version in package.blood
+#   tools/make-release v1.2.0    also checks that it matches package.blood
+#
+# The app is signed ad hoc, not with an Apple developer certificate, so macOS asks people to
+# confirm the first launch.
+set -eu
+cd "$(dirname "$0")/.."
+
+BLOOD=${BLOOD:-$(command -v blood || echo "$HOME/.blood/bin/blood")}
+# The oldest macOS that Blood's runtime supports.
+MIN_MACOS=15.0
+
+die() { echo "make-release: $*" >&2; exit 1; }
+
+version=$(sed -n 's/^ *version: "\(.*\)".*/\1/p' package.blood)
+[ -n "$version" ] || die "no version in package.blood"
+if [ $# -gt 0 ] && [ "${1#v}" != "$version" ]; then
+  die "the tag is $1 but package.blood says $version: change one of them"
+fi
+
+rm -rf dist
+app=dist/Lathe.app
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Licenses" dist/build
+
+for arch in arm64 x86_64; do
+  "$BLOOD" build --release --target "$arch-apple-darwin" -o "dist/build/lathe-$arch"
+done
+lipo -create dist/build/lathe-arm64 dist/build/lathe-x86_64 -output "$app/Contents/MacOS/lathe"
+
+cp assets/icon.icns "$app/Contents/Resources/"
+
+# The program contains parts of Blood, whose licences ask for their notices to come along.
+toolchain=$(sed -n 's/^ *toolchain: "\(.*\)".*/\1/p' package.blood)
+blood_dir=$HOME/.blood/toolchains/v$toolchain
+[ -d "$blood_dir" ] || blood_dir=$(dirname "$(readlink -f "$BLOOD")")
+licenses=$app/Contents/Resources/Licenses
+cp LICENSE "$licenses/Lathe.txt"
+cp "$blood_dir/LICENSE" "$licenses/Blood.txt"
+cp "$blood_dir/THIRD-PARTY-NOTICES.md" "$blood_dir/UNICODE-LICENSE.txt" "$licenses/"
+
+cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Lathe</string>
+  <key>CFBundleDisplayName</key><string>Lathe</string>
+  <key>CFBundleIdentifier</key><string>io.github.sam23d.lathe</string>
+  <key>CFBundleExecutable</key><string>lathe</string>
+  <key>CFBundleIconFile</key><string>icon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Samuel Blanco. MIT License, provided as is.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Lathe keeps your profiles in Documents/Lathe.</string>
+</dict>
+</plist>
+EOF
+plutil -lint -s "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+
+# The packaged program must run and export a real part, on each processor this Mac can run.
+for arch in arm64 x86_64; do
+  if arch "-$arch" /usr/bin/true 2>/dev/null; then
+    arch "-$arch" "$app/Contents/MacOS/lathe" export examples/planter.json -o "dist/build/$arch.stl"
+  else
+    echo "make-release: can't run $arch here, not tested"
+  fi
+done
+if [ -f dist/build/arm64.stl ] && [ -f dist/build/x86_64.stl ]; then
+  cmp dist/build/arm64.stl dist/build/x86_64.stl || die "the two builds export different parts"
+fi
+
+zip="Lathe-$version-macos.zip"
+ditto -c -k --keepParent "$app" "dist/$zip"
+(cd dist && shasum -a 256 "$zip" > "$zip.sha256")
+rm -rf dist/build
+echo "dist/$zip"

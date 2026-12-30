@@ -1,5 +1,7 @@
 # lathe
 
+<img src="assets/icon.png" alt="Lathe icon" width="128">
+
 Draw a profile curve, revolve it 360° around the y axis, and export a watertight binary `.stl`
 ready for slicing.
 
@@ -11,12 +13,22 @@ ready for slicing.
 
 ![pattern examples](examples/patterns.png)
 
+## Installing
+
+Download the latest zip from [Releases](https://github.com/Sam23D/lathe/releases), unzip it and move
+**Lathe** to Applications. It needs macOS 15 or later, on Apple silicon or Intel.
+
+The app isn't signed with an Apple developer certificate, so macOS blocks its first launch: open it
+once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+
 ## Running
 
 ```sh
 ./lathe              # open Home, with your collection in ~/Documents/Lathe
 ./lathe --dir DIR    # keep the collection in DIR instead
 ```
+
+With the downloaded app, use `/Applications/Lathe.app/Contents/MacOS/lathe` in place of `./lathe`.
 
 ## Home
 
@@ -255,3 +267,8 @@ blood build -o lathe
 ```
 
 Working on the code? Start with [AGENTS.md](AGENTS.md).
+
+## License
+
+[MIT](LICENSE): free to use, change and share, and provided as is, without warranty. The app also
+contains parts of Blood, under the licences in `Lathe.app/Contents/Resources/Licenses`.

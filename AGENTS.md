@@ -17,7 +17,8 @@ src/
   ui/           what the window looks like
 native/         C and Objective-C: file access and macOS dialogs
 examples/       profiles and pictures
-tools/          the Clang wrapper and the layer check
+assets/         the app icon, drawn by tools/make-icon.swift
+tools/          the Clang wrapper, layer check, release build and icon
 ```
 
 ## Layers
@@ -39,6 +40,19 @@ A new folder needs a line in its `MAY_USE` table. Tests may use anything.
 Each file starts with a `///` line saying what it is for. Tests for `x.blood` go in
 `x_tests.blood` beside it; helpers used by several test files go in `src/support_tests.blood`.
 A `priv fn Type.method` is only visible in its own file; a `priv fn` is visible everywhere here.
+
+## Releasing
+
+1. Set `version` in `package.blood`, commit and push.
+2. Tag that commit with the same version and push the tag: `git tag v1.2.0 && git push origin v1.2.0`.
+
+`.github/workflows/release.yml` then checks, tests, builds and publishes the release. A tag that
+doesn't match `package.blood` fails; one like `v1.2.0-beta` becomes a pre-release. For a trial run
+that publishes nothing, use **Run workflow** on the Actions page, or `tools/make-release` locally
+(it writes to `dist/`).
+
+`toolchain` in `package.blood` pins the compiler, for the workflow too. After changing it with
+`blood toolchain use X.Y.Z`, run `blood pkg update`.
 
 ## Adding an effect
 
