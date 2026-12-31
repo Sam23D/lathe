@@ -1,6 +1,6 @@
 Package {
     name: "lathe"
-    version: "0.3.0"
+    version: "0.4.0"
     entry: "lathe.main"
     deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "math", source: .Blood }, Dep { name: "verify", source: .Blood }, Dep { name: "ui.tokens", source: .Blood }, Dep { name: "poraui.core", source: .Git { url: "https://github.com/Porabuild/PoraUI.git", tag: "v0.4.0", path: "bindings/blood/packages/core" } }, Dep { name: "poraui.theme", source: .Git { url: "https://github.com/Porabuild/PoraUI.git", tag: "v0.4.0", path: "bindings/blood/packages/theme" } }, Dep { name: "poraui", source: .Git { url: "https://github.com/Porabuild/PoraUI.git", tag: "v0.4.0", path: "bindings/blood/packages/components" } }]
     // File access that works inside the ui loop, the export dialog, Move to Trash and Show in
