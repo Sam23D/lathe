@@ -20,16 +20,16 @@ pub fn home_column(e: Editor, mut v: ui.View<Msg>) {
     let all = e.home.entries.len()
     if e.home.problem is .Some(why) {
         nothing(mut v, "problem") { mut v =>
-            message(mut v, "Can't open your collection", why, true) { mut v =>
-                v.button_styled("retry", "Try again", btn(mut v, .Primary), Msg.Reload)
-                v.button_styled("reveal", "Show in ${file_manager()}", btn(mut v, .Outline), Msg.RevealCollection)
+            message(mut v, "Can't open your collection", why, .FolderX, true) { mut v =>
+                action(mut v, "retry", "Try again", .Primary, Msg.Reload)
+                action(mut v, "reveal", "Show in ${file_manager()}", .Tertiary, Msg.RevealCollection)
             }
         }
     } else if all == 0 && e.home.exports.is_empty() && e.home.unread.is_empty() {
         nothing(mut v, "empty") { mut v =>
-            message(mut v, "Draw your first shape", "Draw half an outline and Lathe spins it into a solid. Profiles you save appear here.", false) { mut v =>
-                v.button_styled("new", "New profile", btn(mut v, .Primary), Msg.NewProfile)
-                v.button_styled("defaults", "Add the three examples", btn(mut v, .Outline), Msg.AddDefaults)
+            message(mut v, "Draw your first shape", "Draw half an outline and Lathe spins it into a solid. Profiles you save appear here.", .Waypoints, false) { mut v =>
+                icon_action(mut v, "new", "New profile", .Plus, .Primary, Msg.NewProfile)
+                action(mut v, "defaults", "Add the three examples", .Tertiary, Msg.AddDefaults)
             }
         }
     } else {
@@ -41,8 +41,8 @@ pub fn home_column(e: Editor, mut v: ui.View<Msg>) {
                 if all == 0 { v.text("none", "No saved profiles yet.", label_st(mut v)) }
                 if shown.is_empty() && all > 0 {
                     v.col("no_match", ui.Box { w: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 60.0) }) }) { mut v =>
-                        message(mut v, "No profile called “${e.home.search.trim()}”", if all == 1 { "Check the spelling, or look at the one you have." } else { "Check the spelling, or look through all $all." }, false) { mut v =>
-                            v.button_styled("clear", "Clear search", btn(mut v, .Primary), Msg.SearchText { text: "" })
+                        message(mut v, "No profile called “${e.home.search.trim()}”", if all == 1 { "Check the spelling, or look at the one you have." } else { "Check the spelling, or look through all $all." }, .SearchX, false) { mut v =>
+                            action(mut v, "clear", "Clear search", .Primary, Msg.SearchText { text: "" })
                         }
                     }
                 }
@@ -86,30 +86,22 @@ priv fn unread_note(e: Editor, mut v: ui.View<Msg>) {
     let bad = e.home.unread.len()
     let total = bad + e.home.entries.len()
     let names = if bad <= 2 { std.text.join(e.home.unread, " and ") } else { "${e.home.unread[0]}, ${e.home.unread[1]} and ${bad - 2} more" }
-    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(rgb(HP_BLACK), rgb(HP_ERROR), 0.18)), border_w: 1.0, border: .Some(rgb(HP_ERROR)), radius: 9.0, pad: ui.Insets.xy(12.0, 8.0) })
-    v.row("unread", ui.Box { w: .Fill, gap: 10.0, align: .Center, style: st }) { mut v =>
-        v.text("mark", "!", text_st(mut v, 14.0, true, HP_ERROR))
-        v.text_box("t", "$bad of $total ${if total == 1 { "profile" } else { "profiles" }} can't be read: $names. The files are untouched.", .Fill, .Hug, text_st(mut v, 13.0, false, HP_TEXT))
-        v.button_styled("reveal", "Show in ${file_manager()}", btn(mut v, .Outline), Msg.RevealCollection)
-    }
+    let what = poraui.Alert { title: "$bad of $total ${if total == 1 { "profile" } else { "profiles" }} can't be read", description: "$names. The files are untouched.", color: .Danger, radius: .Some(CARD_RADIUS) }
+    poraui.alert_with_action(mut v, "unread", PORA, what, .None) { mut v => action(mut v, "reveal", "Show in ${file_manager()}", .Tertiary, Msg.RevealCollection) }
 }
 
 priv fn home_toolbar(e: Editor, mut v: ui.View<Msg>) {
     v.row("toolbar", toolbar_box(mut v)) { mut v =>
         v.text("title", "Lathe", text_st(mut v, 15.0, true, HP_TEXT))
         v.spacer("gap", .Fixed { pt: 16.0 }, .Fixed { pt: 0.0 })
-        let field = field_st(mut v, 12.0, false, HP_TAUPE, .Left)
-        v.stack("searchbox", ui.Box { w: .Fixed { pt: 220.0 }, h: .Fixed { pt: 26.0 } }) { mut v =>
-            v.field("search", "Search profiles", e.home.search, ui.FieldSpec { w: .Fill, h: .Fill, style: field }) { move s => Msg.SearchText { text: s } }
-            v.on_key(.Escape, ui.Mods {}, Msg.SearchText { text: "" })
-        }
+        poraui.search_field(mut v, "search", "Search profiles", e.home.search, PORA, poraui.Input { size: .Sm, width: .Fixed { pt: 240.0 } }) { move s => Msg.SearchText { text: s } }
         v.spacer("gap2", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
-        v.row("sort", chip_track(mut v)) { mut v =>
-            chip(mut v, "recent", "Recent", e.home.sort == .Recent, Msg.SetSort { sort: .Recent })
-            chip(mut v, "name", "Name", e.home.sort == .Name, Msg.SetSort { sort: .Name })
-        }
+        pick_strip(mut v, "sort", [
+            pick("Recent", e.home.sort == .Recent, Msg.SetSort { sort: .Recent })
+            pick("Name", e.home.sort == .Name, Msg.SetSort { sort: .Name })
+        ], 0.0)
         v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
-        v.button_styled("new", "+ New profile", btn(mut v, .Primary), Msg.NewProfile)
+        icon_action(mut v, "new", "New profile", .Plus, .Primary, Msg.NewProfile)
     }
 }
 
@@ -144,12 +136,12 @@ priv fn profile_card(e: Editor, i: u64, mut v: ui.View<Msg>) {
         hover_bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.10))
         border_w: 1.0
         border: .Some(rgb(HP_LINE))
-        radius: 10.0
+        radius: CARD_RADIUS
         pad: ui.Insets.all(9.0)
         clip_children: true
     })
     v.col("card_$i", ui.Box { w: .Fill, gap: 6.0, style: st }) { mut v =>
-        let thumb = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 6.0, clip_children: true })
+        let thumb = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, clip_children: true })
         let built = e.home.thumb(entry.file)
         v.stack("thumb", ui.Box { w: .Fill, h: .Fixed { pt: THUMB_H }, style: thumb }) { mut v =>
             v.decorative()
@@ -191,7 +183,7 @@ priv fn export_row(e: Editor, i: u64, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style {
         bg: .Some(t.surface)
         hover_bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.10))
-        radius: 6.0
+        radius: 10.0
         pad: ui.Insets.xy(12.0, 8.0)
     })
     v.row("export_$i", ui.Box { w: .Fill, align: .Center, gap: 12.0, style: st }) { mut v =>
@@ -201,8 +193,7 @@ priv fn export_row(e: Editor, i: u64, mut v: ui.View<Msg>) {
         one_line(mut v, "file", "$file.stl", name, 18.0)
         v.text_box("folder", short_folder(folder), .Fixed { pt: 220.0 }, .Fixed { pt: 16.0 }, meta)
         if row.missing {
-            let miss = v.style(ui.Style { font: ui.Font.sized(11.0, 1u8), color: .Some(rgb(HP_ERROR)), bg: .Some(rgba(HP_ERROR, 0.15)), radius: 4.0, pad: ui.Insets.xy(6.0, 2.0) })
-            v.text("missing", "Missing", miss)
+            poraui.chip(mut v, "missing", "Missing", PORA, poraui.Chip { color: .Danger, size: .Sm })
         }
         v.text("tris", "${count_text(row.rec.triangles)} triangles", meta)
         v.text("size", human_size(row.rec.bytes), meta)
@@ -225,12 +216,26 @@ priv fn short_folder(dir: str) -> str {
     if n >= 2 { "${parts[n - 2]}/${parts[n - 1]}" } else { dir.clone() }
 }
 
+priv fn home_icon(item: HomeItem) -> poraui.theme.IconName {
+    match item {
+        HomeItem.Rename => .Pencil
+        HomeItem.Duplicate => .Copy
+        HomeItem.ExportStl => .Download
+        HomeItem.Reexport => .Download
+        HomeItem.RevealProfile => .FolderSearch
+        HomeItem.RevealExport => .FolderSearch
+        HomeItem.Delete => .Trash2
+        HomeItem.RemoveExport => .X
+        _ => .FolderOpen
+    }
+}
+
 /// The Home right-click menu, over everything, at the pointer.
 pub fn home_menu(e: Editor, m: HomeMenu, mut v: ui.View<Msg>) {
     let lines: Vec<MenuLine> = []
     for entry in e.home.items(m.target) {
         let (item, label) = entry
-        lines.push(MenuLine { label: label.clone(), msg: Msg.HomePick { item }, danger: item == HomeItem.Delete })
+        lines.push(MenuLine { label: label.clone(), icon: home_icon(item), msg: Msg.HomePick { item }, danger: item == HomeItem.Delete })
     }
     let window = ui.Size { w: v.width(), h: v.height() }
     popup_menu(mut v, "home_menu", m.x, m.y, window, 230.0, lines, Msg.CloseHomeMenu)

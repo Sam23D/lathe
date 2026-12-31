@@ -20,16 +20,16 @@ test "the title renames the profile and marks it Edited" {
 test "clicking Save as in the ••• menu opens the dialog with its name box" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("tools") }, draw, on)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("tools").child("action") }, draw, on)
     assert s.tools
     redraw(mut w, s)
-    w.input_with(mut s, .Activate { id: ui.key("root").child("tools_menu").child("place").child("menu").child("item_1") }, draw, on)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("tools_menu").child("place").child("menu").child("item_1").child("action") }, draw, on)
     assert !s.tools
     assert s.dialog is .SaveAs { .. }
     redraw(mut w, s)
-    let panel = ui.key("root").child("dialog").child("center").child("panel")
-    assert w.control(panel.child("buttons").child("confirm")).is_some()
-    w.input_with(mut s, .Activate { id: panel.child("buttons").child("cancel") }, draw, on)
+    let panel = ui.key("root").child("dialog").child("place").child("panel")
+    assert w.control(act(panel.child("buttons").child("confirm"))).is_some()
+    w.input_with(mut s, .Activate { id: act(panel.child("buttons").child("cancel")) }, draw, on)
     assert s.dialog == .None
 }
 
@@ -37,48 +37,49 @@ test "the Home button in the editor goes back" {
     let s = on_home()
     s.apply(Msg.OpenProfile { index: 0 })
     let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("home") }, draw, on)
+    w.input_with(mut s, .Activate { id: act(toolbar_id().child("home")) }, draw, on)
     assert s.screen == .Home
 }
 
 test "toolbar tab buttons switch tabs" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("tabs").child("preview") }, draw, on)
+    w.input_with(mut s, .Activate { id: toolbar_tab(1) }, draw, on)
     assert s.view.tab
     redraw(mut w, s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("tabs").child("profile") }, draw, on)
+    w.input_with(mut s, .Activate { id: toolbar_tab(0) }, draw, on)
     assert !s.view.tab
 }
 
 test "toolbar export button requests an export" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("export") }, draw, on)
+    w.input_with(mut s, .Activate { id: export_id("export") }, draw, on)
     assert s.pending == .Export
 }
 
 priv fn history_id(name: str) -> ui.Id { toolbar_id().child("history").child(name).child("action") }
 
-test "the undo and redo buttons work, and are only buttons when there is something to do" {
+test "the undo and redo buttons work, and do nothing when there is nothing to do" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    assert w.rect_of(history_id("undo")).is_none() && w.rect_of(history_id("redo")).is_none()
+    // Disabled: the click doesn't even arrive.
+    w.input_with(mut s, .Activate { id: history_id("undo") }, draw, on)
+    assert s.history.past.is_empty() && s.profile.steps == 128
     s.apply(Msg.StepsUp)
     w = scene_for(s)
     // A real click: the drawn arrow on top doesn't take it.
     let r = w.rect_of(history_id("undo")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    assert r.w == 28.0
-    w.input_with(mut s, .Down { x: r.x + 14.0, y: r.y + 14.0 }, draw, on)
-    w.input_with(mut s, .Up { x: r.x + 14.0, y: r.y + 14.0 }, draw, on)
+    assert r.w == 32.0
+    w.input_with(mut s, .Down { x: r.x + 16.0, y: r.y + 16.0 }, draw, on)
+    w.input_with(mut s, .Up { x: r.x + 16.0, y: r.y + 16.0 }, draw, on)
     assert s.profile.steps == 128
     redraw(mut w, s)
-    assert w.rect_of(history_id("undo")).is_none()
     w.input_with(mut s, .Activate { id: history_id("redo") }, draw, on)
     assert s.profile.steps == 256
 }
 
-priv fn undo_key(mut w: ui.Scene<Msg>, mut s: Editor, shift: bool) {
+priv fn press_undo(mut w: ui.Scene<Msg>, mut s: Editor, shift: bool) {
     redraw(mut w, s)
     w.input_with(mut s, .Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true, shift } }, draw, on)
 }
@@ -89,14 +90,14 @@ test "the undo keys work on every tab, but not behind a dialog" {
     for tab in [Tab.Profile, Tab.Preview, Tab.Mould] {
         s.show_tab(tab)
         let w = scene_for(s)
-        undo_key(mut w, mut s, false)
+        press_undo(mut w, mut s, false)
         assert s.profile.steps == 128
-        undo_key(mut w, mut s, true)
+        press_undo(mut w, mut s, true)
         assert s.profile.steps == 256
     }
     s.apply(Msg.SaveAs)
     let w = scene_for(s)
-    undo_key(mut w, mut s, false)
+    press_undo(mut w, mut s, false)
     assert s.profile.steps == 256
 }
 
@@ -105,7 +106,7 @@ test "while a value is being typed, undo is about its text" {
     s.apply(Msg.StepsUp)
     let w = scene_for(s)
     press(mut w, mut s, field_id(.Num { num: .WallThickness }))
-    undo_key(mut w, mut s, false)
+    press_undo(mut w, mut s, false)
     assert s.profile.steps == 256 && s.editing.is_some()
 }
 
@@ -116,6 +117,46 @@ test "with a long name and every mark, the toolbar still fits the smallest windo
     s.apply(Msg.Undo)
     s.apply(Msg.ShowMould)
     let w = scene_for(s)
-    let last = w.rect_of(toolbar_id().child("export_mould")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    assert last.w == 108.0 && last.x + last.w <= WIN_W
+    let last = w.rect_of(export_id("export_mould")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert last.w == EXPORT_W && last.x + last.w <= WIN_W
+}
+
+test "arrow keys move along the tabs, and keep going" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    w.input_with(mut s, .Focus { id: toolbar_tab(0) }, draw, on)
+    w.input_with(mut s, .Key { key: .Right }, draw, on)
+    assert s.tab() == .Preview
+    redraw(mut w, s)
+    w.input_with(mut s, .Key { key: .Right }, draw, on)
+    assert s.tab() == .Mould
+}
+
+test "resting on an icon shows what it does" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.StepsUp)
+    let w = scene_for(s)
+    let r = w.rect_of(history_id("undo")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    w.input_with(mut s, .Move { x: r.x + 16.0, y: r.y + 16.0 }, draw, on)
+    assert s.tip.text == "Undo (${undo_key()})" && s.tip.x == r.x
+    s.apply(Msg.TipShow { gen: s.tip.gen })
+    // A new scene, because the old one doesn't notice a change made without an input.
+    w = scene_for(s)
+    assert w.rect_of(ui.key("root").child("tip").child("place").child("panel")).is_some()
+    // It doesn't get in the way of the button.
+    w.input_with(mut s, .Down { x: r.x + 16.0, y: r.y + 16.0 }, draw, on)
+    w.input_with(mut s, .Up { x: r.x + 16.0, y: r.y + 16.0 }, draw, on)
+    assert s.profile.steps == 128 && !s.tip.shown
+}
+
+test "Enter saves from the name box, and typing goes into it" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.SaveAs)
+    let w = scene_for(s)
+    assert w.rect_of(dialog_name_id()).is_some()
+    w.input_with(mut s, .Focus { id: dialog_name_id() }, draw, on)
+    s.apply(Msg.DialogText { text: "Tall vase" })
+    redraw(mut w, s)
+    w.input_with(mut s, .Key { key: .Enter }, draw, on)
+    assert s.dialog == .None && s.profile.name == "Tall vase" && s.pending == .Save { as_new: true }
 }

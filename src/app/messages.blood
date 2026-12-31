@@ -128,6 +128,12 @@ pub enum Msg {
     /// Save the mould's pieces: ask where, then write them.
     ExportMould
     WriteMould { path: str }
+    /// Arrow keys on a row of choices: pick the next one and put the keyboard on it.
+    Rove { then: Vec<Msg>, target: ui.Id }
+    /// The pointer or keyboard is on an icon (at x, y in the window), left it, or stayed a while.
+    TipEnter { text: str, x: f32, y: f32, w: f32, h: f32 }
+    TipLeave
+    TipShow { gen: u64 }
     /// Screenshot mode: close the window loop so its picture can be saved.
     Quit
     /// Quit after this long. Counted from when it is handled, so it can wait for the window.

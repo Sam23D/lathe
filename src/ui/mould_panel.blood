@@ -16,7 +16,7 @@ priv fn mould_cards(e: Editor, mut v: ui.View<Msg>) {
             for i in 0..f.pieces.len() { v.text("p$i", capital(f.pieces[i]), text_st(mut v, 12.0, false, HP_TEXT)) }
         }
     }
-    v.button_styled("how", "How to cast, step by step", btn(mut v, .Quiet), Msg.ShowHelp)
+    icon_action(mut v, "how", "How to cast, step by step", .CircleHelp, .Ghost, Msg.ShowHelp)
 }
 
 /// "shell 1 of 2" as a line of its own: "Shell 1 of 2".
@@ -28,26 +28,24 @@ priv fn capital(s: str) -> str {
 
 priv fn mould_controls(e: Editor, mut v: ui.View<Msg>) {
     let m = e.profile.mould
-    v.row("mkind", seg_row()) { mut v =>
-        seg(mut v, "stiff", "Stiff, printed", m.kind == .Stiff, Msg.SetMouldKind { kind: .Stiff })
-        seg(mut v, "silicone", "Silicone", m.kind == .Silicone, Msg.SetMouldKind { kind: .Silicone })
-    }
+    choices(mut v, "mkind", "", [
+        pick("Stiff, printed", m.kind == .Stiff, Msg.SetMouldKind { kind: .Stiff })
+        pick("Silicone", m.kind == .Silicone, Msg.SetMouldKind { kind: .Silicone })
+    ])
     match m.kind {
         MouldKind.Silicone => {
             num_row(e, mut v, .SiliconeThickness)
-            v.row("box", seg_row()) { mut v =>
-                seg_label(mut v, "Box")
-                seg(mut v, "straight", "Straight", m.box_shape == .Straight, Msg.SetBoxShape { shape: .Straight })
-                seg(mut v, "following", "Follows part", m.box_shape == .Following, Msg.SetBoxShape { shape: .Following })
-            }
+            choices(mut v, "box", "Box", [
+                pick("Straight", m.box_shape == .Straight, Msg.SetBoxShape { shape: .Straight })
+                pick("Follows part", m.box_shape == .Following, Msg.SetBoxShape { shape: .Following })
+            ])
         }
         MouldKind.Stiff => {
-            v.row("shells", seg_row()) { mut v =>
-                seg_label(mut v, "Shells")
-                seg(mut v, "auto", "Auto", m.shells == .Auto, Msg.SetShells { count: .Auto })
-                seg(mut v, "two", "2", m.shells == .Two, Msg.SetShells { count: .Two })
-                seg(mut v, "four", "4", m.shells == .Four, Msg.SetShells { count: .Four })
-            }
+            choices(mut v, "shells", "Shells", [
+                pick("Auto", m.shells == .Auto, Msg.SetShells { count: .Auto })
+                pick("2", m.shells == .Two, Msg.SetShells { count: .Two })
+                pick("4", m.shells == .Four, Msg.SetShells { count: .Four })
+            ])
             num_row(e, mut v, .ShellThickness)
             num_row(e, mut v, .CoreTaper)
         }

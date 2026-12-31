@@ -44,6 +44,7 @@ if ($ours) { throw "Lathe.exe needs $($ours -join ', '), which Windows doesn't h
 # The program contains parts of Blood, whose licences ask for their notices to come along.
 $blood = Split-Path (Split-Path (Get-Command blood).Source)
 Copy-Item LICENSE "$app/Licenses/Lathe.txt"
+Copy-Item assets/licenses/* "$app/Licenses/"
 foreach ($f in @(@("LICENSE", "Blood.txt"), @("THIRD-PARTY-NOTICES.md", "THIRD-PARTY-NOTICES.md"), @("UNICODE-LICENSE.txt", "UNICODE-LICENSE.txt"))) {
     $from = Get-ChildItem $blood -Recurse -File -Filter $f[0] | Select-Object -First 1
     if (-not $from) { throw "Blood's $($f[0]) is not in $blood" }

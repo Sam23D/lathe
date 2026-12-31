@@ -16,4 +16,4 @@ pub fn field_id(f: Field) -> ui.Id {
 }
 
 /// The name box of the Save as and Rename dialogs.
-pub fn dialog_name_id() -> ui.Id { ui.key("root").child("dialog").child("center").child("panel").child("name") }
+pub fn dialog_name_id() -> ui.Id { ui.key("root").child("dialog").child("place").child("panel").child("name").child("edit") }

@@ -22,7 +22,7 @@ priv fn effect(e: Editor, mut v: ui.View<Msg>, s: Section, controls: |mut ui.Vie
             card_title(mut v, s.name(), open, Msg.ToggleSection { section: s })
             v.row("right", card_right(mut v)) { mut v =>
                 card_brief(mut v, if wrong { "Needs attention" } else if on && !open { s.brief(e.profile) } else { "" }, wrong)
-                v.col("switch", ui.Box { w: .Fixed { pt: TRACK_W }, h: .Fill }) { mut v => switch(mut v, "on", "", on, Msg.EffectOn { section: s, on: !on }) }
+                poraui.switch(mut v, "on", s.name(), on, PORA, poraui.Choice { size: .Sm, compact: true }, Msg.EffectOn { section: s, on: !on })
             }
         }
         if open {
@@ -33,12 +33,16 @@ priv fn effect(e: Editor, mut v: ui.View<Msg>, s: Section, controls: |mut ui.Vie
 }
 
 /// Height of the line with a card's name.
-priv const HEAD_H: f32 = 36.0
+priv const HEAD_H: f32 = 32.0
 
 /// A card's name, which shows or hides its controls.
 priv fn card_title(mut v: ui.View<Msg>, name: str, open: bool, msg: Msg) {
-    let st = v.style(ui.Style { pad: ui.Insets { left: CARD_PAD, top: 9.0, right: 0.0, bottom: 9.0, specified: true }, radius: 10.0, bg: .Some(rgba(HP_TEXT, 0.0)), hover_bg: .Some(rgba(HP_TEXT, 0.05)), color: .Some(rgb(HP_TEXT)), font: ui.Font.sized(13.0, 1u8), text_align: .Some(.Left) })
-    v.button_box("title", "${if open { "▾" } else { "▸" }}  $name", .Fill, .Fill, st, msg.clone())
+    let st = v.style(ui.Style { pad: ui.Insets { left: CARD_PAD + 20.0, top: 7.0, right: 0.0, bottom: 7.0, specified: true }, radius: CARD_RADIUS, bg: .Some(rgba(HP_TEXT, 0.0)), hover_bg: .Some(rgba(HP_TEXT, 0.05)), color: .Some(rgb(HP_TEXT)), font: ui.Font.sized(13.0, 1u8), text_align: .Some(.Left) })
+    v.button_box("title", name, .Fill, .Fill, st, msg.clone())
+    v.row("arrow", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: CARD_PAD - 2.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) }) { mut v =>
+        v.decorative()
+        glyph(mut v, "icon", if open { .ChevronDown } else { .ChevronRight }, 16.0, HP_MUTED)
+    }
 }
 
 /// The right part of a card's first line, over its name's button.
@@ -62,7 +66,7 @@ priv fn card_body_st(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
 /// Settings few people need, behind a button.
 priv fn more_controls(e: Editor, mut v: ui.View<Msg>, count: u64, controls: |mut ui.View<Msg>| -> ()) {
     if e.more { controls(mut v) }
-    v.button_styled("more", if e.more { "Fewer settings" } else { "More settings ($count)" }, v.style(ui.Style { color: .Some(rgb(HP_MUTED)), pad: ui.Insets.xy(6.0, 4.0), text_align: .Some(.Left), ..quiet() }), Msg.ToggleMore)
+    icon_action(mut v, "more", if e.more { "Fewer settings" } else { "More settings ($count)" }, if e.more { .ChevronUp } else { .ChevronDown }, .Ghost, Msg.ToggleMore)
 }
 
 /// Rim, thicknesses, and why the shape can't be hollowed (when it can't).
@@ -73,11 +77,10 @@ priv fn hollow_controls(e: Editor, mut v: ui.View<Msg>) {
     }
     num_row(e, mut v, .WallThickness)
     num_row(e, mut v, .FloorThickness)
-    v.row("rim", seg_row()) { mut v =>
-        seg_label(mut v, "Rim")
-        seg(mut v, "flat", "Flat", h.rim == .Flat, Msg.SetRim { rim: .Flat })
-        seg(mut v, "rounded", "Rounded", h.rim == .Rounded, Msg.SetRim { rim: .Rounded })
-    }
+    choices(mut v, "rim", "Rim", [
+        pick("Flat", h.rim == .Flat, Msg.SetRim { rim: .Flat })
+        pick("Rounded", h.rim == .Rounded, Msg.SetRim { rim: .Rounded })
+    ])
     if e.profile.swirl.enabled {
         switch(mut v, "follow", "Inside follows the creases", h.follow_creases, Msg.SetFollowCreases { on: !h.follow_creases })
     }
@@ -89,11 +92,11 @@ priv fn wave_controls(e: Editor, mut v: ui.View<Msg>) {
     if w.enabled && e.info.problem is .Some(Problem.NoRim) {
         notice(mut v, "issue", Problem.NoRim.message(), true)
     }
-    v.row("wshape", seg_row()) { mut v =>
-        seg(mut v, "soft", "Soft", w.shape == .Soft, Msg.SetWaveShape { shape: .Soft })
-        seg(mut v, "scalloped", "Scalloped", w.shape == .Scalloped, Msg.SetWaveShape { shape: .Scalloped })
-        seg(mut v, "pointed", "Pointed", w.shape == .Pointed, Msg.SetWaveShape { shape: .Pointed })
-    }
+    choices(mut v, "wshape", "", [
+        pick("Soft", w.shape == .Soft, Msg.SetWaveShape { shape: .Soft })
+        pick("Scalloped", w.shape == .Scalloped, Msg.SetWaveShape { shape: .Scalloped })
+        pick("Pointed", w.shape == .Pointed, Msg.SetWaveShape { shape: .Pointed })
+    ])
     num_row(e, mut v, .WaveCount)
     // Waves that fade out quickly can't be as tall: say what they really are.
     let limited = w.enabled && e.info.wave_mm > 0.0 && w.height_mm - e.info.wave_mm > 0.05
@@ -110,11 +113,11 @@ priv fn sway_controls(e: Editor, mut v: ui.View<Msg>) {
     if s.enabled && e.info.problem.is_none() && e.info.tips {
         notice(mut v, "tips", "It would tip over: its weight isn't above its base. Move it less far, or make the base wider", false)
     }
-    v.row("kind", seg_row()) { mut v =>
-        seg(mut v, "lean", "Lean", s.kind == .Lean, Msg.SetSwayKind { kind: .Lean })
-        seg(mut v, "wave", "Wave", s.kind == .Wave, Msg.SetSwayKind { kind: .Wave })
-        seg(mut v, "corkscrew", "Corkscrew", s.kind == .Corkscrew, Msg.SetSwayKind { kind: .Corkscrew })
-    }
+    choices(mut v, "kind", "", [
+        pick("Lean", s.kind == .Lean, Msg.SetSwayKind { kind: .Lean })
+        pick("Wave", s.kind == .Wave, Msg.SetSwayKind { kind: .Wave })
+        pick("Corkscrew", s.kind == .Corkscrew, Msg.SetSwayKind { kind: .Corkscrew })
+    ])
     // Nothing leans more than 45°: say how far that really is.
     let limited = s.enabled && e.info.sway_mm > 0.0 && s.distance_mm - e.info.sway_mm > 0.05
     num_row_noted(e, mut v, .SwayDistance, if limited { "Only ${fmt_mm(e.info.sway_mm)} mm fits, so that is used" } else { "" })
@@ -125,21 +128,20 @@ priv fn sway_controls(e: Editor, mut v: ui.View<Msg>) {
 
 priv fn swirl_controls(e: Editor, mut v: ui.View<Msg>) {
     let s = e.profile.swirl
-    v.row("shape", seg_row()) { mut v =>
-        seg(mut v, "flutes", "Flutes", s.shape == .Flutes, Msg.SetShape { shape: .Flutes })
-        seg(mut v, "facets", "Facets", s.shape == .Facets, Msg.SetShape { shape: .Facets })
-        seg(mut v, "creases", "Creases", s.shape == .Creases, Msg.SetShape { shape: .Creases })
-    }
+    choices(mut v, "shape", "", [
+        pick("Flutes", s.shape == .Flutes, Msg.SetShape { shape: .Flutes })
+        pick("Facets", s.shape == .Facets, Msg.SetShape { shape: .Facets })
+        pick("Creases", s.shape == .Creases, Msg.SetShape { shape: .Creases })
+    ])
     num_row(e, mut v, .Creases)
     num_row(e, mut v, .Twist)
     let flat_at = Unit.Percent.show(100.0 * (1.0 - std.f64.cos(std.f64.PI / s.creases.to_f64())))
     num_row_noted(e, mut v, .SwirlDepth, if s.shape == .Facets { "Faces are flat at $flat_at" } else { "" })
     more_controls(e, mut v, 3) { mut v =>
-        v.row("easing", seg_row()) { mut v =>
-            seg_label(mut v, "Easing")
-            seg(mut v, "lin", "Linear", s.easing == .Linear, Msg.SetEasing { easing: .Linear })
-            seg(mut v, "ease", "Ease in-out", s.easing == .EaseInOut, Msg.SetEasing { easing: .EaseInOut })
-        }
+        choices(mut v, "easing", "Easing", [
+            pick("Linear", s.easing == .Linear, Msg.SetEasing { easing: .Linear })
+            pick("Ease in-out", s.easing == .EaseInOut, Msg.SetEasing { easing: .EaseInOut })
+        ])
         num_row(e, mut v, .SwirlFadeBottom)
         num_row(e, mut v, .SwirlFadeTop)
     }
@@ -149,16 +151,16 @@ priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
     let p = e.profile.pattern
     // Scales overlap: they have no gaps to swap or widen, and always end in one crisp edge.
     let tiles = p.shape != .Scales
-    v.row("pshape", seg_row()) { mut v =>
-        seg(mut v, "diamonds", "Diamonds", p.shape == .Diamonds, Msg.SetPatternShape { shape: .Diamonds })
-        seg(mut v, "hexagons", "Hexagons", p.shape == .Hexagons, Msg.SetPatternShape { shape: .Hexagons })
-        seg(mut v, "bricks", "Bricks", p.shape == .Bricks, Msg.SetPatternShape { shape: .Bricks })
-        seg(mut v, "scales", "Scales", p.shape == .Scales, Msg.SetPatternShape { shape: .Scales })
-    }
-    v.row("relief", seg_row()) { mut v =>
-        seg(mut v, "outset", "Outset", p.relief == .Outset, Msg.SetRelief { relief: .Outset })
-        seg(mut v, "inset", "Inset", p.relief == .Inset, Msg.SetRelief { relief: .Inset })
-    }
+    choices(mut v, "pshape", "", [
+        pick("Diamonds", p.shape == .Diamonds, Msg.SetPatternShape { shape: .Diamonds })
+        pick("Hexagons", p.shape == .Hexagons, Msg.SetPatternShape { shape: .Hexagons })
+        pick("Bricks", p.shape == .Bricks, Msg.SetPatternShape { shape: .Bricks })
+        pick("Scales", p.shape == .Scales, Msg.SetPatternShape { shape: .Scales })
+    ])
+    choices(mut v, "relief", "", [
+        pick("Outset", p.relief == .Outset, Msg.SetRelief { relief: .Outset })
+        pick("Inset", p.relief == .Inset, Msg.SetRelief { relief: .Inset })
+    ])
     if !tiles { switch(mut v, "tips", "Tips point up", p.tips_up, Msg.SetTipsUp { on: !p.tips_up }) }
     num_row(e, mut v, .Cells)
     num_row(e, mut v, .Ratio)
@@ -182,23 +184,23 @@ priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
 /// How a tile's edges rise.
 priv fn edge_controls(e: Editor, mut v: ui.View<Msg>) {
     let p = e.profile.pattern
-    v.row("edge", seg_row()) { mut v =>
-        seg(mut v, "sharp", "Sharp", p.edge == .Sharp, Msg.SetEdge { edge: .Sharp })
-        seg(mut v, "bevel", "Bevel", p.edge == .Bevel, Msg.SetEdge { edge: .Bevel })
-        seg(mut v, "round", "Round", p.edge == .Round, Msg.SetEdge { edge: .Round })
-        seg(mut v, "pillow", "Pillow", p.edge == .Pillow, Msg.SetEdge { edge: .Pillow })
-    }
+    choices(mut v, "edge", "", [
+        pick("Sharp", p.edge == .Sharp, Msg.SetEdge { edge: .Sharp })
+        pick("Bevel", p.edge == .Bevel, Msg.SetEdge { edge: .Bevel })
+        pick("Round", p.edge == .Round, Msg.SetEdge { edge: .Round })
+        pick("Pillow", p.edge == .Pillow, Msg.SetEdge { edge: .Pillow })
+    ])
     if p.edge == .Bevel || p.edge == .Round { num_row(e, mut v, .EdgeWidth) }
 }
 
 /// Layout, sizes, and why the holes don't fit (when they don't).
 priv fn drain_controls(e: Editor, mut v: ui.View<Msg>) {
     let d = e.profile.drainage
-    v.row("layout", seg_row()) { mut v =>
-        seg(mut v, "centre", "Centre", d.layout == .Centre, Msg.SetHoleLayout { layout: .Centre })
-        seg(mut v, "ring", "Ring", d.layout == .Ring, Msg.SetHoleLayout { layout: .Ring })
-        seg(mut v, "both", "Centre + ring", d.layout == .CentreRing, Msg.SetHoleLayout { layout: .CentreRing })
-    }
+    choices(mut v, "layout", "", [
+        pick("Centre", d.layout == .Centre, Msg.SetHoleLayout { layout: .Centre })
+        pick("Ring", d.layout == .Ring, Msg.SetHoleLayout { layout: .Ring })
+        pick("Centre + ring", d.layout == .CentreRing, Msg.SetHoleLayout { layout: .CentreRing })
+    ])
     if d.enabled && e.info.problem is .Some(Problem.Drainage { issue }) {
         notice(mut v, "issue", issue.message(), true)
     }

@@ -41,9 +41,9 @@ priv fn stage(e: Editor, a: Area, mut v: ui.View<Msg>) {
             }
         }
         stage_controls(mut v) { mut v =>
-            v.button_styled("out", "−", float_btn(mut v), Msg.ZoomOut)
-            v.button_styled("fit", "Fit", float_btn(mut v), Msg.Fit { w: a.w, h: a.h })
-            v.button_styled("in", "+", float_btn(mut v), Msg.ZoomIn)
+            icon_button(e, mut v, "out", "Zoom out", .Minus, true, Msg.ZoomOut)
+            action(mut v, "fit", "Fit", .Ghost, Msg.Fit { w: a.w, h: a.h })
+            icon_button(e, mut v, "in", "Zoom in", .Plus, true, Msg.ZoomIn)
         }
         if e.trouble() is .Some(t) { banner(t, mut v) }
         if e.menu is .Some(m) { context_menu(e, m, a, mut v) }
@@ -89,10 +89,19 @@ priv fn context_menu(e: Editor, m: ContextMenu, a: Area, mut v: ui.View<Msg>) {
     let lines: Vec<MenuLine> = []
     for entry in e.menu_items() {
         let (item, label) = entry
-        lines.push(MenuLine { label: label.clone(), msg: Msg.MenuPick { item }, danger: item == MenuItem.Delete })
+        lines.push(MenuLine { label: label.clone(), icon: point_icon(item), msg: Msg.MenuPick { item }, danger: item == MenuItem.Delete })
     }
     let o = a.origin()
     popup_menu(mut v, "context", (m.x + o.x).to_f32(), (m.y + o.y).to_f32(), a.size(), 200.0, lines, Msg.CloseMenu)
+}
+
+priv fn point_icon(item: MenuItem) -> poraui.theme.IconName {
+    match item {
+        MenuItem.Delete => .Trash2
+        MenuItem.ToggleSmooth => .Waypoints
+        MenuItem.Insert => .CirclePlus
+        _ => .Plus
+    }
 }
 
 /// Grid spacing in mm that keeps lines at least ~24 pt apart.

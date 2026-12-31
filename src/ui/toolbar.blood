@@ -2,62 +2,42 @@
 namespace lathe
 
 /// The name is cut off with "…" beyond this width.
-priv const NAME_W: f32 = 210.0
+priv const NAME_W: f32 = 190.0
 
-/// The size of the undo and redo buttons.
-priv const ICON_W: f32 = 28.0
+/// The Export button is this wide whatever it says, so nothing jumps when an export starts.
+priv const EXPORT_W: f32 = 132.0
 
 priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
     v.row("toolbar", toolbar_box(mut v)) { mut v =>
-        v.button_styled("home", "‹ Home", btn(mut v, .Quiet), Msg.GoHome)
+        icon_action(mut v, "home", "Home", .ChevronLeft, .Ghost, Msg.GoHome)
         // Before the name, so they stay put whatever its length.
         v.row("history", ui.Box { w: .Hug, align: .Center }) { mut v =>
-            history_button(mut v, "undo", "Undo", false, !e.history.past.is_empty(), Msg.Undo)
-            history_button(mut v, "redo", "Redo", true, !e.history.future.is_empty(), Msg.Redo)
+            icon_button(e, mut v, "undo", "Undo (${undo_key()})", .Undo2, !e.history.past.is_empty(), Msg.Undo)
+            icon_button(e, mut v, "redo", "Redo (${redo_key()})", .Redo2, !e.history.future.is_empty(), Msg.Redo)
         }
         title(e, mut v)
         v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
-        v.row("tabs", chip_track(mut v)) { mut v =>
-            chip(mut v, "profile", "Profile", !e.view.tab, Msg.ShowTab { preview: false })
-            chip(mut v, "preview", "3D Preview", e.view.tab && !e.mould.tab, Msg.ShowTab { preview: true })
-            chip(mut v, "mould", "Mould", e.mould.tab, Msg.ShowMould)
-        }
+        pick_strip(mut v, "tabs", [
+            pick("Profile", !e.view.tab, Msg.ShowTab { preview: false })
+            pick("3D Preview", e.view.tab && !e.mould.tab, Msg.ShowTab { preview: true })
+            pick("Mould", e.mould.tab, Msg.ShowMould)
+        ], 0.0)
         v.spacer("grow2", .Fill, .Fixed { pt: 0.0 })
-        v.button_styled("tools", "•••", btn(mut v, .Quiet), Msg.ToolsMenu { open: !e.tools })
-        v.describe_label("More")
-        v.button_styled("save", "Save", btn(mut v, .Outline), Msg.Save)
-        // The same width whatever it says, so nothing jumps when an export starts.
-        let ready = !e.exporting && (if e.mould.tab { e.mould.issue.is_none() } else { e.info.problem.is_none() })
-        let label = if e.exporting { "Exporting…" } else if e.mould.tab { "Export mould" } else { "Export STL" }
-        v.button_box(if e.mould.tab { "export_mould" } else { "export" }, label, .Fixed { pt: 108.0 }, .Fixed { pt: 28.0 }, btn(mut v, if ready { .Primary } else { .Off }), if e.mould.tab { Msg.ExportMould } else { Msg.Export })
+        icon_button(e, mut v, "tools", "More", .Ellipsis, true, Msg.ToolsMenu { open: !e.tools })
+        action(mut v, "save", "Save", .Tertiary, Msg.Save)
+        export_button(e, mut v)
     }
 }
 
-/// An arrow bending back, or forwards for `mirrored`; faint, and not a button, when there is
-/// nothing to do. Drawn, because not every system's font has these arrows.
-priv fn history_button(mut v: ui.View<Msg>, key: str, label: str, mirrored: bool, ready: bool, msg: Msg) {
-    let size = ICON_W
-    v.stack(key, ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } }) { mut v =>
-        if ready {
-            v.button_box("action", "", .Fill, .Fill, v.style(quiet()), msg.clone())
-            v.describe_label(label)
-        }
-        let ink = rgba(HP_TEXT, if ready { 1.0 } else { 0.28 })
-        v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c =>
-            let st = ui.canvas.StrokeStyle { width: 1.6, ink }
-            c.line(icon_pt(mirrored, 8.0, 11.0), icon_pt(mirrored, 16.5, 11.0), st)
-            c.line(icon_pt(mirrored, 8.0, 11.0), icon_pt(mirrored, 11.4, 7.6), st)
-            c.line(icon_pt(mirrored, 8.0, 11.0), icon_pt(mirrored, 11.4, 14.4), st)
-            let top = -0.5 * std.f32.PI
-            if mirrored { c.arc(icon_pt(mirrored, 16.5, 15.0), 4.0, -top, -3.0 * top, st) } else { c.arc(icon_pt(mirrored, 16.5, 15.0), 4.0, top, -top, st) }
-            c.line(icon_pt(mirrored, 16.5, 19.0), icon_pt(mirrored, 11.5, 19.0), st)
-        }
-        v.decorative()
+/// Gold when the part or mould can be exported. Otherwise grey, but a click still says why not.
+priv fn export_button(e: Editor, mut v: ui.View<Msg>) {
+    let ready = if e.mould.tab { e.mould.issue.is_none() } else { e.info.problem.is_none() }
+    let label = if e.exporting { "Exporting…" } else if e.mould.tab { "Export mould" } else { "Export STL" }
+    let look = poraui.Button { size: .Sm, radius: .Md, full_width: true, icon: .Some(.Download), pending: e.exporting, variant: if ready { .Primary } else { .Tertiary } }
+    v.col("go", ui.Box { w: .Fixed { pt: EXPORT_W } }) { mut v =>
+        poraui.button(mut v, if e.mould.tab { "export_mould" } else { "export" }, label, PORA, look, if e.mould.tab { Msg.ExportMould } else { Msg.Export })
     }
 }
-
-/// A spot in the arrow's 28 × 28 pt picture.
-priv fn icon_pt(mirrored: bool, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(if mirrored { ICON_W - x } else { x }, y) }
 
 /// The profile's name in the toolbar: click to rename (Enter applies, Escape cancels), with a
 /// mark when it has unsaved changes.
@@ -82,11 +62,11 @@ priv fn title(e: Editor, mut v: ui.View<Msg>) {
 priv fn tools_menu(mut v: ui.View<Msg>) {
     let window = ui.Size { w: v.width(), h: v.height() }
     let lines = [
-        MenuLine { label: "New profile", msg: Msg.Reset }
-        MenuLine { label: "Save as…", msg: Msg.SaveAs }
-        MenuLine { label: "Help", msg: Msg.ShowHelp }
+        MenuLine { label: "New profile", icon: .FilePlus, msg: Msg.Reset }
+        MenuLine { label: "Save as…", icon: .Copy, msg: Msg.SaveAs }
+        MenuLine { label: "Help", icon: .CircleHelp, msg: Msg.ShowHelp }
     ]
-    popup_menu(mut v, "tools_menu", window.w - 370.0, TOOLBAR_H - 6.0, window, 180.0, lines, Msg.ToolsMenu { open: false })
+    popup_menu(mut v, "tools_menu", window.w - 388.0, TOOLBAR_H - 6.0, window, 180.0, lines, Msg.ToolsMenu { open: false })
 }
 
 /// Help for the tab that is showing: a title and its lines.

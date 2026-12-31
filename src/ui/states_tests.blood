@@ -49,7 +49,7 @@ test "rarely used settings wait behind More settings" {
     let w = scene_for(s)
     let body = side_id().child("swirl").child("body")
     assert !shows(w, body.child("fade_b"))
-    press(mut w, mut s, body.child("more"))
+    press(mut w, mut s, act(body.child("more")))
     assert s.more
     redraw(mut w, s)
     assert shows(w, body.child("fade_b")) && shows(w, body.child("easing"))
@@ -104,7 +104,7 @@ test "a broken curve is explained on the drawing, marked, and blocks export" {
     assert shows(w, stage_id().child("banner")) && shows(w, stage_id().child("place"))
     s.apply(Msg.ShowTab { preview: true })
     w = scene_for(s)
-    let fix = stage3d_id().child("trouble").child("message").child("buttons").child("fix")
+    let fix = stage3d_id().child("trouble").child("message").child("buttons").child("fix").child("action")
     assert shows(w, fix)
     w.input_with(mut s, .Activate { id: fix }, draw, on)
     assert !s.view.tab
@@ -117,7 +117,7 @@ test "a problem with an effect leads to that effect" {
     s.apply(Msg.ToggleSection { section: .Hollow })
     assert s.info.problem.is_some()
     let w = scene_for(s)
-    let fix = stage_id().child("banner").child("box").child("fix")
+    let fix = stage_id().child("banner").child("box").child("fix").child("action")
     w.input_with(mut s, .Activate { id: fix }, draw, on)
     assert s.open == .Some(.Drainage)
     redraw(mut w, s)
@@ -131,7 +131,7 @@ test "a mould that can't be made says why once, and casting solid fixes it" {
     let w = scene_for(s)
     let buttons = stage3d_id().child("trouble").child("message").child("buttons")
     assert shows(w, buttons.child("fix")) && shows(w, buttons.child("where"))
-    w.input_with(mut s, .Activate { id: buttons.child("where") }, draw, on)
+    w.input_with(mut s, .Activate { id: act(buttons.child("where")) }, draw, on)
     assert !s.view.tab && s.trouble_place().is_some()
     s.apply(Msg.ShowMould)
     s.apply(Msg.CastSolid)
@@ -160,20 +160,20 @@ test "Home says which of its three kinds of empty it is" {
     let main = ui.key("root").child("main")
     let first = main.child("empty").child("message").child("buttons")
     assert shows(w, first.child("new")) && shows(w, first.child("defaults"))
-    w.input_with(mut none, .Activate { id: first.child("defaults") }, draw, on)
+    w.input_with(mut none, .Activate { id: act(first.child("defaults")) }, draw, on)
     assert none.pending == .AddDefaults
     // Nothing found: one button brings everything back.
     let s = home_with(["Vase"])
     s.apply(Msg.SearchText { text: "gym" })
     w = scene_for(s)
-    let clear = home_id("no_match").child("message").child("buttons").child("clear")
+    let clear = home_id("no_match").child("message").child("buttons").child("clear").child("action")
     w.input_with(mut s, .Activate { id: clear }, draw, on)
     assert s.home.search.is_empty() && s.home.visible().len() == 1
     // Not readable is not empty.
     s.home.problem = .Some("macOS didn't let Lathe read it.")
     s.home.entries.clear()
     w = scene_for(s)
-    let retry = main.child("problem").child("message").child("buttons").child("retry")
+    let retry = main.child("problem").child("message").child("buttons").child("retry").child("action")
     assert shows(w, retry) && !shows(w, main.child("empty"))
     w.input_with(mut s, .Activate { id: retry }, draw, on)
     assert s.pending == .LoadHome
@@ -196,7 +196,7 @@ test "a very long name stays on one line, and its card as tall as the others" {
     // The toolbar's buttons keep their place too.
     s.apply(Msg.OpenProfile { index: 1 })
     w = scene_for(s)
-    let export = rect(w, toolbar_id().child("export"))
+    let export = rect(w, export_id("export"))
     assert export.x + export.w <= WIN_W && export.w > 100.0
 }
 
@@ -206,7 +206,7 @@ test "Help opens from the menu and any tab, and closes" {
     s.apply(Msg.ShowHelp)
     assert s.dialog == .Help && !s.tools
     let w = scene_for(s)
-    let close = ui.key("root").child("help").child("center").child("panel").child("buttons").child("close")
+    let close = ui.key("root").child("help").child("place").child("panel").child("title").child("close").child("action")
     w.input_with(mut s, .Activate { id: close }, draw, on)
     assert s.dialog == .None
 }

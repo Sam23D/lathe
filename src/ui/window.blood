@@ -11,6 +11,7 @@ pub fn draw(e: Editor, mut v: ui.View<Msg>) {
         }
         if e.screen == .Home && e.home.menu is .Some(m) { home_menu(e, m, mut v) }
         if e.screen == .Editor && e.tools { tools_menu(mut v) }
+        tip_layer(e, mut v)
         if e.dialog == .Help { help_dialog(e, mut v) } else if e.dialog != .None { dialog(e, mut v) }
     }
 }

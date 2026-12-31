@@ -4,7 +4,7 @@ test "the drainage switch turns holes on and opens the section; the planter star
     let s = planter_editor()
     assert s.open != .Some(.Drainage)
     let w = scene_for(s)
-    press(mut w, mut s, side_id().child("drain").child("head").child("right").child("switch").child("on").child("action"))
+    press(mut w, mut s, side_id().child("drain").child("head").child("right").child("on").child("action"))
     assert s.profile.drainage.enabled
     assert s.open == .Some(.Drainage)
     assert s.info.problem.is_none()
@@ -20,7 +20,7 @@ test "layout, chamfer and sliders change the holes; ring controls only show for 
     let w = scene_for(s)
     let body = side_id().child("drain").child("body")
     assert w.rect_of(body.child("hcount")).is_none()
-    press(mut w, mut s, body.child("layout").child("both"))
+    press(mut w, mut s, choice(body.child("layout"), 2))
     assert s.profile.drainage.layout == .CentreRing
     redraw(mut w, s)
     assert w.rect_of(body.child("hcount")).is_some()
@@ -55,7 +55,7 @@ test "holes that don't fit are explained in the section and block export" {
 test "the pattern switch in the sidebar turns the pattern on" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    let id = side_id().child("pattern").child("head").child("right").child("switch").child("on").child("action")
+    let id = side_id().child("pattern").child("head").child("right").child("on").child("action")
     press(mut w, mut s, id)
     assert s.profile.pattern.enabled
 }
@@ -68,18 +68,18 @@ test "clicking an effect's name shows and hides its controls without turning it 
     assert s.open == .Some(.Pattern)
     assert !s.profile.pattern.enabled
     redraw(mut w, s)
-    assert w.control(side_id().child("pattern").child("body").child("pshape").child("diamonds")).is_some()
+    assert w.rect_of(choice(side_id().child("pattern").child("body").child("pshape"), 0)).is_some()
     press(mut w, mut s, title)
     assert s.open != .Some(.Pattern)
     assert !s.profile.pattern.enabled
     redraw(mut w, s)
-    assert w.control(side_id().child("pattern").child("body").child("pshape").child("diamonds")).is_none()
+    assert w.rect_of(choice(side_id().child("pattern").child("body").child("pshape"), 0)).is_none()
 }
 
 test "only the switch turns an effect on or off" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    let sw = side_id().child("swirl").child("head").child("right").child("switch").child("on").child("action")
+    let sw = side_id().child("swirl").child("head").child("right").child("on").child("action")
     press(mut w, mut s, sw)
     assert s.profile.swirl.enabled
     // Turning it on shows the controls.
@@ -107,17 +107,17 @@ test "the Hollow section: switch, rim, following creases, and why a shape can't 
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
     let solid_volume = s.info.volume_mm3
-    press(mut w, mut s, side_id().child("hollow").child("head").child("right").child("switch").child("on").child("action"))
+    press(mut w, mut s, side_id().child("hollow").child("head").child("right").child("on").child("action"))
     assert s.profile.hollow.enabled && s.open == .Some(.Hollow)
     assert s.info.problem.is_none() && s.info.volume_mm3 < 0.5 * solid_volume
     redraw(mut w, s)
     let body = side_id().child("hollow").child("body")
-    press(mut w, mut s, body.child("rim").child("rounded"))
+    press(mut w, mut s, choice(body.child("rim"), 1))
     assert s.profile.hollow.rim == .Rounded
     // The creases switch only shows with a swirl.
     redraw(mut w, s)
     assert w.rect_of(body.child("follow")).is_none()
-    press(mut w, mut s, side_id().child("swirl").child("head").child("right").child("switch").child("on").child("action"))
+    press(mut w, mut s, side_id().child("swirl").child("head").child("right").child("on").child("action"))
     // That opened the swirl instead: go back.
     assert s.open == .Some(.Swirl)
     s.apply(Msg.ToggleSection { section: .Hollow })
@@ -144,11 +144,11 @@ test "drainage holes work on a hollowed vase" {
 test "the Wavy rim section: switch, shape, sliders, the height that fits, and following a swirl" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    press(mut w, mut s, side_id().child("waves").child("head").child("right").child("switch").child("on").child("action"))
+    press(mut w, mut s, side_id().child("waves").child("head").child("right").child("on").child("action"))
     assert s.profile.waves.enabled && s.open == .Some(.Waves) && s.info.problem.is_none()
     redraw(mut w, s)
     let body = side_id().child("waves").child("body")
-    press(mut w, mut s, body.child("wshape").child("pointed"))
+    press(mut w, mut s, choice(body.child("wshape"), 2))
     assert s.profile.waves.shape == .Pointed
     s.apply(Msg.SetNum { num: .WaveCount, value: 11.6 })
     s.apply(Msg.SetNum { num: .WaveReach, value: 10.0 })
@@ -175,12 +175,12 @@ test "a part without a top edge says so in the Wavy rim section and blocks expor
 test "the Sway section: switch, kinds with their own sliders, the distance that fits, and tipping over" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    press(mut w, mut s, side_id().child("sway").child("head").child("right").child("switch").child("on").child("action"))
+    press(mut w, mut s, side_id().child("sway").child("head").child("right").child("on").child("action"))
     assert s.profile.sway.enabled && s.open == .Some(.Sway) && s.info.problem.is_none()
     let body = side_id().child("sway").child("body")
     w = scene_for(s)
     assert w.rect_of(body.child("sbends")).is_some() && w.rect_of(body.child("sturns")).is_none()
-    press(mut w, mut s, body.child("kind").child("corkscrew"))
+    press(mut w, mut s, choice(body.child("kind"), 2))
     assert s.profile.sway.kind == .Corkscrew
     w = scene_for(s)
     assert w.rect_of(body.child("sbends")).is_none() && w.rect_of(body.child("sturns")).is_some()
@@ -201,14 +201,14 @@ test "scales show a direction instead of gaps, edges and invert; each shape star
     let body = side_id().child("pattern").child("body")
     let w = scene_for(s)
     assert w.rect_of(body.child("tips")).is_none() && w.rect_of(body.child("edge")).is_some()
-    press(mut w, mut s, body.child("pshape").child("bricks"))
+    press(mut w, mut s, choice(body.child("pshape"), 2))
     assert s.profile.pattern.shape == .Bricks && s.profile.pattern.ratio == 0.5
     w = scene_for(s)
-    press(mut w, mut s, body.child("pshape").child("scales"))
+    press(mut w, mut s, choice(body.child("pshape"), 3))
     assert s.profile.pattern.shape == .Scales && s.profile.pattern.ratio == 1.0
     w = scene_for(s)
     for key in ["edge", "l_gap", "l_edge"] { assert w.rect_of(body.child(key)).is_none() }
-    assert w.rect_of(body.child("relief").child("invert")).is_none()
+    assert w.rect_of(body.child("invert")).is_none()
     press(mut w, mut s, body.child("tips").child("action"))
     assert s.profile.pattern.tips_up && s.info.problem.is_none()
 }

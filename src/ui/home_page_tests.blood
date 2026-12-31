@@ -49,7 +49,7 @@ test "a real right-click on a card opens its menu at the pointer" {
         assert std.f32.abs(m.x - x) < 1.0 && std.f32.abs(m.y - y) < 1.0
         redraw(mut w, s)
         // The menu is drawn and its first item opens the profile.
-        w.input_with(mut s, .Activate { id: ui.key("root").child("home_menu").child("place").child("menu").child("item_0") }, draw, on)
+        w.input_with(mut s, .Activate { id: ui.key("root").child("home_menu").child("place").child("menu").child("item_0").child("action") }, draw, on)
         assert s.screen == .Editor
         assert s.file == "Bowl"
     }

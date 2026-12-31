@@ -11,7 +11,7 @@ test "View from below looks up at the base and toggles back" {
     assert s.from_below()
     assert s.view.orbit.pitch == BELOW_PITCH
     let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: stage3d_id().child("controls").child("bar").child("below") }, draw, on)
+    w.input_with(mut s, .Activate { id: stage3d_id().child("controls").child("bar").child("below").child("action") }, draw, on)
     assert !s.from_below()
     assert s.view.orbit.pitch == Orbit {}.pitch
 }

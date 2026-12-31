@@ -8,30 +8,22 @@ priv fn dialog(e: Editor, mut v: ui.View<Msg>) {
         Dialog.SaveAs { text } => ("Save as", "Saves a copy of \"${e.profile.name}\" under a new name.", Option.Some(text.clone()), "Save", false)
         Dialog.Rename { text, .. } => ("Rename profile", "", Option.Some(text.clone()), "Rename", false)
         Dialog.ConfirmDelete { name, .. } => ("Move to ${trash_name()}?", "\"$name\" will be moved to the ${trash_name()}. You can put it back from ${if std.os.windows() { "there" } else { "Finder" }}.", Option.None<str>, "Move to ${trash_name()}", true)
-        Dialog.Unsaved { .. } => ("Save changes to \"${e.profile.name}\"?", "Your changes will be lost if you don't save them.", Option.None<str>, "Save", false)
+        Dialog.Unsaved { .. } => ("Save your changes?", "Changes to \"${e.profile.name}\" will be lost if you don't save them.", Option.None<str>, "Save", false)
         Dialog.Help => ("", "", Option.None<str>, "", false)
         Dialog.None => ("", "", Option.None<str>, "", false)
     }
-    over_layer(mut v, "dialog", rgba(HP_BLACK, 0.6), Msg.DialogCancel) { mut v =>
-        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.col("panel", ui.Box { w: .Fixed { pt: 400.0 }, gap: 12.0, style: panel_st(mut v, 10.0, 20.0, 24.0) }) { mut v =>
-                v.key(.Escape, ui.Mods {}, Msg.DialogCancel)
-                if field.is_none() { v.key(.Enter, ui.Mods {}, Msg.DialogConfirm) }
-                v.text("title", title, text_st(mut v, 15.0, true, HP_TEXT))
-                if !hint.is_empty() { v.text("hint", hint, label_st(mut v)) }
-                if field is .Some(text) {
-                    let st = field_st(mut v, 13.0, false, HP_GOLD, .Left)
-                    v.field("name", "Name", text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 30.0 }, style: st }) { move s => Msg.DialogText { text: s } }
-                    v.on_key(.Enter, ui.Mods {}, Msg.DialogConfirm)
-                    v.on_key(.Escape, ui.Mods {}, Msg.DialogCancel)
-                }
-                v.row("buttons", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-                    if e.dialog is .Unsaved { .. } { v.button_styled("discard", "Don't save", btn(mut v, .Quiet), Msg.DialogDiscard) }
-                    v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
-                    v.button_styled("cancel", "Cancel", btn(mut v, .Quiet), Msg.DialogCancel)
-                    v.button_styled("confirm", primary, if danger { danger_btn(mut v) } else { btn(mut v, .Primary) }, Msg.DialogConfirm)
-                }
-            }
+    let panel = poraui.Panel { width: 420.0, padding: 20.0, close_button: false }
+    poraui.modal(mut v, "dialog", title, PORA, panel, Msg.DialogCancel) { mut v =>
+        v.key(.Enter, ui.Mods {}, Msg.DialogConfirm)
+        if !hint.is_empty() { poraui.text(mut v, "hint", hint, PORA, poraui.Text { muted: true, width: .Fill }) }
+        if field is .Some(text) {
+            poraui.input(mut v, "name", "Name", text, PORA, poraui.Input {}) { move s => Msg.DialogText { text: s } }
+        }
+        v.row("buttons", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            if e.dialog is .Unsaved { .. } { action(mut v, "discard", "Don't save", .Ghost, Msg.DialogDiscard) }
+            v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
+            action(mut v, "cancel", "Cancel", .Tertiary, Msg.DialogCancel)
+            action(mut v, "confirm", primary, if danger { .Danger } else { .Primary }, Msg.DialogConfirm)
         }
     }
 }
@@ -39,18 +31,8 @@ priv fn dialog(e: Editor, mut v: ui.View<Msg>) {
 /// How to use the tab that is showing. Enter, Escape or a click outside closes it.
 priv fn help_dialog(e: Editor, mut v: ui.View<Msg>) {
     let (title, lines) = help_for(e)
-    over_layer(mut v, "help", rgba(HP_BLACK, 0.6), Msg.DialogCancel) { mut v =>
-        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.col("panel", ui.Box { w: .Fixed { pt: 440.0 }, gap: 10.0, style: panel_st(mut v, 10.0, 20.0, 24.0) }) { mut v =>
-                v.key(.Escape, ui.Mods {}, Msg.DialogCancel)
-                v.key(.Enter, ui.Mods {}, Msg.DialogCancel)
-                v.text("title", title, text_st(mut v, 15.0, true, HP_TEXT))
-                for i in 0..lines.len() { v.text("line$i", lines[i], text_st(mut v, 13.0, false, HP_MUTED)) }
-                v.row("buttons", ui.Box { w: .Fill }) { mut v =>
-                    v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
-                    v.button_styled("close", "Close", btn(mut v, .Primary), Msg.DialogCancel)
-                }
-            }
-        }
+    poraui.modal(mut v, "help", title, PORA, poraui.Panel { padding: 20.0, gap: 10.0 }, Msg.DialogCancel) { mut v =>
+        v.key(.Enter, ui.Mods {}, Msg.DialogCancel)
+        for i in 0..lines.len() { poraui.text(mut v, "line$i", lines[i], PORA, poraui.Text { muted: true, width: .Fill }) }
     }
 }

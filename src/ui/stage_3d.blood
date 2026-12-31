@@ -22,17 +22,17 @@ priv fn stage_3d(e: Editor, a: Area, mut v: ui.View<Msg>) {
         }
         if shown {
             stage_controls(mut v) { mut v =>
-                v.button_styled("reset_view", "Reset view", float_btn(mut v), Msg.ResetView)
-                v.button_styled("below", if e.from_below() { "From above" } else { "From below" }, float_btn(mut v), Msg.ViewBelow)
+                icon_action(mut v, "reset_view", "Reset view", .RotateCcw, .Ghost, Msg.ResetView)
+                icon_action(mut v, "below", if e.from_below() { "From above" } else { "From below" }, if e.from_below() { .ChevronDown } else { .ChevronUp }, .Ghost, Msg.ViewBelow)
             }
             if !e.mould.tab && e.trouble() is .Some(t) { banner(t, mut v) }
         } else if (if e.mould.tab { e.mould_trouble() } else { e.trouble() }) is .Some(t) {
             let title = if e.mould.tab { "This can't be cast yet" } else { "No solid to show yet" }
             let where = e.mould.tab && e.info.problem.is_none() && e.trouble_place().is_some()
             v.col("trouble", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                message(mut v, title, t.text, true) { mut v =>
-                    if t.fix is .Some(f) { v.button_styled("fix", f.label, btn(mut v, .Primary), f.msg.clone()) }
-                    if where { v.button_styled("where", "Show me where", btn(mut v, .Outline), Msg.ShowTab { preview: false }) }
+                message(mut v, title, t.text, .TriangleAlert, true) { mut v =>
+                    if t.fix is .Some(f) { action(mut v, "fix", f.label, .Primary, f.msg) }
+                    if where { action(mut v, "where", "Show me where", .Tertiary, Msg.ShowTab { preview: false }) }
                 }
             }
         }

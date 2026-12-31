@@ -27,6 +27,8 @@ pub struct Editor {
     pub keep: bool = true
     /// The toolbar's ••• menu is open.
     pub tools: bool = false
+    /// The icon the pointer rests on.
+    pub tip: Tip = Tip {}
     /// The slider being dragged.
     pub slide: Option<Slide> = .None
     /// The value being typed, if any.

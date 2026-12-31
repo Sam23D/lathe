@@ -192,3 +192,13 @@ priv fn random_handle(mut t: std.Tape) -> f64 { t.int_span(-150, 150).to_f64() /
 
 priv const TILE_SHAPES: [PatternShape; 3] = [PatternShape.Diamonds, PatternShape.Hexagons, PatternShape.Bricks]
 priv const PATTERN_SHAPES: [PatternShape; 4] = [PatternShape.Diamonds, PatternShape.Hexagons, PatternShape.Bricks, PatternShape.Scales]
+
+/// The clickable part of a PoraUI button or menu line.
+priv fn act(id: ui.Id) -> ui.Id { id.child("action") }
+
+/// The `i`th choice in a card's row of choices.
+priv fn choice(row: ui.Id, i: u64) -> ui.Id { row.child("tabs").child("items").index(i) }
+
+priv fn toolbar_tab(i: u64) -> ui.Id { choice(toolbar_id(), i) }
+
+priv fn export_id(name: str) -> ui.Id { act(toolbar_id().child("go").child(name)) }

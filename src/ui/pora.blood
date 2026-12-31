@@ -1,0 +1,97 @@
+/// PoraUI's controls as Lathe uses them: its palette, sizes, and what they send.
+namespace lathe
+
+priv fn pora_ink(hex: u32) -> poraui.core.RgbaColor { poraui.core.rgba32(hex * 256 + 255) }
+
+/// Lathe's palette in PoraUI's slots.
+priv fn pora_theme() -> poraui.theme.Theme {
+    poraui.theme.ThemeDocument {
+        appearance: .Dark, preset: .Amber
+        background: .Some(pora_ink(HP_BLACK)), foreground: .Some(pora_ink(HP_TEXT)), muted: .Some(pora_ink(HP_MUTED))
+        surface: .Some(pora_ink(HP_BROWN)), surface_foreground: .Some(pora_ink(HP_TEXT))
+        overlay: .Some(pora_ink(HP_BROWN)), overlay_foreground: .Some(pora_ink(HP_TEXT))
+        segment: .Some(pora_ink(HP_GOLD)), segment_foreground: .Some(pora_ink(HP_BLACK))
+        default: .Some(pora_ink(HP_RAISED)), default_foreground: .Some(pora_ink(HP_TEXT)), fill: .Some(pora_ink(HP_CANVAS))
+        accent: .Some(pora_ink(HP_GOLD)), accent_foreground: .Some(pora_ink(HP_BLACK))
+        danger: .Some(pora_ink(HP_ERROR)), danger_foreground: .Some(pora_ink(HP_BLACK))
+        field: .Some(pora_ink(HP_CANVAS)), field_foreground: .Some(pora_ink(HP_TEXT))
+        border: .Some(pora_ink(HP_LINE)), separator: .Some(pora_ink(HP_LINE)), focus: .Some(pora_ink(HP_LIGHT_GOLD))
+        font_sm: .Some(13.0), font_xs: .Some(12.0)
+    }.resolve()
+}
+
+pub const PORA: poraui.theme.Theme = pora_theme()
+
+/// A button with a label. Gold (`.Primary`) is for the main one only.
+priv fn action(mut v: ui.View<Msg>, key: str, label: str, variant: poraui.core.Variant, msg: Msg) {
+    poraui.button(mut v, key, label, PORA, poraui.Button { size: .Sm, variant, radius: .Md }, msg.clone())
+}
+
+/// The same with an icon in front.
+priv fn icon_action(mut v: ui.View<Msg>, key: str, label: str, icon: poraui.theme.IconName, variant: poraui.core.Variant, msg: Msg) {
+    poraui.button(mut v, key, label, PORA, poraui.Button { size: .Sm, variant, radius: .Md, icon: .Some(icon) }, msg.clone())
+}
+
+/// A button that is only an icon: `label` shows when the pointer rests on it.
+priv fn icon_button(e: Editor, mut v: ui.View<Msg>, key: str, label: str, icon: poraui.theme.IconName, ready: bool, msg: Msg) {
+    let look = poraui.Button { size: .Sm, variant: .Ghost, radius: .Md, icon: .Some(icon), icon_only: true, disabled: !ready }
+    let here = e.tip.text == label
+    poraui.button_with_target(mut v, key, label, PORA, look, msg.clone()) { mut v =>
+        poraui.hover_target(mut v, here) { ev =>
+            match ev {
+                poraui.HoverEvent.Enter { rect } => Msg.TipEnter { text: label.clone(), x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+                poraui.HoverEvent.Leave => Msg.TipLeave
+            }
+        }
+    }
+}
+
+/// The label of the icon the pointer rests on.
+priv fn tip_layer(e: Editor, mut v: ui.View<Msg>) {
+    let t = e.tip
+    if !t.shown { return }
+    poraui.tooltip(mut v, "tip", t.text, PORA, poraui.Popover { anchor: ui.Rect { x: t.x, y: t.y, w: t.w, h: t.h }, placement: .Bottom }, Msg.TipLeave)
+}
+
+/// One of a few choices: its name, whether it is the current one, and what picking it does.
+priv struct Pick {
+    label: str
+    on: bool
+    msg: Msg
+}
+
+priv fn pick(label: str, on: bool, move msg: Msg) -> Pick { Pick { label: label.clone(), on, msg } }
+
+/// Choices side by side, each `width` wide (0: as wide as its name). Arrow keys move between them.
+priv fn pick_strip(mut v: ui.View<Msg>, key: str, picks: [Pick], width: f32) {
+    let items: Vec<poraui.Item> = []
+    let active: u64 = 0
+    for i in 0..picks.len() {
+        items.push(poraui.Item { key: "$i", label: picks[i].label.clone() })
+        if picks[i].on { active = i }
+    }
+    poraui.tabs(mut v, key, items, active, PORA, poraui.Tabs { size: .Sm, item_width: width }) { n =>
+        let msg = picks[n.index].msg.clone()
+        if n.from_key { Msg.Rove { then: [msg], target: n.target } } else { msg }
+    }
+}
+
+/// Choices as wide as their card, with a name in front if they need one.
+priv fn choices(mut v: ui.View<Msg>, key: str, name: str, picks: [Pick]) {
+    let room = SIDE_W - 2.0 * CARD_PAD - 8.0 - (if name.is_empty() { 0.0 } else { LABEL_W + COL_GAP })
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: COL_GAP }) { mut v =>
+        if !name.is_empty() { v.text_box("l", name, .Fixed { pt: LABEL_W }, .Fixed { pt: 16.0 }, label_st(mut v)) }
+        pick_strip(mut v, "tabs", picks, room / picks.len().to_f32())
+    }
+}
+
+/// An on/off setting with its name.
+priv fn switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, msg: Msg) {
+    poraui.switch(mut v, key, label, on, PORA, poraui.Choice { size: .Sm }, msg.clone())
+}
+
+/// A small icon that says nothing by itself.
+priv fn glyph(mut v: ui.View<Msg>, key: str, icon: poraui.theme.IconName, size: f32, hex: u32) {
+    poraui.pora_icon(mut v, key, icon, size, pora_ink(hex), "")
+    v.decorative()
+}

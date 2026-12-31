@@ -8,15 +8,15 @@ test "the Mould tab's controls: kind, box, shells and typed sizes" {
     let body = side_id().child("mould").child("body")
     let w = scene_for(s)
     assert w.rect_of(body.child("box")).is_some() && w.rect_of(body.child("shells")).is_none()
-    press(mut w, mut s, body.child("box").child("following"))
+    press(mut w, mut s, choice(body.child("box"), 1))
     assert s.profile.mould.box_shape == .Following
     assert s.mould.facts is .Some(f) && f.pieces.len() == 3
     w = scene_for(s)
-    press(mut w, mut s, body.child("mkind").child("stiff"))
+    press(mut w, mut s, choice(body.child("mkind"), 0))
     assert s.profile.mould.kind == .Stiff
     w = scene_for(s)
     assert w.rect_of(body.child("box")).is_none()
-    press(mut w, mut s, body.child("shells").child("four"))
+    press(mut w, mut s, choice(body.child("shells"), 2))
     assert s.mould.facts is .Some(f) && f.pieces.len() == 5
     w = scene_for(s)
     press(mut w, mut s, field_id(.Num { num: .CoreTaper }))
@@ -24,6 +24,6 @@ test "the Mould tab's controls: kind, box, shells and typed sizes" {
     s.apply(Msg.CommitEdit)
     assert s.profile.mould.taper_deg == 1.5
     w = scene_for(s)
-    press(mut w, mut s, ui.key("root").child("main").child("toolbar").child("export_mould"))
+    press(mut w, mut s, export_id("export_mould"))
     assert s.pending == .ExportMould
 }

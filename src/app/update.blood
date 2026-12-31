@@ -1,15 +1,22 @@
 /// Applies one message to the editor.
 namespace lathe
 
-priv const MIN_STEPS: u64 = 16
-priv const MAX_STEPS: u64 = 512
+pub const MIN_STEPS: u64 = 16
+pub const MAX_STEPS: u64 = 512
 
 /// Update for `ui`: apply the message. File work is left in `pending` for `jobs.blood`.
 pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if msg is .Rove { then, target } {
+        let c = cmds
+        for m in then { c = on(mut e, m.clone(), move c) }
+        c.focus(target)
+        return move c
+    }
     let had_name_box = e.dialog.has_name_box()
     let edited: Option<Field> = if msg is .BeginEdit { field } { .Some(field) } else { .None }
     let pressed: Option<Num> = if msg is .SlideStart { num, .. } { .Some(num) } else { .None }
     let quit_in: Option<i64> = if msg is .QuitIn { ms } { .Some(ms) } else { .None }
+    let rests = msg is .TipEnter { .. }
     e.apply(msg)
     let c = cmds
     e.home.schedule(mut c)
@@ -23,6 +30,7 @@ pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         // Wait for edits (slider drags) to settle before the expensive full build.
         c.after(std.time.millis(REFINE_DELAY_MS), Msg.Refine { gen: e.view.gen })
     }
+    if rests { c.after(std.time.millis(TIP_DELAY_MS), Msg.TipShow { gen: e.tip.gen }) }
     if quit_in is .Some(ms) { c.after(std.time.millis(ms), Msg.Quit) }
     move c
 }
@@ -45,6 +53,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         }
         _ => {}
     }
+    if e.apply_tip(msg) { return }
     let is_refine = match msg {
         Msg.Refine { .. } => true
         _ => false
@@ -77,6 +86,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         _ => false
     }
     if !keeps_menu { e.tools = false }
+    if !keeps_menu || msg is .ToolsMenu { .. } { e.tip = Tip { gen: e.tip.gen + 1 } }
     let is_timer = match msg {
         Msg.Refine { .. } => true
         Msg.ExportPoll => true
@@ -244,6 +254,11 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetShells { count } => e.profile.mould.shells = count
         Msg.SetChamfer { on } => e.profile.drainage.chamfer = on
         Msg.ViewBelow => e.view.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
+        // Handled above and in `on`.
+        Msg.TipEnter { .. } => {}
+        Msg.TipLeave => {}
+        Msg.TipShow { .. } => {}
+        Msg.Rove { .. } => {}
         Msg.Quit => {}
         Msg.QuitIn { .. } => {}
         Msg.ExportPoll => e.pending = .ExportPoll

@@ -1,0 +1,37 @@
+/// The label that appears when the pointer rests on an icon.
+namespace lathe
+
+/// How long the pointer must rest.
+pub const TIP_DELAY_MS: i64 = 500
+
+@derive(Eq, Show)
+pub struct Tip {
+    pub text: str = ""
+    /// The icon's place in the window.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+    pub shown: bool = false
+    /// Tells the latest rest from earlier ones.
+    pub gen: u64 = 0
+}
+
+/// Handles the messages about labels; false for all others, which hide the label.
+pub fn Editor.apply_tip(mut e: Editor, msg: Msg) -> bool {
+    match msg {
+        Msg.TipEnter { text, x, y, w, h } => {
+            e.tip = Tip { text: text.clone(), x, y, w, h, gen: e.tip.gen + 1 }
+            true
+        }
+        Msg.TipLeave => {
+            e.tip = Tip { gen: e.tip.gen + 1 }
+            true
+        }
+        Msg.TipShow { gen } => {
+            if gen == e.tip.gen && !e.tip.text.is_empty() { e.tip.shown = true }
+            true
+        }
+        _ => false
+    }
+}

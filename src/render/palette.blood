@@ -18,6 +18,8 @@ pub const HP_MUTED: u32 = 0xbfae99
 pub const HP_CANVAS: u32 = 0x1a1512
 /// Quiet lines between panels: between brown and taupe.
 pub const HP_LINE: u32 = 0x4a3f37
+/// Raised controls on brown: quiet buttons and hovered lines.
+pub const HP_RAISED: u32 = 0x54483f
 /// Errors and the Delete item: a warm red that sits with the gold.
 pub const HP_ERROR: u32 = 0xe8735a
 

@@ -1,4 +1,4 @@
-/// Switch, slider and value box.
+/// Slider and value box.
 namespace lathe
 
 /// The text box for a value (or the profile's name) being typed.
@@ -9,63 +9,20 @@ priv fn typing_box(mut v: ui.View<Msg>, label: str, text: str, move spec: ui.Fie
     v.on_key(.Escape, ui.Mods {}, Msg.CancelEdit)
 }
 
-priv const TRACK_W: f32 = 36.0
-priv const TRACK_H: f32 = 20.0
-priv const KNOB: f32 = 16.0
-
-/// On/off switch: the whole row (label and track) is one button, like `ui.kit.switch`, but
-/// drawn in the palette: gold track when on, taupe when off.
-pub fn switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, msg: Msg) {
-    let t = palette()
-    v.stack(key, ui.Box { w: .Fill, h: if label.is_empty() { .Fill } else { .Fixed { pt: 30.0 } } }) { mut v =>
-        let action_st = v.style(ui.Style {
-            pad: ui.Insets { left: 0.0, top: 7.0, right: TRACK_W + 16.0, bottom: 7.0, specified: true }
-            bg: .Some(ui.Color.clear())
-            color: .Some(rgb(HP_MUTED))
-            font: ui.Font.sized(12.0, 0u8)
-            text_align: .Some(.Left)
-        })
-        v.button_box("action", label, .Fill, .Fill, action_st, msg.clone())
-        v.describe_switch(checked)
-        v.row("overlay", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
-            v.decorative()
-            v.spacer("lead", .Fill, .Fill)
-            let track_st = v.style(ui.Style {
-                corners: .Capsule
-                bg: .Some(if checked { t.accent } else { rgba(HP_TAUPE, 0.55) })
-                pad: ui.Insets {
-                    left: if checked { TRACK_W - KNOB - 2.0 } else { 2.0 }
-                    top: (TRACK_H - KNOB) / 2.0
-                    right: 0.0
-                    bottom: 0.0
-                    specified: true
-                }
-            })
-            v.col("track", ui.Box { w: .Fixed { pt: TRACK_W }, h: .Fixed { pt: TRACK_H }, style: track_st }) { mut v =>
-                let knob_st = v.style(ui.Style {
-                    corners: .Capsule
-                    bg: .Some(if checked { rgb(HP_BLACK) } else { t.text })
-                    shadow_blur: 2.0
-                    shadow_dy: 0.5
-                    shadow_alpha: 0.3
-                })
-                v.col("thumb", ui.Box { w: .Fixed { pt: KNOB }, h: .Fixed { pt: KNOB }, style: knob_st }) { mut _v => }
-            }
-        }
-    }
-}
-
 /// A setting's row: its name, the slider and the value fill a card's width.
 priv const LABEL_W: f32 = 94.0
 priv const VALUE_W: f32 = 64.0
 priv const COL_GAP: f32 = 8.0
 priv const SLIDER_W: f32 = SIDE_W - 2.0 * CARD_PAD - LABEL_W - VALUE_W - 2.0 * COL_GAP
-priv const ROW_GAP: f32 = 5.0
+priv const ROW_GAP: f32 = 4.0
 priv const SLIDER_H: f32 = 24.0
-priv const THUMB: f32 = 14.0
-priv const RAIL_H: f32 = 4.0
+/// A pill inside the rail.
+priv const THUMB: f32 = 20.0
+priv const THUMB_H_PT: f32 = 12.0
+priv const RAIL_H: f32 = 12.0
 
-/// A setting's slider in the palette (gold fill, light thumb), with `ui.kit`'s value maths and controls:
+/// A setting's slider, drawn like PoraUI's. That one can't be dragged finely or say when a drag
+/// starts and ends, which undo needs. The value maths is `ui.kit`'s:
 /// drag anywhere on it (`dragging` while it is), with Shift for fine changes; arrow keys step, Page Up/Down step by ten, Home/End jump to the ends.
 pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32, dragging: bool) {
     let t = palette()
@@ -78,13 +35,13 @@ pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32, dragging: boo
     v.stack("bar", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
         let rail_place = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: (SLIDER_H - RAIL_H) / 2.0, right: 0.0, bottom: 0.0, specified: true } })
         v.col("rail_place", ui.Box { w: .Fill, h: .Fill, style: rail_place }) { mut v =>
-            let rail_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgba(HP_TAUPE, 0.55)) })
+            let rail_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(HP_RAISED)) })
             v.stack("rail", ui.Box { w: .Fill, h: .Fixed { pt: RAIL_H }, style: rail_st }) { mut v =>
                 let fill_st = v.style(ui.Style { corners: .Capsule, bg: .Some(t.accent) })
                 v.col("fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fill, style: fill_st }) { mut _v => }
             }
         }
-        let thumb_place = v.style(ui.Style { pad: ui.Insets { left: thumb_x, top: (SLIDER_H - THUMB) / 2.0, right: 0.0, bottom: 0.0, specified: true } })
+        let thumb_place = v.style(ui.Style { pad: ui.Insets { left: thumb_x, top: (SLIDER_H - THUMB_H_PT) / 2.0, right: 0.0, bottom: 0.0, specified: true } })
         v.col("thumb_place", ui.Box { w: .Fill, h: .Fill, style: thumb_place }) { mut v =>
             let thumb_st = v.style(ui.Style {
                 corners: .Capsule
@@ -95,7 +52,7 @@ pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32, dragging: boo
                 shadow_dy: 1.0
                 shadow_alpha: 0.35
             })
-            v.col("thumb", ui.Box { w: .Fixed { pt: THUMB }, h: .Fixed { pt: THUMB }, style: thumb_st }) { mut _v => }
+            v.col("thumb", ui.Box { w: .Fixed { pt: THUMB }, h: .Fixed { pt: THUMB_H_PT }, style: thumb_st }) { mut _v => }
         }
         // The control itself, on top: a clear button that owns drags and keys.
         let action_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })

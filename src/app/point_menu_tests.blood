@@ -160,7 +160,7 @@ test "a real right-click opens the menu and clicking an item adds the point" {
         assert s.profile.anchors.len() == 5
         // A right-click must not start a drag or add anything by itself.
         assert s.drag.is_none()
-        let first = ui.key("root").child("main").child("body").child("stage").child("context").child("place").child("menu").child("item_0")
+        let first = ui.key("root").child("main").child("body").child("stage").child("context").child("place").child("menu").child("item_0").child("action")
         w.input_with(mut s, .Activate { id: first }, draw, on)
         assert s.profile.anchors.len() == 6
         assert s.menu.is_none()

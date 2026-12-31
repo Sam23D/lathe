@@ -71,5 +71,6 @@ blood build -o lathe
 
 ## License
 
-[MIT](LICENSE), provided as is. The downloads also contain parts of Blood, and on Windows
-Microsoft's C runtime; their licences are in the app's `Licenses` folder.
+[MIT](LICENSE), provided as is. The interface uses [PoraUI](https://github.com/Porabuild/PoraUI)
+(Apache 2.0). The downloads also contain parts of Blood, and on Windows Microsoft's C runtime. All
+their licences are in the app's `Licenses` folder.

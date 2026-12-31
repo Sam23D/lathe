@@ -18,7 +18,7 @@ src/
 native/         file access and system dialogs: files.c and appkit.m (macOS), windows.c
 examples/       profiles to try
 docs/           the guide and the showcase video
-assets/         the app icon, drawn by tools/make-icon.swift
+assets/         the app icon, drawn by tools/make-icon.swift, and the licences of included code
 tools/          the Clang wrapper, layer check, release build, icon and showcase video
 ```
 
@@ -82,6 +82,22 @@ in `package.blood`).
 - Text whose length isn't known goes in `one_line`, which cuts it off with "…".
 - Gold is for what is selected and the one main button.
 - Positions on the drawing are for the smallest window; `Area` (`ui/stage.blood`) converts them.
+
+## Controls
+
+Buttons, tabs, switches, dialogs, tooltips, alerts and icons are
+[PoraUI](https://github.com/Porabuild/PoraUI)'s, pinned to a tag in `package.blood`. Use them through
+`ui/pora.blood`, which sets Lathe's colours and sizes. After changing the tag, run `blood pkg lock`
+and copy its `LICENSE` and `NOTICE` to `assets/licenses/`, which the releases include.
+
+Ours, on purpose:
+
+- **Sliders** (`ui/controls.blood`): PoraUI's can't be dragged finely with Shift, or say when a drag
+  starts and ends, which undo needs.
+- **Popup menus** (`ui/overlay.blood`): PoraUI's belong to a button; these open at the pointer.
+- **Number boxes**, the drawing and the 3D view.
+
+A PoraUI button's clickable part is its child `action`: tests find it with `act(id)`.
 
 ## Ovals
 

@@ -1,0 +1,38 @@
+namespace lathe
+
+priv fn rest_on(text: str) -> Msg { Msg.TipEnter { text: text.clone(), x: 10.0, y: 10.0, w: 32.0, h: 32.0 } }
+
+test "a label shows after a rest, and goes when the pointer leaves or something is done" {
+    let e = editor()
+    let c = on(mut e, rest_on("Undo"), ui.Cmds.new<Msg>())
+    assert schedules(mut c, Msg.TipShow { gen: 1 })
+    assert !e.tip.shown
+    e.apply(Msg.TipShow { gen: 1 })
+    assert e.tip.shown
+    e.apply(Msg.TipLeave)
+    assert !e.tip.shown
+    // Too late: the pointer is on another icon by now.
+    e.apply(rest_on("Undo"))
+    let old = e.tip.gen
+    e.apply(rest_on("Redo"))
+    e.apply(Msg.TipShow { gen: old })
+    assert !e.tip.shown
+    e.apply(Msg.TipShow { gen: e.tip.gen })
+    assert e.tip.shown && e.tip.text == "Redo"
+    e.apply(Msg.StepsUp)
+    assert !e.tip.shown
+}
+
+test "a label neither closes a menu nor applies what is being typed" {
+    let e = editor()
+    e.apply(Msg.ToolsMenu { open: true })
+    e.apply(Msg.BeginEdit { field: .Name })
+    e.apply(Msg.ToolsMenu { open: true })
+    e.apply(Msg.BeginEdit { field: .Name })
+    e.apply(rest_on("More"))
+    assert e.editing.is_some()
+    e.apply(Msg.ToolsMenu { open: true })
+    e.apply(rest_on("More"))
+    e.apply(Msg.TipShow { gen: e.tip.gen })
+    assert e.tools
+}

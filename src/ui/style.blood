@@ -1,4 +1,4 @@
-/// Shared text, button, chip and bar styles.
+/// Shared text, card and bar styles.
 namespace lathe
 
 /// The app's palette in `ui.Theme` slots.
@@ -21,52 +21,6 @@ priv fn text_st(mut v: ui.View<Msg>, size: f32, bold: bool, hex: u32) -> ui.Styl
 
 /// Small labels next to controls, and the secondary text on Home.
 priv fn label_st(mut v: ui.View<Msg>) -> ui.StyleId { text_st(mut v, 12.0, false, HP_MUTED) }
-
-/// How much a button stands out. Gold is for the main one only.
-@derive(Copy, Eq)
-priv enum Weight { Primary, Outline, Quiet, Off }
-
-/// Toolbar, dialog and message buttons.
-priv fn btn(mut v: ui.View<Msg>, w: Weight) -> ui.StyleId {
-    match w {
-        Weight.Primary => solid_btn(mut v, HP_GOLD, true)
-        Weight.Outline => v.style(ui.Style { border_w: 1.0, border: .Some(rgb(HP_TAUPE)), ..quiet() })
-        Weight.Quiet => v.style(quiet())
-        // Still says what it would do, and why it can't when clicked.
-        Weight.Off => v.style(ui.Style { bg: .Some(rgba(HP_GOLD, 0.28)), color: .Some(rgba(HP_TEXT, 0.6)), text_align: .Some(.Center), font: ui.Font.sized(12.0, 1u8), radius: 6.0, pad: ui.Insets.xy(10.0, 5.0) })
-    }
-}
-
-/// A button without a colour of its own.
-priv fn quiet() -> ui.Style {
-    ui.Style {
-        pad: ui.Insets.xy(10.0, 5.0)
-        radius: 6.0
-        bg: .Some(rgba(HP_TEXT, 0.0))
-        hover_bg: .Some(rgba(HP_TEXT, 0.09))
-        pressed_bg: .Some(rgba(HP_TEXT, 0.16))
-        color: .Some(rgb(HP_TEXT))
-        font: ui.Font.sized(12.0, 0u8)
-        text_align: .Some(.Center)
-    }
-}
-
-/// A red button for destructive actions.
-priv fn danger_btn(mut v: ui.View<Msg>) -> ui.StyleId { solid_btn(mut v, HP_ERROR, true) }
-
-priv fn solid_btn(mut v: ui.View<Msg>, hex: u32, strong: bool) -> ui.StyleId {
-    let base = rgb(hex)
-    v.style(ui.Style {
-        pad: ui.Insets.xy(10.0, 5.0)
-        radius: 6.0
-        bg: .Some(base)
-        hover_bg: .Some(ui.Color.over_srgb(base, rgb(HP_TEXT), 0.10))
-        pressed_bg: .Some(ui.Color.over_srgb(base, rgb(HP_TEXT), 0.18))
-        color: .Some(rgb(if strong { HP_BLACK } else { HP_TEXT }))
-        font: ui.Font.sized(12.0, if strong { 1u8 } else { 0u8 })
-        text_align: .Some(.Center)
-    })
-}
 
 /// Text that is also a button: no background until the pointer is over it.
 priv fn ghost_btn(mut v: ui.View<Msg>, size: f32, bold: bool, pad: ui.Insets) -> ui.StyleId {
@@ -108,8 +62,11 @@ priv const BODY_GAP: f32 = 12.0
 
 /// A panel holding one concern; `strong` for the open one.
 priv fn card_st(mut v: ui.View<Msg>, strong: bool, pad: ui.Insets) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(rgb(HP_BROWN)), border_w: 1.0, border: .Some(rgb(if strong { HP_TAUPE } else { HP_LINE })), radius: 10.0, pad })
+    v.style(ui.Style { bg: .Some(rgb(HP_BROWN)), border_w: 1.0, border: .Some(rgb(if strong { HP_TAUPE } else { HP_LINE })), radius: CARD_RADIUS, pad })
 }
+
+/// Corners of cards and drawing areas.
+priv const CARD_RADIUS: f32 = 14.0
 
 /// Text on one line, cut off with "…" where it doesn't fit.
 priv fn one_line(mut v: ui.View<Msg>, key: str, text: str, style: ui.StyleId, h: f32) { v.text_box(key, text, .Fill, .Fixed { pt: h }, style) }
@@ -129,37 +86,4 @@ priv fn status_line(mut v: ui.View<Msg>, text: str, error: bool) {
     v.row("status", ui.Box { h: .Fixed { pt: STATUS_H }, align: .Center, style: bar }) { mut v =>
         v.text("msg", if text.is_empty() { "Ready" } else { text }, text_st(mut v, 12.0, false, if error { HP_ERROR } else { HP_MUTED }))
     }
-}
-
-/// One chip of a segmented control: selected ones are gold with dark text; the others dark
-/// with muted text, so the choice reads the same on the black toolbar and the brown sidebar.
-priv fn chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, msg: Msg) {
-    v.button_styled(key, label, v.style(chip_look(on)), msg.clone())
-}
-
-priv fn chip_look(on: bool) -> ui.Style {
-    let bg = rgb(if on { HP_GOLD } else { HP_CANVAS })
-    ui.Style {
-        pad: ui.Insets.xy(12.0, 4.0)
-        radius: 6.0
-        bg: .Some(bg)
-        hover_bg: .Some(if on { rgb(HP_LIGHT_GOLD) } else { ui.Color.over_srgb(bg, rgb(HP_TEXT), 0.10) })
-        color: .Some(rgb(if on { HP_BLACK } else { HP_MUTED }))
-        font: ui.Font.sized(12.0, if on { 1u8 } else { 0u8 })
-    }
-}
-
-/// A row of choices as wide as its card, and the name some have in front.
-priv fn seg_row() -> ui.Box { ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, gap: 2.0, align: .Center } }
-priv fn seg_label(mut v: ui.View<Msg>, text: str) { v.text_box("l", text, .Fixed { pt: LABEL_W + 6.0 }, .Fixed { pt: 16.0 }, label_st(mut v)) }
-
-/// One choice in such a row. All are equally wide.
-priv fn seg(mut v: ui.View<Msg>, key: str, label: str, on: bool, msg: Msg) {
-    let st = v.style(ui.Style { pad: ui.Insets.xy(2.0, 5.0), text_align: .Some(.Center), ..chip_look(on) })
-    v.button_box(key, label, .Fill, .Fixed { pt: 26.0 }, st, msg.clone())
-}
-
-/// The same on a dark track (toolbars).
-priv fn chip_track(mut v: ui.View<Msg>) -> ui.Box {
-    ui.Box { w: .Hug, gap: 2.0, style: v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, pad: ui.Insets.all(2.0) }) }
 }
