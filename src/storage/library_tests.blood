@@ -154,7 +154,7 @@ test "file names avoid what Windows refuses, only there" {
 
 test "damaged files are named, and a folder that can't be read isn't an empty one" {
     provide { Files } {
-        let dir = scratch("damaged")
+        let dir = scratch("damaged_home")
         assert load_collection(dir).problem.is_none() && load_collection(dir).entries.is_empty()
         assert save_profile(dir, "", Profile.sample()).is_ok()
         assert Files.write(std.bytes.of_str(std.path.join(profiles_dir(dir), "broken.json")), std.bytes.of_str("{oops")) == 0

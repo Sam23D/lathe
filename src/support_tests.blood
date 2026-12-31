@@ -126,7 +126,8 @@ priv fn mesh_of(p: Profile) -> Mesh {
 
 priv fn rel_err(got: f64, want: f64) -> f64 { std.f64.abs(got - want) / std.f64.abs(want) }
 
-/// An empty folder under /tmp for one test. `cleanup` removes it; when a test fails before
+/// An empty folder under /tmp for one test. Tests run at the same time, so each needs its own
+/// `tag`. `cleanup` removes it; when a test fails before
 /// that, its next run starts by clearing what was left.
 priv fn scratch(tag: str) -> str needs { Files } {
     let dir = "/tmp/lathe-tests-$tag"
