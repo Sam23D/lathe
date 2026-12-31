@@ -27,6 +27,8 @@ pub enum Problem {
     Hollow { issue: HollowIssue }
     /// The curve's highest point is on the axis, so there is no top edge to make wavy.
     NoRim
+    /// The taper a stiff mould needs closes the inside before it reaches the floor.
+    ClosedByTaper
     /// The mesh would be too large to export.
     TooDetailed { triangles: u64 }
     /// The built mesh has a hole or inconsistent triangles (a bug if validation passed).
@@ -44,6 +46,7 @@ pub fn Problem.message(p: Problem) -> str {
         Problem.Drainage { issue } => issue.message()
         Problem.Hollow { issue } => issue.message()
         Problem.NoRim => "A wavy rim needs a top edge: end the curve away from the centre line"
+        Problem.ClosedByTaper => MouldIssue.TooTapered.message()
         Problem.TooDetailed { triangles } => "Too detailed to export: ${std.text.show(triangles)} triangles (${human_size(stl_size(triangles))}). Lower the pattern's Detail or Cells"
         Problem.NotClosed => "Internal error: the mesh is not watertight"
     }
@@ -55,6 +58,7 @@ pub fn Problem.spoils_shape(p: Problem) -> bool {
         Problem.Drainage { .. } => false
         Problem.Hollow { .. } => false
         Problem.NoRim => false
+        Problem.ClosedByTaper => false
         Problem.TooDetailed { .. } => false
         _ => true
     }

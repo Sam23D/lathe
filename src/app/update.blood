@@ -116,6 +116,13 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.Export => e.request_export()
         Msg.ShowTab { preview } => {
             e.view.tab = preview
+            e.mould.tab = false
+            e.drag = .None
+            e.menu = .None
+        }
+        Msg.ShowMould => {
+            e.view.tab = true
+            e.mould.tab = true
             e.drag = .None
             e.menu = .None
         }
@@ -173,19 +180,25 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetWaveShape { shape } => e.profile.waves.shape = shape
         Msg.SetWavesFollow { on } => e.profile.waves.follow_swirl = on
         Msg.SetSwayKind { kind } => e.profile.sway.kind = kind
+        Msg.SetMouldKind { kind } => e.profile.mould.kind = kind
+        Msg.SetBoxShape { shape } => e.profile.mould.box_shape = shape
+        Msg.SetShells { count } => e.profile.mould.shells = count
         Msg.SetChamfer { on } => e.profile.drainage.chamfer = on
         Msg.ViewBelow => e.view.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
         Msg.Quit => {}
         Msg.QuitIn { .. } => {}
         Msg.ExportPoll => e.pending = .ExportPoll
         Msg.WriteExport { path } => e.pending = .WriteExport { path: path.clone() }
+        Msg.ExportMould => e.request_mould()
+        Msg.WriteMould { path } => e.pending = .WriteMould { path: path.clone() }
     }
     // Opening a profile has already done this for the new one.
     if e.view.gen == gen_before && e.profile != before {
         e.profile = e.profile.clamped()
         e.profile_changed()
     }
-    if e.view.tab && e.view.light_stale {
+    if e.mould.tab { e.build_mould() }
+    if e.view.tab && !e.mould.tab && e.view.light_stale {
         let shapeless = if e.info.problem is .Some(p) { p.spoils_shape() } else { false }
         e.view.light = if shapeless { .None } else { build_preview(e.profile) }
         e.view.light_stale = false

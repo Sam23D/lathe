@@ -1,0 +1,50 @@
+namespace lathe
+
+test "the Mould tab builds the mould, follows edits, and leaves with the other tabs" {
+    let e = Editor.new(default_profiles()[2].clone())
+    e.apply(Msg.ShowMould)
+    assert e.view.tab && e.mould.tab && e.mould.issue.is_none()
+    assert !e.view.shot.is_empty()
+    let first = if e.mould.facts is .Some(f) { f.silicone_mm3 } else { 0.0 }
+    assert first > 0.0
+    e.apply(Msg.SetNum { num: .SiliconeThickness, value: 20.0 })
+    assert (if e.mould.facts is .Some(f) { f.silicone_mm3 } else { 0.0 }) > first
+    e.apply(Msg.SetMouldKind { kind: .Stiff })
+    assert e.mould.facts is .Some(f) && f.pieces.len() == 3 && f.silicone_mm3 == 0.0
+    // The glass has thin walls.
+    assert e.mould_notes().len() == 1
+    e.apply(Msg.ShowTab { preview: true })
+    assert e.view.tab && !e.mould.tab
+    e.apply(Msg.ShowMould)
+    e.apply(Msg.ShowTab { preview: false })
+    assert !e.view.tab && !e.mould.tab
+}
+
+test "a part that can't be cast says why, and isn't exported" {
+    let e = Editor.new(default_profiles()[0].clone())
+    e.apply(Msg.ShowMould)
+    assert e.mould.issue.is_some() && e.mould.facts.is_none() && e.view.shot.is_empty()
+    e.apply(Msg.ExportMould)
+    assert e.pending == .Nothing && e.status.error
+    // Casting it solid is the way out.
+    e.apply(Msg.EffectOn { section: .Hollow, on: false })
+    assert e.mould.issue.is_none()
+    e.apply(Msg.ExportMould)
+    assert e.pending == .ExportMould
+}
+
+test "a mould is saved as one STL a piece, never over an earlier one" {
+    provide { Files } {
+        let dir = scratch("mould")
+        let e = Editor.new(Profile { steps: 48, samples: 8, mould: Mould { kind: .Stiff }, ..Profile.sample() })
+        for folder in ["Vase mould", "Vase mould 2"] {
+            e.apply(Msg.WriteMould { path: std.path.join(dir, "Vase mould.stl") })
+            let _ = do_pending(mut e, dir)
+            assert !e.status.error
+            let files = list_files(std.path.join(dir, folder))
+            assert files.len() == 3
+            for f in files { assert Files.size(std.bytes.of_str(std.path.join(std.path.join(dir, folder), f))) > 1000 }
+        }
+        cleanup(dir)
+    }
+}

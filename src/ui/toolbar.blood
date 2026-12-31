@@ -8,13 +8,18 @@ priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
         v.spacer("gap", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
         v.row("tabs", chip_track(mut v)) { mut v =>
             chip(mut v, "profile", "Profile", !e.view.tab, Msg.ShowTab { preview: false })
-            chip(mut v, "preview", "3D Preview", e.view.tab, Msg.ShowTab { preview: true })
+            chip(mut v, "preview", "3D Preview", e.view.tab && !e.mould.tab, Msg.ShowTab { preview: true })
+            chip(mut v, "mould", "Mould", e.mould.tab, Msg.ShowMould)
         }
         v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
         v.button_styled("reset", "New", btn(mut v, false), Msg.Reset)
         v.button_styled("save", "Save", btn(mut v, false), Msg.Save)
         v.button_styled("save_as", "Save as…", btn(mut v, false), Msg.SaveAs)
-        v.button_styled("export", "Export STL", btn(mut v, true), Msg.Export)
+        if e.mould.tab {
+            v.button_styled("export_mould", "Export mould", btn(mut v, true), Msg.ExportMould)
+        } else {
+            v.button_styled("export", "Export STL", btn(mut v, true), Msg.Export)
+        }
     }
 }
 

@@ -1,0 +1,60 @@
+/// The Mould tab's state: the mould taken apart, and what to know before casting.
+namespace lathe
+
+pub struct MouldView {
+    /// True while the tab is showing (`View3D.tab` is on as well).
+    pub tab: bool = false
+    /// What the sidebar shows, or why there is no mould.
+    pub facts: Option<MouldFacts> = .None
+    pub issue: Option<MouldIssue> = .None
+    /// The pieces, moved apart.
+    pub shown: Option<Preview> = .None
+    /// The profile's generation all of this was built for.
+    pub gen: u64 = std.u64.MAX
+}
+
+/// What to print and pour.
+@derive(Eq, Show)
+pub struct MouldFacts {
+    pub pieces: Vec<str>
+    pub cast_mm3: f64
+    pub silicone_mm3: f64
+    pub catch_mm: f64
+    pub stretch: f64
+}
+
+/// Builds the mould for the tab, unless it is already there.
+pub fn Editor.build_mould(mut e: Editor) {
+    if e.mould.gen == e.view.gen { return }
+    e.mould.gen = e.view.gen
+    e.mould.facts = .None
+    e.mould.issue = .None
+    e.mould.shown = .None
+    match draft_mould(e.profile) {
+        .Err(issue) => e.mould.issue = .Some(issue)
+        .Ok(set) => {
+            let pieces: Vec<str> = []
+            for p in set.pieces { pieces.push(p.name.clone()) }
+            e.mould.facts = .Some(MouldFacts { pieces, cast_mm3: set.cast_mm3, silicone_mm3: set.silicone_mm3, catch_mm: set.catch_mm, stretch: set.stretch })
+            e.mould.shown = .Some(Preview.of(set.taken_apart(), false))
+        }
+    }
+}
+
+/// Asks where to save the mould, or says why there isn't one.
+pub fn Editor.request_mould(mut e: Editor) {
+    e.build_mould()
+    if e.mould.issue is .Some(i) { e.say(i.message(), true) } else { e.pending = .ExportMould }
+}
+
+/// Things to know before casting, most important first.
+pub fn Editor.mould_notes(e: Editor) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(f) = e.mould.facts else { return out }
+    let m = e.profile.mould
+    if f.catch_mm > CATCH_MM { out.push("The shells catch on the surface by up to ${fmt_mm(f.catch_mm)} mm. They may chip it when they come off; silicone wouldn't") }
+    if f.stretch > EASY_STRETCH { out.push("The silicone has to stretch ${Unit.Percent.show(100.0 * f.stretch)} to let the part out. Cut it open down one side, and hold it shut with rubber bands to cast") }
+    if e.profile.hollow.active() && e.profile.hollow.wall_mm < THIN_CAST_MM { out.push("Walls of ${fmt_mm(e.profile.hollow.wall_mm)} mm are hard to fill: ${fmt_mm(THIN_CAST_MM)} mm or more is safer") }
+    if m.kind == .Stiff && m.taper_deg < 0.5 && e.profile.hollow.active() { out.push("With so little taper, the core may stick") }
+    out
+}

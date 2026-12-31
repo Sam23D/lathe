@@ -1,0 +1,290 @@
+/// Mesh tools for moulds: taking surfaces apart, cutting them, and closing them again.
+namespace lathe
+
+/// Points closer than this to a cutting plane are moved onto it (mm), so cuts leave no slivers.
+priv const ON_CUT_MM: f64 = 0.003
+
+/// The triangles `keep` of a mesh as a mesh of their own. `turned` makes them face the other way,
+/// as a mould's surface does.
+priv fn piece_of(m: Mesh, keep: [u64], turned: bool) -> Mesh {
+    let at = Vec.filled(m.verts.len(), 0u32)
+    let out = Mesh {}
+    for t in keep {
+        let (a, b, c) = m.tris[t]
+        for v in [a, b, c] {
+            let k = v.to_u64()
+            if at[k] != 0 { continue }
+            out.verts.push(m.verts[k])
+            let _ = at.replace(k, out.verts.len().to_u32()) catch { NotFound => 0u32 }
+        }
+        let (x, y, z) = (at[a.to_u64()] - 1, at[b.to_u64()] - 1, at[c.to_u64()] - 1)
+        out.tris.push(if turned { (x, z, y) } else { (x, y, z) })
+    }
+    out
+}
+
+/// The part of a surface where n·p + d >= 0.
+priv fn cut(m: Mesh, n: math.DVec3, d: f64) -> Mesh {
+    let side: Vec<f64> = Vec.with_capacity(m.verts.len())
+    let at = Vec.filled(m.verts.len(), 0u32)
+    let out = Mesh {}
+    for i in 0..m.verts.len() {
+        let p = m.verts[i]
+        let s = n.dot(p) + d
+        if std.f64.abs(s) < ON_CUT_MM {
+            p = p.sub(n.scale(s))
+            s = 0.0
+        }
+        side.push(s)
+        if s >= 0.0 {
+            out.verts.push(p)
+            let _ = at.replace(i, out.verts.len().to_u32()) catch { NotFound => 0u32 }
+        }
+    }
+    let crossed: Map<u64, u32> = Map.new()
+    for t in m.tris {
+        let (ta, tb, tc) = t
+        let v = [ta.to_u64(), tb.to_u64(), tc.to_u64()]
+        let s = [side[v[0]], side[v[1]], side[v[2]]]
+        if s[0] <= 0.0 && s[1] <= 0.0 && s[2] <= 0.0 { continue }
+        let poly: Vec<u32> = []
+        for k in 0..3u64 {
+            let l = (k + 1) % 3
+            if s[k] >= 0.0 { poly.push(at[v[k]] - 1) }
+            if s[k] * s[l] < 0.0 {
+                // Both triangles on an edge must get the same point.
+                let (lo, hi) = (std.num.min(v[k], v[l]), std.num.max(v[k], v[l]))
+                let key = lo * m.verts.len() + hi
+                if crossed.lookup(key) is .Some(known) {
+                    poly.push(known)
+                } else {
+                    let f = side[lo] / (side[lo] - side[hi])
+                    let id = out.verts.len().to_u32()
+                    out.verts.push(m.verts[lo].lerp(m.verts[hi], f))
+                    crossed.insert(key, id)
+                    poly.push(id)
+                }
+            }
+        }
+        for k in 2..poly.len() { out.tris.push((poly[0], poly[k - 1], poly[k])) }
+    }
+    out
+}
+
+/// The loops along the open edges of a mesh, among points for which `near` holds. Each runs the
+/// way its triangles do.
+priv fn open_loops(m: Mesh, near: |math.DVec3| -> bool) -> Vec<Vec<u32>> {
+    let here: Vec<bool> = Vec.with_capacity(m.verts.len())
+    for p in m.verts { here.push(near(p)) }
+    let edges: Map<u64, bool> = Map.new()
+    let size = m.verts.len()
+    for t in m.tris {
+        let (a, b, c) = t
+        for e in [(a, b), (b, c), (c, a)] {
+            let (s, d) = e
+            if here[s.to_u64()] && here[d.to_u64()] { edges.insert(s.to_u64() * size + d.to_u64(), true) }
+        }
+    }
+    let next: Map<u32, u32> = Map.new()
+    let starts: Vec<u32> = []
+    for key in edges.keys_view() {
+        let (s, d) = (key / size, key % size)
+        if edges.contains(d * size + s) { continue }
+        next.insert(s.to_u32(), d.to_u32())
+        starts.push(s.to_u32())
+    }
+    let out: Vec<Vec<u32>> = []
+    let used = Vec.filled(size, false)
+    for s in starts {
+        if used[s.to_u64()] { continue }
+        let line: Vec<u32> = []
+        let v = s
+        loop {
+            if used[v.to_u64()] { break }
+            let _ = used.replace(v.to_u64(), true) catch { NotFound => false }
+            line.push(v)
+            let .Some(w) = next.lookup(v) else { break }
+            v = w
+        }
+        out.push(line)
+    }
+    out
+}
+
+/// Closes a loop of open edges with a flat fan around its middle.
+priv fn cap_loop(mut m: Mesh, line: [u32]) {
+    let mid = math.DVec3.ZERO
+    for v in line { mid = mid.add(m.verts[v.to_u64()]) }
+    let c = m.verts.len().to_u32()
+    m.verts.push(mid.scale(1.0 / line.len().to_f64()))
+    for i in 0..line.len() { m.tris.push((line[(i + 1) % line.len()], line[i], c)) }
+}
+
+priv fn reversed(line: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..line.len() { out.push(line[line.len() - 1 - i]) }
+    out
+}
+
+/// The same loop, counter-clockwise seen from above.
+priv fn counter_clockwise(m: Mesh, line: [u32]) -> Vec<u32> {
+    let flat: Vec<math.DVec2> = []
+    for v in line { flat.push(math.DVec2.new(m.verts[v.to_u64()].x, m.verts[v.to_u64()].y)) }
+    if signed_area(flat) >= 0.0 { line.to_vec() } else { reversed(line) }
+}
+
+/// The flat band between two counter-clockwise loops with matching points, facing up.
+priv fn band_between(mut m: Mesh, inner: [u32], outer: [u32]) {
+    let n = inner.len()
+    for j in 0..n {
+        let k = (j + 1) % n
+        m.tris.push((inner[j], outer[j], outer[k]))
+        m.tris.push((inner[j], outer[k], inner[k]))
+    }
+}
+
+/// The upright wall between two counter-clockwise loops with matching points, facing outwards.
+priv fn wall_between(mut m: Mesh, lower: [u32], upper: [u32]) {
+    let n = lower.len()
+    for j in 0..n {
+        let k = (j + 1) % n
+        m.tris.push((lower[j], lower[k], upper[k]))
+        m.tris.push((lower[j], upper[k], upper[j]))
+    }
+}
+
+/// A circle of radius `r` around the axis at height `z`, with a point beside each of `line`'s.
+/// Between them, even a deeply creased loop is easy to fill.
+priv fn circle_beside(mut m: Mesh, line: [u32], r: f64, z: f64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for v in line {
+        let p = m.verts[v.to_u64()]
+        let l = std.f64.hypot(p.x, p.y)
+        out.push(m.verts.len().to_u32())
+        m.verts.push(math.DVec3.new(p.x / l * r, p.y / l * r, z))
+    }
+    out
+}
+
+/// Adds the points of a loop at height `z`.
+priv fn loop_at(mut m: Mesh, pts: [math.DVec2], z: f64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for p in pts {
+        out.push(m.verts.len().to_u32())
+        m.verts.push(math.DVec3.new(p.x, p.y, z))
+    }
+    out
+}
+
+/// An upright line of points at (x, y), one for each height.
+priv fn line_at(mut m: Mesh, p: math.DVec2, heights: [f64]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for z in heights {
+        out.push(m.verts.len().to_u32())
+        m.verts.push(math.DVec3.new(p.x, p.y, z))
+    }
+    out
+}
+
+/// Fills the flat strip between two lines that run the same way, `a` and `b`, whose points are
+/// at `ka` and `kb` along them. Triangles (a, b, next) face `up`. Where both could go on, the one
+/// that is behind does; when they are level, `a` if `a_first`. A step that would fold is not taken.
+priv fn fill_strip(mut m: Mesh, a: [u32], b: [u32], ka: [f64], kb: [f64], up: math.DVec3, a_first: bool) {
+    let i: u64 = 0
+    let j: u64 = 0
+    loop {
+        let more_a = i + 1 < a.len()
+        let more_b = j + 1 < b.len()
+        if !more_a && !more_b { break }
+        let p = m.verts[a[i].to_u64()]
+        let across = m.verts[b[j].to_u64()].sub(p)
+        let grow_a = if more_a { across.cross(m.verts[a[i + 1].to_u64()].sub(p)).dot(up) } else { -std.f64.MAX }
+        let grow_b = if more_b { across.cross(m.verts[b[j + 1].to_u64()].sub(p)).dot(up) } else { -std.f64.MAX }
+        let behind = more_a && more_b && (ka[i + 1] < kb[j + 1] || (a_first && ka[i + 1] == kb[j + 1]))
+        let least = 0.0000001
+        let take_a = if grow_a > least && grow_b > least { behind } else { grow_a > grow_b }
+        if take_a {
+            m.tris.push((a[i], b[j], a[i + 1]))
+            i += 1
+        } else {
+            m.tris.push((a[i], b[j], b[j + 1]))
+            j += 1
+        }
+    }
+}
+
+/// Splits a simple counter-clockwise polygon into triangles, best shaped corners first.
+priv fn triangulate(pts: [math.DVec2]) -> Vec<(u64, u64, u64)> {
+    let left: Vec<u64> = []
+    for i in 0..pts.len() { left.push(i) }
+    let out: Vec<(u64, u64, u64)> = []
+    loop {
+        let n = left.len()
+        if n < 3 { break }
+        let best: f64 = 0.0
+        let pick = n
+        for k in 0..n {
+            let a = pts[left[(k + n - 1) % n]]
+            let b = pts[left[k]]
+            let c = pts[left[(k + 1) % n]]
+            let area = orient(a, b, c)
+            if area <= 0.0000001 { continue }
+            let longest = std.f64.max(a.distance(b), std.f64.max(b.distance(c), c.distance(a)))
+            let shape = area / (longest * longest)
+            if shape <= best { continue }
+            let clear = true
+            for l in 0..n {
+                if l == k || l == (k + 1) % n || l == (k + n - 1) % n { continue }
+                let q = pts[left[l]]
+                if orient(a, b, q) >= 0.0 && orient(b, c, q) >= 0.0 && orient(c, a, q) >= 0.0 { clear = false }
+            }
+            if clear {
+                best = shape
+                pick = k
+            }
+        }
+        if pick == n { break }
+        out.push((left[(pick + n - 1) % n], left[pick], left[(pick + 1) % n]))
+        let rest: Vec<u64> = []
+        for k in 0..n {
+            if k != pick { rest.push(left[k]) }
+        }
+        left = rest
+    }
+    out
+}
+
+/// The direction at an angle.
+priv fn heading(a: f64) -> math.DVec2 {
+    let (s, c) = std.f64.sin_cos(a)
+    math.DVec2.new(c, s)
+}
+
+/// Evenly spaced heights from `lo` to `hi`, about 5 mm apart: the 3D preview needs short triangles.
+priv fn levels_between(lo: f64, hi: f64) -> Vec<f64> {
+    let n = std.num.clamp(((hi - lo) / 5.0).ceil().to_u64(), 1, 60)
+    let out: Vec<f64> = []
+    for i in 0..=n { out.push(if i == n { hi } else { lo + (hi - lo) * i.to_f64() / n.to_f64() }) }
+    out
+}
+
+/// Moves every point of a mesh.
+priv fn moved(m: Mesh, by: math.DVec3) -> Mesh {
+    let verts: Vec<math.DVec3> = Vec.with_capacity(m.verts.len())
+    for p in m.verts { verts.push(p.add(by)) }
+    Mesh { verts, tris: m.tris.clone() }
+}
+
+/// Turns a mesh upside down.
+priv fn upside_down(m: Mesh) -> Mesh {
+    let verts: Vec<math.DVec3> = Vec.with_capacity(m.verts.len())
+    for p in m.verts { verts.push(math.DVec3.new(p.x, -p.y, -p.z)) }
+    Mesh { verts, tris: m.tris.clone() }
+}
+
+/// The lowest height in a mesh.
+priv fn lowest_point(m: Mesh) -> f64 {
+    let lo = m.verts[0].z
+    for p in m.verts { lo = std.f64.min(lo, p.z) }
+    lo
+}

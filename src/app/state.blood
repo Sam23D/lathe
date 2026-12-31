@@ -12,6 +12,7 @@ pub struct Editor {
     pub screen: Screen = .Editor
     pub home: Home = Home {}
     pub view: View3D = View3D {}
+    pub mould: MouldView = MouldView {}
     pub sel: Option<Grab> = .None
     pub drag: Option<Grab> = .None
     /// Points per millimetre on the canvas.
@@ -30,6 +31,8 @@ pub struct Editor {
     pub after_save: Option<Next> = .None
     /// Folder the Save dialog opens in; empty until the first export (then the project dir).
     pub export_dir: str = ""
+    /// The export sheet is asking where to save a mould, not the part.
+    pub saving_mould: bool = false
 }
 
 /// The line at the bottom of the window.

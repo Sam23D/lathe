@@ -1,0 +1,271 @@
+/// Moulds to cast the part in, instead of printing it.
+namespace lathe
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum MouldKind {
+    /// Silicone is poured around the printed part, and makes a flexible mould.
+    Silicone
+    /// The mould itself is printed, in pieces that pull off sideways.
+    Stiff
+}
+
+/// The box silicone is poured into.
+@derive(Copy, Eq, Show, std.Json)
+pub enum BoxShape {
+    /// One round sleeve.
+    Straight
+    /// Two halves that follow the part, for less silicone.
+    Following
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum ShellCount { Auto, Two, Four }
+
+/// How the part is cast. It is always cast upside down and filled through its base.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Mould {
+    pub kind: MouldKind = .Silicone
+    /// Silicone around and above the part.
+    pub silicone_mm: f64 = 10.0
+    pub box_shape: BoxShape = .Straight
+    /// Thickness of a stiff mould's shell at the part's widest spot.
+    pub shell_mm: f64 = 4.0
+    pub shells: ShellCount = .Auto
+    /// Stiff moulds: the inside of a hollow part widens by at least this angle towards the rim,
+    /// so the core comes out.
+    pub taper_deg: f64 = 1.0
+}
+
+pub const MIN_SILICONE_MM: f64 = 5.0
+pub const MAX_SILICONE_MM: f64 = 30.0
+pub const MIN_SHELL_MM: f64 = 2.0
+pub const MAX_SHELL_MM: f64 = 12.0
+pub const MAX_TAPER_DEG: f64 = 5.0
+/// A base narrower than this (radius, mm) can't be poured through.
+pub const MIN_POUR_MM: f64 = 4.0
+/// A stiff mould that hooks behind the part by more than this (mm) is locked in; by more than
+/// `CATCH_MM` it catches.
+pub const LOCKED_MM: f64 = 1.0
+pub const CATCH_MM: f64 = 0.1
+/// Casts with thinner walls than this are hard to fill (mm).
+pub const THIN_CAST_MM: f64 = 4.0
+/// A part that has to stretch a silicone mould more than this to get out needs the mould cut open.
+pub const EASY_STRETCH: f64 = 0.15
+
+pub fn Mould.clamped(m: Mould) -> Mould {
+    Mould {
+        silicone_mm: clampf(m.silicone_mm, MIN_SILICONE_MM, MAX_SILICONE_MM)
+        shell_mm: clampf(m.shell_mm, MIN_SHELL_MM, MAX_SHELL_MM)
+        taper_deg: clampf(m.taper_deg, 0.0, MAX_TAPER_DEG)
+        ..m
+    }
+}
+
+/// Why a part can't be cast.
+@derive(Copy, Eq, Show)
+pub enum MouldIssue {
+    /// The part itself has a problem.
+    Part { problem: Problem }
+    /// No flat base to pour through.
+    NoBase
+    /// The inside gets narrower towards the rim: the core can't come out.
+    Narrows { at_y: f64 }
+    /// Stiff: the outside hangs over itself.
+    Overhangs { at_y: f64 }
+    /// Stiff: a shell hooks behind the part, or the base plate does.
+    Locked { by_mm: f64 }
+    /// Stiff: creases inside that twist hold the core.
+    TwistedInside
+    /// Stiff: the taper closes the inside.
+    TooTapered
+    /// Stiff: a wavy rim or a sway, which would need curved seams.
+    NeedsSilicone
+    /// A built piece has a hole (a bug).
+    NotClosed
+}
+
+pub fn MouldIssue.message(i: MouldIssue) -> str {
+    match i {
+        MouldIssue.Part { problem } => problem.message()
+        MouldIssue.NoBase => "Casting needs a flat base at the bottom to pour through, at least ${fmt_mm(2.0 * MIN_POUR_MM)} mm wide"
+        MouldIssue.Narrows { at_y } => "The inside narrows towards the rim, so the core can't come out (tightest near y = ${fmt_mm(at_y)} mm). Widen it there, or turn off Hollow to cast it solid"
+        MouldIssue.Overhangs { at_y } => "The outside hangs over itself near y = ${fmt_mm(at_y)} mm, which locks a stiff mould in. Use silicone"
+        MouldIssue.Locked { by_mm } => "A stiff mould would be locked in: it hooks ${fmt_mm(by_mm)} mm behind the surface. Use more pieces, make the pattern or creases shallower, or use silicone"
+        MouldIssue.TwistedInside => "Creases inside that twist lock the core in. Turn off Inside follows the creases, or use silicone"
+        MouldIssue.TooTapered => "The taper closes the inside before it reaches the floor: make it smaller"
+        MouldIssue.NeedsSilicone => "Stiff moulds can't do a Wavy rim or Sway yet. Use silicone"
+        MouldIssue.NotClosed => "Internal error: a piece of the mould is not watertight"
+    }
+}
+
+/// A piece to print, standing the way it prints, as it sits in the mould.
+pub struct MouldPiece {
+    pub name: str
+    pub mesh: Mesh
+    /// Where to move it to show the mould taken apart.
+    pub apart: math.DVec3 = math.DVec3.ZERO
+}
+
+/// Everything to print, and what to pour.
+pub struct MouldSet {
+    pub pieces: Vec<MouldPiece>
+    /// Material to pour for one cast.
+    pub cast_mm3: f64
+    pub silicone_mm3: f64 = 0.0
+    /// Stiff: how far the shells hook behind the part (0 when they come off freely).
+    pub catch_mm: f64 = 0.0
+    /// Silicone: how much the mould must stretch to let the part out (0.1 = 10%).
+    pub stretch: f64 = 0.0
+}
+
+/// All pieces in one mesh, moved apart.
+pub fn MouldSet.taken_apart(s: MouldSet) -> Mesh {
+    let out = Mesh {}
+    for piece in s.pieces {
+        let first = out.verts.len().to_u32()
+        for p in piece.mesh.verts { out.verts.push(p.add(piece.apart)) }
+        for t in piece.mesh.tris {
+            let (a, b, c) = t
+            out.tris.push((a + first, b + first, c + first))
+        }
+    }
+    out
+}
+
+/// The part to cast, with what the moulds need to know about its surface.
+pub struct CastPart {
+    plan: MeshPlan
+    mesh: Mesh
+    /// First vertex of each ring.
+    start: Vec<u64>
+    lo: f64
+    hi: f64
+    /// The last ring of the flat base, and the outside's last ring.
+    base: u64
+    top: u64
+}
+
+/// The mesh used while editing, and to decide where seams go.
+priv const MOULD_DRAFT: Quality = Quality { samples: 16, cell_samples: 8, tris: 60000, pattern_tris: 120000, inside_tol: LIVE_INSIDE_TOL_MM, twist_rings: LIVE_TWIST_RINGS }
+
+/// The mould for a profile, light enough to rebuild on every edit.
+pub fn draft_mould(p: Profile) -> Result<MouldSet, MouldIssue> { mould_at(p, MOULD_DRAFT) }
+
+/// The mould for a profile, as exported.
+pub fn mould_of(p: Profile) -> Result<MouldSet, MouldIssue> {
+    match mould_at(p, Quality {}) {
+        .Ok(set) => {
+            for piece in set.pieces {
+                if !piece.mesh.is_closed() { return .Err(.NotClosed) }
+            }
+            .Ok(set)
+        }
+        .Err(issue) => .Err(issue)
+    }
+}
+
+priv fn mould_at(profile: Profile, q: Quality) -> Result<MouldSet, MouldIssue> {
+    let p = drawn_upwards(profile.clamped())
+    match p.mould.kind {
+        MouldKind.Silicone => {
+            match cast_part(p, q, 0.0) {
+                .Ok(part) => silicone_mould(p, part)
+                .Err(issue) => .Err(issue)
+            }
+        }
+        MouldKind.Stiff => stiff_mould(p, q)
+    }
+}
+
+/// The same curve, starting at its lower end.
+priv fn drawn_upwards(p: Profile) -> Profile {
+    let n = p.anchors.len()
+    if n == 0 || p.anchors[0].y <= p.anchors[n - 1].y { return p.clone() }
+    let anchors: Vec<Anchor> = []
+    for i in 0..n {
+        let a = p.anchors[n - 1 - i]
+        anchors.push(Anchor { x: a.x, y: a.y, in_dx: a.out_dx, in_dy: a.out_dy, out_dx: a.in_dx, out_dy: a.in_dy, smooth: a.smooth })
+    }
+    Profile { anchors, ..p.clone() }
+}
+
+/// Builds the part and checks what every mould needs: a flat base, and an inside that lets go.
+priv fn cast_part(p: Profile, q: Quality, taper: f64) -> Result<CastPart, MouldIssue> {
+    // Preview quality leaves out what doesn't fit, so ask for the real reason first.
+    if q.tris != NO_LIMIT && tapered_plan(p, Quality {}, taper) is .Err(problem) { return .Err(.Part { problem }) }
+    let plan = match tapered_plan(p, q, taper) {
+        .Ok(plan) => plan
+        .Err(problem) => return .Err(.Part { problem })
+    }
+    let rings = plan.rings.view_of()
+    let (lo, hi) = height_range(rings)
+    let base: u64 = 0
+    loop {
+        if base + 1 >= rings.len() || rings[base + 1].y > lo + LEVEL_MM { break }
+        base += 1
+    }
+    if rings[0].y > lo + LEVEL_MM || rings[base].x < MIN_POUR_MM { return .Err(.NoBase) }
+    for i in base + 1..rings.len() {
+        if rings[i].y <= lo + LEVEL_MM { return .Err(.NoBase) }
+    }
+    if narrows(rings) is .Some(at_y) { return .Err(.Narrows { at_y }) }
+    let start: Vec<u64> = []
+    let at: u64 = 0
+    for r in rings {
+        start.push(at)
+        at += if on_axis(r) { 1 } else { plan.n }
+    }
+    let top = if plan.inside is .Some(c) { c.first - 1 } else { top_ring(rings, false) }
+    .Ok(CastPart { mesh: plan.build(), start, lo, hi, base, top, plan })
+}
+
+/// The first or last ring at the greatest height.
+priv fn top_ring(rings: [math.DVec2], last: bool) -> u64 {
+    let best: u64 = 0
+    for i in 1..rings.len() {
+        if rings[i].y > rings[best].y + LEVEL_MM || (last && rings[i].y >= rings[best].y - LEVEL_MM) { best = i }
+    }
+    best
+}
+
+/// Where the inside is tightest, if it gets wider again further down: a core can't pass there.
+priv fn narrows(rings: [math.DVec2]) -> Option<f64> {
+    let least = top_ring(rings, true)
+    for i in least + 1..rings.len() {
+        if rings[i].x > rings[least].x + 0.02 { return .Some(rings[least].y) }
+        if rings[i].x < rings[least].x { least = i }
+    }
+    .None
+}
+
+/// Moves a hollow part's inner wall inwards where it has to lean more to let a core out: `slope`
+/// mm for each mm down from the rim. False when that would close it.
+priv fn taper_inside(mut plan: MeshPlan, slope: f64) -> bool {
+    let from = if plan.inside is .Some(c) { c.first + c.rim.len() } else { top_ring(plan.rings, true) }
+    let scale: Vec<f64> = if plan.inside is .Some(c) { c.scale.clone() } else { [] }
+    for i in from + 1..plan.rings.len() {
+        let above = plan.rings[i - 1]
+        let p = plan.rings[i]
+        if on_axis(p) { continue }
+        let most = above.x - (above.y - p.y) * slope
+        if p.x <= most { continue }
+        if most < MIN_CAVITY_MM { return false }
+        let _ = plan.rings.replace(i, math.DVec2.new(most, p.y)) catch { NotFound => p }
+        // Creases inside stay as deep as they were.
+        if i - from < scale.len() { let _ = scale.replace(i - from, scale[i - from] * p.x / most) catch { NotFound => 0.0 } }
+    }
+    if plan.inside is .Some(c) { plan.inside = .Some(Inside { first: c.first, rim: c.rim.clone(), top: c.top, scale, dip: c.dip.clone() }) }
+    true
+}
+
+/// Whether a triangle lies in the part's base.
+pub fn CastPart.in_base(c: CastPart, t: (u32, u32, u32)) -> bool {
+    let (x, y, z) = t
+    for v in [x, y, z] {
+        if c.mesh.verts[v.to_u64()].z > c.lo + LEVEL_MM { return false }
+    }
+    true
+}
+
+/// One past the last vertex of ring `i`.
+pub fn CastPart.end_of(c: CastPart, i: u64) -> u64 { c.start[i] + (if on_axis(c.plan.rings[i]) { 1 } else { c.plan.n }) }

@@ -23,6 +23,8 @@ pub enum Msg {
     Export
     /// Switch between the profile editor and the 3D preview.
     ShowTab { preview: bool }
+    /// Switch to the mould.
+    ShowMould
     /// Drag in the 3D view: `dx`/`dy` are points moved since the drag started.
     Orbit { dx: f32, dy: f32, start: bool }
     /// The rotate-drag ended.
@@ -83,6 +85,10 @@ pub enum Msg {
     SetWavesFollow { on: bool }
     /// Sway settings.
     SetSwayKind { kind: SwayKind }
+    /// Mould settings.
+    SetMouldKind { kind: MouldKind }
+    SetBoxShape { shape: BoxShape }
+    SetShells { count: ShellCount }
     /// Drainage settings.
     SetHoleLayout { layout: HoleLayout }
     SetChamfer { on: bool }
@@ -92,6 +98,9 @@ pub enum Msg {
     ExportPoll
     /// Write the export the sheet was answered with.
     WriteExport { path: str }
+    /// Save the mould's pieces: ask where, then write them.
+    ExportMould
+    WriteMould { path: str }
     /// Screenshot mode: close the window loop so its picture can be saved.
     Quit
     /// Quit after this long. Counted from when it is handled, so it can wait for the window.
@@ -107,6 +116,8 @@ pub enum Pending {
     Export
     ExportPoll
     WriteExport { path: str }
+    ExportMould
+    WriteMould { path: str }
     /// Reload Home's lists from disk.
     LoadHome
     /// Collection changes from Home.

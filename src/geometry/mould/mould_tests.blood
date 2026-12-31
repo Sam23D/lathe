@@ -1,0 +1,104 @@
+namespace lathe
+
+/// A part with this curve and no effects.
+priv fn curve_of(pts: [(f64, f64)]) -> Profile { Profile { hollow: Hollow {}, ..outline_of(pts, Hollow {}) } }
+
+priv fn refusal(p: Profile) -> Option<MouldIssue> {
+    match mould_of(p) {
+        .Ok(_) => .None
+        .Err(i) => .Some(i)
+    }
+}
+
+/// Whether both kinds of mould refuse a part because its inside narrows.
+priv fn traps_core(p: Profile) -> bool {
+    for kind in [MouldKind.Silicone, MouldKind.Stiff] {
+        match refusal(Profile { mould: Mould { kind }, ..p.clone() }) {
+            Option.Some(MouldIssue.Narrows { .. }) => {}
+            _ => return false
+        }
+    }
+    true
+}
+
+test "a hollow part whose inside narrows towards the rim can't be cast, a solid one can" {
+    let vase = default_profiles()[0].clone()
+    assert traps_core(vase)
+    assert refusal(Profile { hollow: Hollow {}, ..vase.clone() }).is_none()
+    // A taper doesn't hide it, nor does drawing the inner wall by hand.
+    let drawn = curve_of([(0.0, 0.0), (30.0, 0.0), (30.0, 60.0), (20.0, 80.0), (15.0, 80.0), (25.0, 60.0), (25.0, 5.0), (0.0, 5.0)])
+    assert traps_core(drawn)
+    assert !traps_core(drawn_planter())
+}
+
+test "stiff moulds refuse what would be locked in, and say how" {
+    let stiff = Mould { kind: .Stiff }
+    let over = curve_of([(0.0, 0.0), (20.0, 0.0), (20.0, 30.0), (40.0, 20.0), (40.0, 60.0)])
+    match refusal(Profile { mould: stiff, ..over.clone() }) {
+        Option.Some(MouldIssue.Overhangs { .. }) => {}
+        _ => assert false
+    }
+    assert refusal(over).is_none()
+    let deep = Profile { swirl: Swirl { enabled: true, creases: 30, twist_deg: 0.0, depth: 0.4 }, steps: 128, ..Profile.sample() }
+    match refusal(Profile { mould: stiff, ..deep }) {
+        Option.Some(MouldIssue.Locked { by_mm }) => assert by_mm > LOCKED_MM
+        _ => assert false
+    }
+    assert refusal(Profile { mould: stiff, sway: Sway { enabled: true }, ..Profile.sample() }) == .Some(.NeedsSilicone)
+    assert refusal(Profile { mould: stiff, waves: Waves { enabled: true }, ..Profile.sample() }) == .Some(.NeedsSilicone)
+    let twisted = Profile { swirl: Swirl { enabled: true, twist_deg: 90.0 }, hollow: Hollow { enabled: true, follow_creases: true }, mould: stiff, ..default_profiles()[1].clone() }
+    assert refusal(twisted) == .Some(.TwistedInside)
+}
+
+test "a part needs a flat base to pour through" {
+    let cone = curve_of([(0.0, 0.0), (30.0, 40.0), (30.0, 60.0)])
+    assert refusal(cone) == .Some(.NoBase)
+    assert refusal(curve_of([(0.0, 0.0), (3.0, 0.0), (30.0, 60.0)])) == .Some(.NoBase)
+}
+
+test "the taper only thickens the wall towards the floor, by the angle asked for" {
+    let tube = Profile { mould: Mould { kind: .Stiff, taper_deg: 2.0 }, steps: 64, ..outline_of([(0.0, 0.0), (30.0, 0.0), (30.0, 100.0)], Hollow { enabled: true, wall_mm: 3.0, floor_mm: 5.0 }) }
+    let taper = std.f64.tan(2.0 * std.f64.PI / 180.0)
+    let .Ok(plan) = tapered_plan(tube, Quality {}, taper) else { assert false; return }
+    let .Some(c) = plan.inside else { assert false; return }
+    for i in c.first + 1..plan.rings.len() {
+        let r = plan.rings[i]
+        if r.x > AXIS_EPS { assert std.f64.abs(r.x - (27.0 - (100.0 - r.y) * taper)) < 0.05 }
+    }
+    // The outside and the printed part don't change.
+    let .Ok(plain) = mesh_plan(tube, Quality {}) else { assert false; return }
+    for i in 0..c.first { assert plan.rings[i] == plain.rings[i] }
+    assert mould_of(tube).is_ok()
+    // Too much closes it.
+    let slim = Profile { mould: Mould { kind: .Stiff, taper_deg: 5.0 }, ..outline_of([(0.0, 0.0), (8.0, 0.0), (8.0, 150.0)], Hollow { enabled: true, wall_mm: 2.0 }) }
+    match refusal(slim) {
+        Option.Some(i) => assert i.message() == MouldIssue.TooTapered.message()
+        _ => assert false
+    }
+}
+
+test "a curve drawn from the top down gives the same mould" {
+    let p = Profile { steps: 48, samples: 8, ..Profile.sample() }
+    let anchors: Vec<Anchor> = []
+    let n = p.anchors.len()
+    for i in 0..n {
+        let a = p.anchors[n - 1 - i]
+        anchors.push(Anchor { x: a.x, y: a.y, in_dx: a.out_dx, in_dy: a.out_dy, out_dx: a.in_dx, out_dy: a.in_dy, smooth: a.smooth })
+    }
+    for kind in [MouldKind.Silicone, MouldKind.Stiff] {
+        let .Ok(a) = mould_of(Profile { mould: Mould { kind }, ..p.clone() }) else { assert false; return }
+        let .Ok(b) = mould_of(Profile { mould: Mould { kind }, anchors: anchors.clone(), ..p.clone() }) else { assert false; return }
+        assert a.pieces.len() == b.pieces.len() && rel_err(a.cast_mm3, b.cast_mm3) < 0.000001
+    }
+}
+
+test "the mould never changes the part, and old profiles load with the usual one" {
+    let p = Profile { steps: 48, ..default_profiles()[1].clone() }
+    let q = Profile { mould: Mould { kind: .Stiff, taper_deg: 4.0, shell_mm: 9.0 }, ..p.clone() }
+    let (a, b) = (mesh_of(p), mesh_of(q))
+    assert a.verts.len() == b.verts.len()
+    for i in 0..a.verts.len() { assert a.verts[i] == b.verts[i] }
+    assert Profile.parse(std.json.encode(q)) == .Some(q.clone())
+    let old = Profile.parse("{\"name\":\"Old\",\"anchors\":[{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":20,\"y\":50}]}") ?? q
+    assert old.name == "Old" && old.mould == Mould {}
+}

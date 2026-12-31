@@ -66,7 +66,11 @@ pub fn MeshPlan.outside(m: MeshPlan) -> [math.DVec2] {
 /// validation either.
 ///
 /// At preview quality, holes, cavities and waves that don't fit are left out instead of refused.
-pub fn mesh_plan(profile: Profile, quality: Quality) -> Result<MeshPlan, Problem> {
+pub fn mesh_plan(profile: Profile, quality: Quality) -> Result<MeshPlan, Problem> { tapered_plan(profile, quality, 0.0) }
+
+/// The same, for a stiff mould: the inside of a hollow part widens towards the rim by at least
+/// `taper` mm for each mm up.
+pub fn tapered_plan(profile: Profile, quality: Quality, taper: f64) -> Result<MeshPlan, Problem> {
     let q = quality
     let p = profile.clamped()
     p.samples = std.num.min(p.samples, q.samples)
@@ -123,6 +127,7 @@ pub fn mesh_plan(profile: Profile, quality: Quality) -> Result<MeshPlan, Problem
         }
     }
     if plan.inside.is_none() { plan.dip = p.waves.dip_on(plan.rings, p.swirl) }
+    if taper > 0.0 && !taper_inside(mut plan, taper) { return .Err(.ClosedByTaper) }
     if p.drainage.active() {
         let scale = if plan.inside is .Some(c) && !c.scale.is_empty() { c.scale[c.scale.len() - 1] } else { 1.0 }
         match p.drainage.layout_for(plan.rings, p.swirl, p.pattern, scale) {

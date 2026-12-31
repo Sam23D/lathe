@@ -1,0 +1,257 @@
+/// Upright shells in 2 or 4 pieces, clamped together at flanges: a stiff mould's outside, and the
+/// silicone box that follows the part.
+namespace lathe
+
+/// How far flanges stick out, and how thick each one is (mm).
+priv const FLANGE_MM: f64 = 16.0
+priv const FLANGE_THICK_MM: f64 = 5.0
+/// The ridge on one flange that fits the groove in the next: distance from the shell to its
+/// middle, half its width at the foot and at the top, how far it stands out, and its play (mm).
+priv const RIDGE_AT_MM: f64 = 5.0
+priv const RIDGE_FOOT_MM: f64 = 2.0
+priv const RIDGE_TOP_MM: f64 = 1.0
+priv const RIDGE_MM: f64 = 1.5
+priv const PLAY_MM: f64 = 0.25
+/// Shells are at least this wide (radius, mm), so there is room for the flanges.
+priv const LEAST_SHELL_MM: f64 = 14.0
+/// Points along a quarter of a shell's round outside.
+priv const ARC_POINTS: u64 = 24
+
+/// Where the shells of a mould go.
+@derive(Copy)
+pub struct Shells {
+    count: u64
+    /// Angle of the first seam.
+    seam: f64
+    lo: f64
+    hi: f64
+    /// The surface's largest radius, and the shells' outside.
+    most: f64
+    outer: f64
+}
+
+pub fn Shells.around(skin: Mesh, count: u64, seam: f64, lo: f64, hi: f64, wall: f64) -> Shells {
+    let most: f64 = 0.0
+    for p in skin.verts { most = std.f64.max(most, std.f64.hypot(p.x, p.y)) }
+    Shells { count, seam, lo, hi, most, outer: std.f64.max(most + wall, LEAST_SHELL_MM) }
+}
+
+pub fn Shells.span(s: Shells) -> f64 { 2.0 * std.f64.PI / s.count.to_f64() }
+
+/// The direction piece `k` is pulled off in.
+pub fn Shells.pull(s: Shells, k: u64) -> math.DVec3 {
+    let (sn, cs) = std.f64.sin_cos(s.seam + (k.to_f64() + 0.5) * s.span())
+    math.DVec3.new(cs, sn, 0.0)
+}
+
+/// The outline of all pieces together, `by` mm further out: round, with a tab at every seam.
+pub fn Shells.outline(s: Shells, by: f64) -> Vec<math.DVec2> {
+    let r = s.outer + by
+    let w = FLANGE_THICK_MM + by
+    let out: Vec<math.DVec2> = []
+    let bend = std.f64.asin(w / r)
+    for k in 0..s.count {
+        let a = s.seam + k.to_f64() * s.span()
+        for p in [(s.outer + FLANGE_MM + by, -w), (s.outer + FLANGE_MM + by, w), (std.f64.sqrt(r * r - w * w), w)] {
+            let (x, y) = p
+            out.push(beside(a, x, y))
+        }
+        let n = ARC_POINTS * 4 / s.count
+        for i in 1..=n { out.push(heading(a + bend + (s.span() - 2.0 * bend) * i.to_f64() / n.to_f64()).scale(r)) }
+    }
+    out
+}
+
+/// The point `x` mm along the direction at angle `a`, and `y` mm to its left.
+priv fn beside(a: f64, x: f64, y: f64) -> math.DVec2 {
+    let (s, c) = std.f64.sin_cos(a)
+    math.DVec2.new(x * c - y * s, x * s + y * c)
+}
+
+/// All pieces. `skin` is the surface they surround, facing its inside: at every angle and height
+/// between `lo` and `hi` it must be met exactly once going outwards from the axis.
+///
+/// Each piece is the skin between two seams, extended outwards: a layer with a point beside each
+/// of the skin's, a round layer, and an outline that is the same at every height.
+pub fn Shells.build(s: Shells, skin: Mesh) -> Vec<Mesh> {
+    let out: Vec<Mesh> = []
+    for k in 0..s.count { out.push(s.piece(skin, k)) }
+    out
+}
+
+pub fn Shells.piece(s: Shells, skin: Mesh, k: u64) -> Mesh {
+    let a0 = s.seam + k.to_f64() * s.span()
+    let a1 = a0 + s.span()
+    let d0 = heading(a0)
+    let d1 = heading(a1)
+    let m = cut(skin, math.DVec3.new(-d0.y, d0.x, 0.0), 0.0)
+    if s.count > 2 { m = cut(m, math.DVec3.new(d1.y, -d1.x, 0.0), 0.0) }
+    let .Some(e) = s.edges(m, d0, d1) else { return Mesh {} }
+    let up = math.DVec3.new(0.0, 0.0, 1.0)
+    let r1 = s.most + 0.35 * (s.outer - s.most)
+    let r2 = s.most + 0.70 * (s.outer - s.most)
+    // Upright lines along both seams, beside the skin's edge and further out.
+    let levels = levels_between(s.lo, s.hi)
+    let z0 = heights_of(m, e.seam0)
+    let z1 = heights_of(m, e.seam1)
+    let near0 = line_at(mut m, d0.scale(r1), z0)
+    let near1 = line_at(mut m, d1.scale(r1), z1)
+    // The outline's lines, counter-clockwise from the first seam to the last.
+    let lines: Vec<Vec<u32>> = []
+    let flat: Vec<math.DVec2> = []
+    for p in s.section(a0, a1, r2) {
+        lines.push(line_at(mut m, p, levels))
+        flat.push(p)
+    }
+    let far = lines.len() - 1
+    let side0 = math.DVec3.new(d0.y, -d0.x, 0.0)
+    let side1 = math.DVec3.new(-d1.y, d1.x, 0.0)
+    fill_strip(mut m, e.seam0, near0, keys_z(m, e.seam0), z0, side0, true)
+    fill_strip(mut m, near0, lines[0], z0, levels, side0, false)
+    // On the other side the lines swap places, so the triangles face the other way.
+    let start = m.tris.len()
+    fill_strip(mut m, e.seam1, near1, keys_z(m, e.seam1), z1, side1.scale(-1.0), true)
+    fill_strip(mut m, near1, lines[far], z1, levels, side1.scale(-1.0), false)
+    flip_from(mut m, start)
+    for i in 0..far {
+        for l in 1..levels.len() {
+            m.tris.push((lines[i][l - 1], lines[i + 1][l - 1], lines[i + 1][l]))
+            m.tris.push((lines[i][l - 1], lines[i + 1][l], lines[i][l]))
+        }
+    }
+    // The two ends: skin to near circle to round layer to outline.
+    let arc_n = ARC_POINTS * 4 / s.count
+    for i in 1..arc_n { flat.push(heading(a1 - s.span() * i.to_f64() / arc_n.to_f64()).scale(r2)) }
+    let fill = triangulate(flat)
+    for top in [false, true] {
+        let z = if top { s.hi } else { s.lo }
+        let edge = if top { e.top.view_of() } else { e.bottom.view_of() }
+        let at = if top { near0.len() - 1 } else { 0 }
+        let at1 = if top { near1.len() - 1 } else { 0 }
+        let l = if top { levels.len() - 1 } else { 0 }
+        let start = m.tris.len()
+        let keys: Vec<f64> = []
+        let near: Vec<u32> = []
+        for i in 0..edge.len() {
+            let p = m.verts[edge[i].to_u64()]
+            let flat_p = math.DVec2.new(p.x, p.y)
+            let ang = if i == 0 { 0.0 } else if i + 1 == edge.len() { s.span() } else { std.f64.atan2(d0.x * p.y - d0.y * p.x, d0.dot(flat_p)) }
+            keys.push(ang)
+            if i == 0 {
+                near.push(near0[at])
+            } else if i + 1 == edge.len() {
+                near.push(near1[at1])
+            } else {
+                near.push(m.verts.len().to_u32())
+                let q = heading(a0 + ang).scale(r1)
+                m.verts.push(math.DVec3.new(q.x, q.y, z))
+            }
+        }
+        let round: Vec<u32> = [lines[0][l]]
+        let round_keys: Vec<f64> = [0.0]
+        for i in 1..arc_n {
+            let ang = s.span() * i.to_f64() / arc_n.to_f64()
+            let q = heading(a0 + ang).scale(r2)
+            round.push(m.verts.len().to_u32())
+            round_keys.push(ang)
+            m.verts.push(math.DVec3.new(q.x, q.y, z))
+        }
+        round.push(lines[far][l])
+        round_keys.push(s.span())
+        fill_strip(mut m, edge, near, keys, keys, up, false)
+        fill_strip(mut m, near, round, keys, round_keys, up, false)
+        let ids: Vec<u32> = []
+        for line in lines { ids.push(line[l]) }
+        for i in 1..arc_n { ids.push(round[arc_n - i]) }
+        for t in fill {
+            let (x, y, w) = t
+            m.tris.push((ids[x], ids[y], ids[w]))
+        }
+        if !top { flip_from(mut m, start) }
+    }
+    m
+}
+
+/// A piece's outline from its first seam (at radius `r`) round to its last, counter-clockwise:
+/// ridge, flange, round outside, flange, groove.
+pub fn Shells.section(s: Shells, a0: f64, a1: f64, r: f64) -> Vec<math.DVec2> {
+    let c = s.outer + RIDGE_AT_MM
+    let tip = s.outer + FLANGE_MM
+    let t = FLANGE_THICK_MM
+    let foot = std.f64.sqrt(s.outer * s.outer - t * t)
+    let out: Vec<math.DVec2> = []
+    for p in [(r, 0.0f64), (c - RIDGE_FOOT_MM, 0.0), (c - RIDGE_TOP_MM, -RIDGE_MM), (c + RIDGE_TOP_MM, -RIDGE_MM), (c + RIDGE_FOOT_MM, 0.0), (tip, 0.0), (tip, t), (foot, t)] {
+        let (x, y) = p
+        out.push(beside(a0, x, y))
+    }
+    let bend = std.f64.asin(t / s.outer)
+    let n = ARC_POINTS * 4 / s.count
+    for i in 1..n { out.push(heading(a0 + bend + (a1 - a0 - 2.0 * bend) * i.to_f64() / n.to_f64()).scale(s.outer)) }
+    let g = PLAY_MM
+    for p in [(foot, -t), (tip, -t), (tip, 0.0f64), (c + RIDGE_FOOT_MM + g, 0.0), (c + RIDGE_TOP_MM + g, -RIDGE_MM - g), (c - RIDGE_TOP_MM - g, -RIDGE_MM - g), (c - RIDGE_FOOT_MM - g, 0.0), (r, 0.0)] {
+        let (x, y) = p
+        out.push(beside(a1, x, y))
+    }
+    out
+}
+
+/// The four edges of a piece of skin: along the bottom and top from the first seam to the last,
+/// and up both seams.
+pub struct SkinEdges {
+    bottom: Vec<u32>
+    top: Vec<u32>
+    seam0: Vec<u32>
+    seam1: Vec<u32>
+}
+
+pub fn Shells.edges(s: Shells, m: Mesh, d0: math.DVec2, d1: math.DVec2) -> Option<SkinEdges> {
+    let tol = 0.00001
+    let found = open_loops(m) { p => p.z < s.lo + tol || p.z > s.hi - tol || on_seam(p, d0) || on_seam(p, d1) }
+    if found.len() != 1 { return .None }
+    let line = found[0].clone()
+    let n = line.len()
+    // Start in the corner of the bottom and the first seam, and go along the bottom.
+    let first = n
+    for i in 0..n {
+        let p = m.verts[line[i].to_u64()]
+        if p.z < s.lo + tol && on_seam(p, d0) { first = i }
+    }
+    if first == n { return .None }
+    let turn: Vec<u32> = []
+    for i in 0..=n { turn.push(line[(first + i) % n]) }
+    if m.verts[turn[1].to_u64()].z >= s.lo + tol { turn = reversed(turn) }
+    let (c1, c2, c3) = (0u64, 0u64, 0u64)
+    for i in 1..n {
+        let p = m.verts[turn[i].to_u64()]
+        let low = p.z < s.lo + tol
+        let high = p.z > s.hi - tol
+        if c1 == 0 && low && on_seam(p, d1) { c1 = i }
+        if c1 != 0 && c2 == 0 && high && on_seam(p, d1) { c2 = i }
+        if c2 != 0 && c3 == 0 && high && on_seam(p, d0) { c3 = i }
+    }
+    if c1 == 0 || c2 == 0 || c3 == 0 { return .None }
+    .Some(SkinEdges {
+        bottom: turn[0..c1 + 1].to_vec()
+        seam1: turn[c1..c2 + 1].to_vec()
+        top: reversed(turn[c2..c3 + 1])
+        seam0: reversed(turn[c3..n + 1])
+    })
+}
+
+/// Whether a point lies on the seam in direction `d` from the axis.
+priv fn on_seam(p: math.DVec3, d: math.DVec2) -> bool { std.f64.abs(d.x * p.y - d.y * p.x) < 0.00001 && d.x * p.x + d.y * p.y > 0.0 }
+
+priv fn keys_z(m: Mesh, line: [u32]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for v in line { out.push(m.verts[v.to_u64()].z) }
+    out
+}
+
+/// The heights along an edge that goes up, each once.
+priv fn heights_of(m: Mesh, line: [u32]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for z in keys_z(m, line) {
+        if out.is_empty() || z > out[out.len() - 1] { out.push(z) }
+    }
+    out
+}

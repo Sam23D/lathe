@@ -99,6 +99,7 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
                 e.say("Could not open the Save dialog", true)
                 return .None
             }
+            e.saving_mould = false
             e.say("Choose where to save the STL…", false)
             return .Some((SHEET_POLL_MS, Msg.ExportPoll))
         }
@@ -108,8 +109,36 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
                 SheetResult.Cancelled => e.say("Export cancelled", false)
                 SheetResult.Chosen { path } => {
                     e.say("Exporting…", false)
-                    return .Some((EXPORT_START_MS, Msg.WriteExport { path }))
+                    return .Some((EXPORT_START_MS, if e.saving_mould { Msg.WriteMould { path } } else { Msg.WriteExport { path } }))
                 }
+            }
+        }
+        Pending.ExportMould => {
+            let start = if e.export_dir.is_empty() { dir } else { e.export_dir }
+            if Files.sheet_begin(std.bytes.of_str(start), std.bytes.of_str("${e.profile.name} mould.stl")) != 1 {
+                e.say("Could not open the Save dialog", true)
+                return .None
+            }
+            e.saving_mould = true
+            e.say("Choose a name: the pieces are saved in a folder with that name", false)
+            return .Some((SHEET_POLL_MS, Msg.ExportPoll))
+        }
+        Pending.WriteMould { path } => {
+            let set = match mould_of(e.profile) {
+                .Ok(set) => set
+                .Err(issue) => {
+                    e.say(issue.message(), true)
+                    return .None
+                }
+            }
+            let folder = mould_folder(path)
+            match save_mould(folder, e.profile.name, set) {
+                .Ok(files) => {
+                    let (parent, _) = export_target(path)
+                    e.export_dir = parent
+                    e.say("Saved ${files.len()} pieces to ${short_dir(folder)}", false)
+                }
+                .Err(msg) => e.say(msg, true)
             }
         }
         Pending.WriteExport { path } => {

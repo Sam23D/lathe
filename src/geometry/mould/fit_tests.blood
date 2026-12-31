@@ -1,0 +1,247 @@
+/// Checks moulds without using how they were built: vertical lines through the finished pieces
+/// show where there is material.
+namespace lathe
+
+/// Where a vertical line at (x, y) is inside a mesh: pairs of heights. `.None` when the surface
+/// crosses itself there.
+priv fn inside_along(m: Mesh, x: f64, y: f64) -> Option<Vec<(f64, f64)>> {
+    let hits: Vec<(f64, i64)> = []
+    for t in m.tris {
+        let (ia, ib, ic) = t
+        let a = m.verts[ia.to_u64()]
+        let b = m.verts[ib.to_u64()]
+        let c = m.verts[ic.to_u64()]
+        let u = (b.x - x) * (c.y - y) - (b.y - y) * (c.x - x)
+        let v = (c.x - x) * (a.y - y) - (c.y - y) * (a.x - x)
+        let w = (a.x - x) * (b.y - y) - (a.y - y) * (b.x - x)
+        if (u > 0.0 && v > 0.0 && w > 0.0) || (u < 0.0 && v < 0.0 && w < 0.0) {
+            hits.push(((u * a.z + v * b.z + w * c.z) / (u + v + w), if u > 0.0 { -1 } else { 1 }))
+        }
+    }
+    // Few hits: put them in order one by one.
+    let line: Vec<(f64, i64)> = []
+    for h in hits {
+        let (z, _) = h
+        let at = line.len()
+        for i in 0..line.len() {
+            let (o, _) = line[i]
+            if z < o && at == line.len() { at = i }
+        }
+        let next: Vec<(f64, i64)> = []
+        for i in 0..line.len() {
+            if i == at { next.push(h) }
+            next.push(line[i])
+        }
+        if at == line.len() { next.push(h) }
+        line = next
+    }
+    let out: Vec<(f64, f64)> = []
+    let depth: i64 = 0
+    let from: f64 = 0.0
+    for h in line {
+        let (z, way) = h
+        if depth == 0 { from = z }
+        depth += way
+        if depth < 0 || depth > 1 { return .None }
+        if depth == 0 { out.push((from, z)) }
+    }
+    if depth != 0 { return .None }
+    .Some(out)
+}
+
+/// Length that two lines' insides share.
+priv fn shared(a: [(f64, f64)], b: [(f64, f64)]) -> f64 {
+    let sum: f64 = 0.0
+    for p in a {
+        for q in b {
+            let (al, ah) = p
+            let (bl, bh) = q
+            sum += std.f64.max(std.f64.min(ah, bh) - std.f64.max(al, bl), 0.0)
+        }
+    }
+    sum
+}
+
+priv fn length_of(a: [(f64, f64)]) -> f64 {
+    let sum: f64 = 0.0
+    for p in a {
+        let (l, h) = p
+        sum += h - l
+    }
+    sum
+}
+
+/// `count` spots spread evenly over a disc of radius `r`.
+priv fn spots(count: u64, r: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for i in 0..count {
+        let (s, c) = std.f64.sin_cos(2.399963229728653 * i.to_f64() + 0.1234)
+        let d = r * std.f64.sqrt((i.to_f64() + 0.5) / count.to_f64())
+        out.push((d * c, d * s))
+    }
+    out
+}
+
+/// What a stiff mould does wrong: lines where a surface crosses itself, where the part and a
+/// piece or two pieces overlap, where something between part and mould is empty, and where a
+/// piece hits the part while it is pulled off.
+@derive(Copy, Eq, Show)
+priv struct Misfit {
+    crossed: u64 = 0
+    overlaps: u64 = 0
+    gaps: u64 = 0
+    hits: u64 = 0
+}
+
+priv fn misfit(part: Mesh, set: MouldSet, count: u64) -> Misfit {
+    let bad = Misfit {}
+    let reach: f64 = 0.0
+    let lo = part.verts[0].z
+    let hi = lo
+    for p in part.verts {
+        reach = std.f64.max(reach, std.f64.hypot(p.x, p.y))
+        lo = std.f64.min(lo, p.z)
+        hi = std.f64.max(hi, p.z)
+    }
+    for spot in spots(count, reach + 1.0) {
+        let (x, y) = spot
+        let .Some(own) = inside_along(part, x, y) else {
+            bad.crossed += 1
+            continue
+        }
+        let filled = length_of(own)
+        let seen: Vec<(f64, f64)> = []
+        for piece in set.pieces {
+            let .Some(at) = inside_along(piece.mesh, x, y) else {
+                bad.crossed += 1
+                continue
+            }
+            if shared(own, at) > 0.001 || shared(seen, at) > 0.001 { bad.overlaps += 1 }
+            for s in at { seen.push(s) }
+            filled += shared([(lo, hi)], at)
+        }
+        if std.f64.abs(filled - (hi - lo)) > 0.02 { bad.gaps += 1 }
+        for piece in set.pieces {
+            for step in [0.3f64, 1.0, 4.0, 15.0, 40.0] {
+                let l = piece.apart.length()
+                let by = if l > 0.0 { piece.apart.scale(step / l) } else { math.DVec3.new(0.0, 0.0, -step) }
+                let .Some(at) = inside_along(piece.mesh, x - by.x, y - by.y) else { continue }
+                let there: Vec<(f64, f64)> = []
+                for s in at {
+                    let (l, h) = s
+                    there.push((l + by.z, h + by.z))
+                }
+                if shared(own, there) > 0.05 { bad.hits += 1 }
+            }
+        }
+    }
+    bad
+}
+
+/// Light versions of the shapes to cast.
+priv fn castable(p: Profile) -> Profile { Profile { steps: 64, samples: 10, ..p.clone() } }
+
+priv fn stiff_fit(p0: Profile, shells: ShellCount) -> (Misfit, f64, u64) {
+    let p = Profile { drainage: Drainage { chamfer: false, ..p0.drainage }, mould: Mould { kind: .Stiff, shells }, ..castable(p0) }
+    let .Ok(set) = mould_of(p) else { assert false; return (Misfit {}, 0.0, 0) }
+    for piece in set.pieces { assert piece.mesh.is_closed() && piece.mesh.signed_volume() > 0.0 }
+    let .Ok(part) = cast_part(p, Quality {}, std.f64.tan(p.mould.taper_deg * std.f64.PI / 180.0)) else { assert false; return (Misfit {}, 0.0, 0) }
+    (misfit(upside_down(part.mesh), set, 250), set.catch_mm, set.pieces.len())
+}
+
+priv const FLUTED: Swirl = Swirl { enabled: true, creases: 12, twist_deg: 0.0, depth: 0.12 }
+
+test "stiff: solid, hollow and drained parts fill their mould exactly, and every piece comes off" {
+    let d = default_profiles()
+    for p in [Profile.sample(), d[1].clone(), d[2].clone(), drawn_planter()] {
+        let (bad, catch, count) = stiff_fit(p, .Auto)
+        assert bad == Misfit {}
+        assert catch < 0.001 && count == 3
+    }
+}
+
+test "stiff: straight and twisted creases come off in four pieces" {
+    for twist_deg in [0.0f64, 90.0] {
+        let (bad, catch, count) = stiff_fit(Profile { swirl: Swirl { twist_deg, ..FLUTED }, ..Profile.sample() }, .Auto)
+        assert bad == Misfit {}
+        assert catch <= CATCH_MM && count == 5
+    }
+}
+
+/// Checks that a pattern fills its mould exactly, and catches no more than reported.
+priv fn pattern_fits(shape: PatternShape) {
+    let p = Profile { pattern: Pattern { enabled: true, shape, ratio: shape.proportion(), samples: 6 }, ..Profile.sample() }
+    let (bad, catch, _) = stiff_fit(p, .Auto)
+    assert bad.crossed == 0 && bad.overlaps == 0 && bad.gaps == 0
+    assert bad.hits == 0 || catch > 0.05
+    assert catch <= LOCKED_MM
+}
+
+test "stiff: diamonds" { pattern_fits(.Diamonds) }
+
+test "stiff: hexagons" { pattern_fits(.Hexagons) }
+
+test "stiff: bricks" { pattern_fits(.Bricks) }
+
+test "stiff: scales" { pattern_fits(.Scales) }
+
+test "stiff: the check does notice shells that catch, and so does the mould" {
+    let shallow = Profile { swirl: Swirl { depth: 0.1, ..FLUTED }, ..Profile.sample() }
+    let (two, catch2, _) = stiff_fit(shallow, .Two)
+    assert two.hits > 0 && catch2 > CATCH_MM
+    assert two.crossed == 0 && two.overlaps == 0 && two.gaps == 0
+    let (four, catch4, _) = stiff_fit(shallow, .Four)
+    assert four.hits == 0 && catch4 < catch2
+}
+
+/// Checks a silicone mould: the base holds the part as it is, the box stays clear of it, and the
+/// silicone is as thick and as much as reported.
+priv fn silicone_fits(shape: Profile) {
+    for box_shape in [BoxShape.Straight, BoxShape.Following] {
+        let p = Profile { mould: Mould { box_shape }, ..castable(shape) }
+        let .Ok(set) = mould_of(p) else { assert false; return }
+        let .Ok(part) = cast_part(p, Quality {}, 0.0) else { assert false; return }
+        for piece in set.pieces { assert piece.mesh.is_closed() && piece.mesh.signed_volume() > 0.0 }
+        let top = part.hi + p.mould.silicone_mm
+        let (cx, cy, reach) = part.room()
+        let r = reach + p.mould.silicone_mm - 0.5
+        let silicone: f64 = 0.0
+        let count: u64 = 900
+        for spot in spots(count, r) {
+            let (x, y) = (spot.0 + cx, spot.1 + cy)
+            let .Some(own) = inside_along(part.mesh, x, y) else { assert false; return }
+            let .Some(base) = inside_along(set.pieces[0].mesh, x, y) else { assert false; return }
+            // Above the plate, the base is the part and nothing else.
+            assert std.f64.abs(shared(base, [(part.lo, top)]) - length_of(own)) < 0.001
+            assert std.f64.abs(shared(base, own) - length_of(own)) < 0.001
+            let boxed: f64 = 0.0
+            for k in 1..set.pieces.len() {
+                let .Some(at) = inside_along(set.pieces[k].mesh, x, y) else { assert false; return }
+                assert shared(base, at) < 0.001
+                boxed += shared(at, [(part.lo, top)])
+            }
+            silicone += top - part.lo - length_of(own) - boxed
+        }
+        // What was measured inside radius r, and the thin ring outside it.
+        let seen = silicone / count.to_f64() * std.f64.PI * r * r
+        if box_shape == .Straight { seen += std.f64.PI * ((r + 0.5) * (r + 0.5) - r * r) * (top - part.lo) }
+        assert rel_err(set.silicone_mm3, seen) < 0.03
+        // Silicone all around: as thick as asked (the box has flat sides, up to 0.1 mm closer).
+        for k in 1..set.pieces.len() {
+            let near = std.f64.MAX
+            for i in 0..part.mesh.verts.len() / 29 {
+                let q = part.mesh.verts[i * 29]
+                for w in set.pieces[k].mesh.verts { near = std.f64.min(near, q.distance(w)) }
+            }
+            assert near > p.mould.silicone_mm - 0.1
+        }
+    }
+}
+
+test "silicone: a solid part" { silicone_fits(Profile.sample()) }
+
+test "silicone: a hollow part with drainage holes" { silicone_fits(default_profiles()[1].clone()) }
+
+test "silicone: a tall glass" { silicone_fits(default_profiles()[2].clone()) }
+
+test "silicone: a part with creases, waves and a sway" { silicone_fits(Profile { sway: Sway { enabled: true }, waves: Waves { enabled: true }, swirl: FLUTED, ..Profile.sample() }) }

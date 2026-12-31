@@ -43,6 +43,16 @@ pub fn Num.section(n: Num) -> Section {
     }
 }
 
+/// The key of the group of controls a setting is in: its effect's, or the mould's.
+pub fn Num.group(n: Num) -> str {
+    match n {
+        Num.SiliconeThickness => "mould"
+        Num.ShellThickness => "mould"
+        Num.CoreTaper => "mould"
+        _ => n.section().key()
+    }
+}
+
 pub fn Profile.effect_on(p: Profile, s: Section) -> bool {
     match s {
         Section.Hollow => p.hollow.enabled

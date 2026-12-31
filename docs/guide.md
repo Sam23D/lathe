@@ -2,7 +2,8 @@
 
 [Home](#home) · [Profile tab](#profile-tab) · [3D Preview tab](#3d-preview-tab) ·
 [Effects](#effects) ([Hollow](#hollow), [Wavy rim](#wavy-rim), [Sway](#sway),
-[Swirl](#swirl-creases), [Pattern](#surface-pattern), [Drainage](#drainage-holes)) · [Saving](#saving) · [Exporting](#exporting) ·
+[Swirl](#swirl-creases), [Pattern](#surface-pattern), [Drainage](#drainage-holes)) ·
+[Mould tab](#mould-tab) · [Saving](#saving) · [Exporting](#exporting) ·
 [Command line](#command-line) · [Examples](#examples)
 
 On Windows, the menus say *File Explorer* and *Recycle Bin* where this guide says Finder and Trash.
@@ -191,6 +192,44 @@ Round holes straight down through the floor of a hollow part, such as a planter.
   section says why, and export is blocked until they do.
 - They stay round with a swirl or pattern on the walls. **View from below** in the 3D tab shows them.
 
+## Mould tab
+
+Makes a mould to cast the part in, for plaster, concrete, wax or resin, instead of printing the part
+itself. The tab shows the mould taken apart, what to pour, and the steps. Parts are cast upside down
+and filled through their base.
+
+| | Silicone | Stiff, printed |
+|---|---|---|
+| **What it is** | You print the part and a box, and pour silicone between them | You print the mould itself |
+| **Pieces** | A base with the part on it, and a box | A base (with a core for hollow parts), and 2 or 4 shells |
+| **Good for** | Almost any outside, also Wavy rim and Sway | Shapes that pull off sideways |
+| **To keep in mind** | Large parts take a lot of silicone | Layer lines show on the cast; use release agent |
+
+| Setting | Range |
+|---|---|
+| Silicone thickness | 5–30 mm around and above the part |
+| Box | *Straight* is one round sleeve. *Follows the part* is two halves to clamp, for less silicone |
+| Shells | *Auto* uses 2 pieces, or 4 when they come off more easily |
+| Shell thickness | 2–12 mm at the part's widest spot |
+| Core taper | 0–5°. The inside of a hollow part widens at least this much towards the rim so the core comes out, which makes straight walls thicker towards the floor |
+
+- **Hollow parts must not narrow towards the rim**, or the core can't come out. Lathe refuses these
+  for both kinds. Turn off **Hollow** to cast them solid.
+- Every part needs a flat base at least 8 mm wide to pour through.
+- **Silicone** has to stretch to let go of a part that is wider than its base. Lathe says how much,
+  and when to cut the mould open down one side.
+- **Stiff** moulds can't have an outside that hangs over itself, a Wavy rim, a Sway, or an inside
+  with twisting creases. When the shells catch slightly, as on diamonds, you get a warning. When they
+  hook on by more than 1 mm, export is blocked.
+- Clamp the shells at their flanges with binder clips. A ridge and groove line them up. In stiff
+  moulds, drainage holes are cast by pins and lose their chamfer.
+- Walls under 4 mm are hard to fill.
+- Seal the joints, for example with hot glue or clay, and mix 5–10% more than shown.
+
+**Export mould** asks for a name and saves one STL for each piece in a folder with that name. If the
+folder already exists, the new one gets a number. The mould's settings are saved with the profile.
+Moulds aren't listed under **Recent exports**.
+
 ## Saving
 
 Your collection is in `Documents/Lathe`:
@@ -223,11 +262,13 @@ Exports over 10 million triangles (500 MB) are refused: lower the pattern's Deta
 lathe                                  # open the app
 lathe --dir DIR                        # keep the collection in DIR instead
 lathe export vase.json -o vase.stl     # wrote vase.stl: 32768 triangles, 244.5 cm³
+lathe mould vase.json -o vase-mould    # one STL for each piece, in the folder vase-mould
 ```
 
 `lathe` is `/Applications/Lathe.app/Contents/MacOS/lathe` on a Mac, `Lathe.exe` on Windows, and
 `./lathe` when built from source. Without `-o`, the STL is written next to the profile with the same
-name.
+name, and a mould in a folder named after it. `mould` uses the kind and sizes saved in the profile,
+and replaces pieces already in the folder.
 
 ## Examples
 

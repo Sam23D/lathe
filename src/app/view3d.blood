@@ -45,6 +45,7 @@ pub struct View3D {
 pub struct ShotKey {
     pub gen: u64
     pub full: bool
+    pub mould: bool = false
     pub orbit: Orbit
 }
 
@@ -52,12 +53,14 @@ pub struct ShotKey {
 /// is over or the mesh is light enough to orbit), otherwise from the light preview.
 /// Does nothing when neither the mesh nor the camera changed since the last frame.
 pub fn Editor.redraw(mut e: Editor) {
-    let use_full = if e.view.full is .Some(f) { !e.view.orbiting || f.mesh.tris.len() <= FULL_DRAG_TRIS } else { false }
-    let key = ShotKey { gen: e.view.gen, full: use_full, orbit: e.view.orbit }
+    let use_full = !e.mould.tab && if e.view.full is .Some(f) { !e.view.orbiting || f.mesh.tris.len() <= FULL_DRAG_TRIS } else { false }
+    let key = ShotKey { gen: e.view.gen, full: use_full, mould: e.mould.tab, orbit: e.view.orbit }
     if e.view.shot_key == .Some(key) { return }
     e.view.shot_key = .Some(key)
     e.view.shot_full = use_full
-    e.view.shot = if use_full && e.view.full is .Some(f) {
+    e.view.shot = if e.mould.tab {
+        if e.mould.shown is .Some(pv) { render_preview(pv, e.view.orbit, CANVAS_W, CANVAS_H) } else { [] }
+    } else if use_full && e.view.full is .Some(f) {
         render_preview(f, e.view.orbit, CANVAS_W, CANVAS_H)
     } else if e.view.light is .Some(pv) {
         render_preview(pv, e.view.orbit, CANVAS_W, CANVAS_H)
@@ -70,7 +73,7 @@ pub fn Editor.redraw(mut e: Editor) {
 /// or, for meshes that build quickly, to replace estimated sizes in the sidebar.
 pub fn Editor.wants_full(e: Editor) -> bool {
     if e.screen != .Editor || e.view.full_gen == e.view.gen || e.info.problem.is_some() { return false }
-    let most = if e.view.tab { FULL_PREVIEW_MAX_TRIS } else if !e.info.exact { QUIET_BUILD_MAX_TRIS } else { 0 }
+    let most = if e.view.tab && !e.mould.tab { FULL_PREVIEW_MAX_TRIS } else if !e.info.exact { QUIET_BUILD_MAX_TRIS } else { 0 }
     e.info.triangles <= most
 }
 

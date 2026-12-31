@@ -1,0 +1,207 @@
+/// Silicone moulds: the part standing on a base, and a box around it to pour silicone into.
+namespace lathe
+
+/// The base plate, and the step on it that keeps the box in place (mm).
+priv const PLATE_MM: f64 = 4.0
+priv const STEP_MM: f64 = 3.0
+/// The box's wall, and how far the plate reaches past it.
+priv const BOX_WALL_MM: f64 = 2.4
+priv const PLATE_EDGE_MM: f64 = 4.0
+/// Points around the box.
+priv const BOX_POINTS: u64 = 144
+/// Rings of the following box are this far apart (mm).
+priv const FOLLOW_MM: f64 = 2.0
+
+/// The silicone fills everything between the part and the box: also the inside of a hollow part,
+/// from its open top, and its drainage holes, down to the base. So it needs no core of its own.
+priv fn silicone_mould(p: Profile, part: CastPart) -> Result<MouldSet, MouldIssue> {
+    let g = p.mould.silicone_mm
+    let (cx, cy, reach) = part.room()
+    let height = part.hi - part.lo
+    let volume = part.mesh.signed_volume()
+    let foot = part.lo - STEP_MM
+    let full = part.hi + g
+    if p.mould.box_shape == .Straight {
+        let r = reach + g
+        let base = part.on_base(cx, cy, r - PLAY_MM, r + BOX_WALL_MM + PLATE_EDGE_MM)
+        let sleeve = pipe(cx, cy, r, r + BOX_WALL_MM, foot, full)
+        let inside = ngon_area(r) * (full - part.lo)
+        return .Ok(MouldSet {
+            pieces: [
+                MouldPiece { name: "base with part", mesh: base }
+                MouldPiece { name: "box", mesh: sleeve, apart: math.DVec3.new(0.0, 0.0, height + 1.5 * g + STEP_MM) }
+            ]
+            cast_mm3: volume
+            silicone_mm3: inside - volume
+            stretch: part.stretch()
+        })
+    }
+    let line = part.follow(cx, cy, g)
+    let skin = Mesh {}
+    let below: Vec<u32> = []
+    let inside: f64 = 0.0
+    for i in 0..line.len() {
+        let ring = circle(mut skin, 0.0, 0.0, line[i].x, BOX_POINTS, line[i].y)
+        if i > 0 {
+            // Facing the silicone.
+            wall_between(mut skin, below, ring)
+            let (a, b) = (line[i - 1], line[i])
+            if a.y >= part.lo - LEVEL_MM { inside += ngon_area(1.0) * (b.y - a.y) / 3.0 * (a.x * a.x + a.x * b.x + b.x * b.x) }
+        }
+        below = ring
+    }
+    flip_from(mut skin, 0)
+    let shells = Shells.around(skin, 2, 0.0, foot, full, BOX_WALL_MM)
+    let pieces: Vec<MouldPiece> = [MouldPiece { name: "base with part", mesh: part.on_base(cx, cy, line[0].x - PLAY_MM, shells.outer + PLATE_EDGE_MM) }]
+    let k: u64 = 0
+    for half in shells.build(skin) {
+        pieces.push(MouldPiece { name: "box ${k + 1} of 2", mesh: moved(half, math.DVec3.new(cx, cy, 0.0)), apart: shells.pull(k).scale(shells.outer + FLANGE_MM) })
+        k += 1
+    }
+    .Ok(MouldSet { pieces, cast_mm3: volume, silicone_mm3: inside - volume, stretch: part.stretch() })
+}
+
+/// Area of the box's many-sided circle of radius `r`.
+priv fn ngon_area(r: f64) -> f64 {
+    let n = BOX_POINTS.to_f64()
+    n / 2.0 * std.f64.sin(2.0 * std.f64.PI / n) * r * r
+}
+
+/// The middle of the part seen from above, and how far it reaches from there. A part that sways
+/// isn't centred on its base.
+pub fn CastPart.room(c: CastPart) -> (f64, f64, f64) {
+    let (cx, cy) = (0.0f64, 0.0f64)
+    if c.plan.bend.is_some() {
+        let least = c.mesh.verts[0]
+        let most = least
+        for p in c.mesh.verts {
+            least = least.min(p)
+            most = most.max(p)
+        }
+        cx = (least.x + most.x) / 2.0
+        cy = (least.y + most.y) / 2.0
+    }
+    let reach: f64 = 0.0
+    for p in c.mesh.verts { reach = std.f64.max(reach, std.f64.hypot(p.x - cx, p.y - cy)) }
+    (cx, cy, reach)
+}
+
+/// The part standing on the base plate as one piece, so it can't float in the silicone or let any
+/// under it. The step has radius `step_r` around (cx, cy), the plate `plate_r`.
+pub fn CastPart.on_base(c: CastPart, cx: f64, cy: f64, step_r: f64, plate_r: f64) -> Mesh {
+    let keep: Vec<u64> = []
+    for t in 0..c.mesh.tris.len() {
+        if !c.in_base(c.mesh.tris[t]) { keep.push(t) }
+    }
+    let m = piece_of(c.mesh, keep, false)
+    // What was the part's base is now open: its edge, and the drainage holes.
+    let edge: Vec<u32> = []
+    let widest: f64 = 0.0
+    let loops = open_loops(m) { p => p.z <= c.lo + LEVEL_MM }
+    for line in loops {
+        let r: f64 = 0.0
+        for v in line { r = std.f64.max(r, std.f64.hypot(m.verts[v.to_u64()].x, m.verts[v.to_u64()].y)) }
+        if r > widest {
+            widest = r
+            edge = line.clone()
+        }
+    }
+    for line in loops {
+        if line[0] != edge[0] { cap_loop(mut m, line) }
+    }
+    let around = counter_clockwise(m, edge)
+    let near = circle_beside(mut m, around, widest + 1.5, c.lo)
+    band_between(mut m, around, near)
+    let step = circle(mut m, cx, cy, step_r, BOX_POINTS, c.lo)
+    zipper(mut m, near, step, 0.0, 0.0)
+    let foot = circle(mut m, cx, cy, step_r, BOX_POINTS, c.lo - STEP_MM)
+    wall_between(mut m, foot, step)
+    let rim = circle(mut m, cx, cy, plate_r, BOX_POINTS, c.lo - STEP_MM)
+    band_between(mut m, foot, rim)
+    let under = circle(mut m, cx, cy, plate_r, BOX_POINTS, c.lo - STEP_MM - PLATE_MM)
+    wall_between(mut m, under, rim)
+    cap_loop(mut m, under)
+    m
+}
+
+/// A pipe around (cx, cy).
+priv fn pipe(cx: f64, cy: f64, inner: f64, outer: f64, lo: f64, hi: f64) -> Mesh {
+    let m = Mesh {}
+    let walls: Vec<(Vec<u32>, Vec<u32>)> = []
+    for r in [inner, outer] {
+        let start = m.tris.len()
+        let first: Vec<u32> = []
+        let below: Vec<u32> = []
+        for z in levels_between(lo, hi) {
+            let ring = circle(mut m, cx, cy, r, BOX_POINTS, z)
+            if below.is_empty() { first = ring.clone() } else { wall_between(mut m, below, ring) }
+            below = ring
+        }
+        if r == inner { flip_from(mut m, start) }
+        walls.push((first, below))
+    }
+    let (in_lo, in_hi) = walls[0].clone()
+    let (out_lo, out_hi) = walls[1].clone()
+    let start = m.tris.len()
+    band_between(mut m, in_lo, out_lo)
+    flip_from(mut m, start)
+    band_between(mut m, in_hi, out_hi)
+    m
+}
+
+/// The following box's inside, from the plate up: (radius, height). It keeps `g` mm away from the
+/// part in every direction, never leans in by more than 45° so it prints without supports, and
+/// goes straight up above the part.
+pub fn CastPart.follow(c: CastPart, cx: f64, cy: f64, g: f64) -> Vec<math.DVec2> {
+    let n = std.num.max(((c.hi - c.lo) / (FOLLOW_MM / 2.0)).ceil().to_u64(), 2)
+    let dz = (c.hi - c.lo) / n.to_f64()
+    // How far the part reaches at each height.
+    let wide = Vec.filled(n + 1, 0.0f64)
+    for t in c.mesh.tris {
+        let (x, y, z) = t
+        for e in [(x, y), (y, z), (z, x)] {
+            let (i, j) = e
+            let a = c.mesh.verts[i.to_u64()]
+            let b = c.mesh.verts[j.to_u64()]
+            if a.z > b.z { continue }
+            let from = std.f64.floor((a.z - c.lo) / dz).to_u64()
+            let to = std.num.min(std.f64.ceil((b.z - c.lo) / dz).to_u64(), n)
+            for k in from..=to {
+                let at = if b.z > a.z { clampf((c.lo + k.to_f64() * dz - a.z) / (b.z - a.z), 0.0, 1.0) } else { 0.0 }
+                let q = a.lerp(b, at)
+                let r = std.f64.max(std.f64.hypot(q.x - cx, q.y - cy), if b.z > a.z { 0.0 } else { std.f64.hypot(b.x - cx, b.y - cy) })
+                if r > wide[k] { let _ = wide.replace(k, r) catch { NotFound => 0.0 } }
+            }
+        }
+    }
+    let look = std.f64.ceil(g / dz).to_u64()
+    let line: Vec<math.DVec2> = []
+    let last: f64 = 0.0
+    for k in 0..=n {
+        let r: f64 = MIN_POUR_MM
+        for i in (if k > look { k - look } else { 0 })..=std.num.min(k + look, n) {
+            let h = std.f64.abs(i.to_f64() - k.to_f64()) * dz
+            if h <= g { r = std.f64.max(r, wide[i] + std.f64.sqrt(g * g - h * h)) }
+        }
+        r = std.f64.max(r, last - dz)
+        last = r
+        if k == 0 { line.push(math.DVec2.new(r, c.lo - STEP_MM)) }
+        if k % 2 == 0 || k == n { line.push(math.DVec2.new(r, c.lo + k.to_f64() * dz)) }
+    }
+    line.push(math.DVec2.new(last, c.hi + g))
+    line
+}
+
+/// How much wider a part is than the narrowest spot it has to pass on its way out of a silicone
+/// mould, which it leaves through its base.
+pub fn CastPart.stretch(c: CastPart) -> f64 {
+    let neck = std.f64.MAX
+    let most: f64 = 0.0
+    for i in c.base..=c.top {
+        let r = c.plan.rings[i].x
+        if r < AXIS_EPS { continue }
+        neck = std.f64.min(neck, r)
+        most = std.f64.max(most, r / neck - 1.0)
+    }
+    most
+}

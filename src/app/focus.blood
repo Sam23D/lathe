@@ -7,7 +7,7 @@ pub fn side_id() -> ui.Id { ui.key("root").child("main").child("body").child("si
 pub fn field_id(f: Field) -> ui.Id {
     match f {
         Field.Name => ui.key("root").child("main").child("toolbar").child("title").child("edit")
-        Field.Num { num } => side_id().child("${num.section().key()}_body").child("l_${num.spec().key}").child("edit")
+        Field.Num { num } => side_id().child("${num.group()}_body").child("l_${num.spec().key}").child("edit")
     }
 }
 

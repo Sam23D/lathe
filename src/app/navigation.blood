@@ -20,6 +20,7 @@ pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
     e.editing = .None
     e.dialog = .None
     e.view.tab = false
+    e.mould.tab = false
     e.profile_changed()
     e.fit_view()
     e.screen = .Editor
@@ -49,6 +50,7 @@ pub fn Editor.go(mut e: Editor, next: Next) {
         Next.Home => {
             e.screen = .Home
             e.view.tab = false
+            e.mould.tab = false
             e.home.menu = .None
             e.pending = .LoadHome
         }

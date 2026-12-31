@@ -36,6 +36,8 @@ pub struct Profile {
     pub waves: Waves = Waves {}
     /// Leaning, bending or corkscrewing; off by default.
     pub sway: Sway = Sway {}
+    /// How to cast the part; doesn't change the part itself.
+    pub mould: Mould = Mould {}
 }
 
 pub const MAX_STEPS_AROUND: u64 = 4096
@@ -52,6 +54,7 @@ pub fn Profile.clamped(p: Profile) -> Profile {
         hollow: p.hollow.clamped()
         waves: p.waves.clamped()
         sway: p.sway.clamped()
+        mould: p.mould.clamped()
         ..p.clone()
     }
 }

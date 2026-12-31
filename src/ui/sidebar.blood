@@ -8,6 +8,10 @@ priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
     let inner = v.style(ui.Style { pad: ui.Insets.all(14.0) })
     v.col("side", ui.Box { w: .Fill, gap: 10.0, style: inner }) { mut v =>
         let label = label_st(mut v)
+        if e.mould.tab {
+            mould_panel(e, mut v)
+            divider(mut v, "rule0")
+        }
         v.text("h_solid", "Solid", heading_st(mut v))
         if e.info.problem.is_none() {
             let about = if e.info.exact { "" } else { "≈ " }
@@ -47,8 +51,10 @@ priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
         divider(mut v, "rule_fx")
         effects(e, mut v)
         divider(mut v, "rule2")
-        v.text("h_help", "How to", heading_st(mut v))
-        if e.view.tab {
+        v.text("h_help", if e.mould.tab { "How to cast" } else { "How to" }, heading_st(mut v))
+        if e.mould.tab {
+            mould_help(e, mut v)
+        } else if e.view.tab {
             v.text("help1", "Drag the model to rotate it.", label)
             v.text("help2", "When edits settle, the preview shows the exact export mesh (up to 1.5M triangles).", label)
         } else {

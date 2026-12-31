@@ -8,6 +8,7 @@ priv fn all_nums() -> Vec<Num> {
         Num.Creases, Num.Twist, Num.SwirlDepth, Num.SwirlFadeBottom, Num.SwirlFadeTop,
         Num.Cells, Num.Ratio, Num.Gap, Num.PatternDepth, Num.EdgeWidth, Num.Corner, Num.PatternFadeBottom, Num.PatternFadeTop, Num.Samples,
         Num.HoleDiameter, Num.HoleCount, Num.RingPos, Num.HoleRotation, Num.ChamferSize,
+        Num.SiliconeThickness, Num.ShellThickness, Num.CoreTaper,
     ]
 }
 

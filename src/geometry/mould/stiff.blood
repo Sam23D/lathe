@@ -1,0 +1,224 @@
+/// Stiff moulds: printed shells around the part, on a plate that carries the core.
+namespace lathe
+
+/// How far the plate's lip reaches up around the shells, and how thick it is (mm).
+priv const LIP_MM: f64 = 4.0
+priv const LIP_WALL_MM: f64 = 2.4
+/// Seam positions tried for each number of pieces.
+priv const SEAM_TRIES: u64 = 12
+
+/// The shells form the outside up to height `split`; the plate forms everything above it: the
+/// rim, and the inside of a hollow part, or the top of a solid one. Where the outside closes in
+/// at less than 45° it belongs to the plate, or the shells would end in a knife edge.
+priv fn stiff_mould(p0: Profile, q: Quality) -> Result<MouldSet, MouldIssue> {
+    if p0.waves.active() || p0.sway.active() { return .Err(.NeedsSilicone) }
+    if p0.hollow.active() && p0.hollow.follow_creases && p0.swirl.active() && p0.swirl.twist_deg != 0.0 { return .Err(.TwistedInside) }
+    // Pins with a chamfer would be widest at the far end, and never come out.
+    let p = Profile { drainage: Drainage { chamfer: false, ..p0.drainage }, ..p0.clone() }
+    // Without the taper first: it would hide an inside that narrows.
+    let draft = match cast_part(p, MOULD_DRAFT, 0.0) {
+        .Ok(c) => c
+        .Err(issue) => return .Err(issue)
+    }
+    let taper = std.f64.tan(p.mould.taper_deg * std.f64.PI / 180.0)
+    let part = match cast_part(p, q, taper) {
+        .Ok(c) => c
+        .Err(issue) => return .Err(issue)
+    }
+    for i in draft.base + 1..=draft.top {
+        if draft.plan.rings[i].y < draft.plan.rings[i - 1].y - 0.01 { return .Err(.Overhangs { at_y: draft.plan.rings[i].y }) }
+    }
+    let ring = part.split_ring()
+    let split = part.plan.rings[ring].y
+    let (count, seam, catch) = draft.best_seams(p.mould.shells, draft.split_ring())
+    let worst = std.f64.max(catch, draft.plate_catch(draft.split_ring()))
+    if worst > LOCKED_MM { return .Err(.Locked { by_mm: worst }) }
+    let (skin, plate_skin) = part.surfaces(ring, split)
+    let shells = Shells.around(skin, count, seam, part.lo, split, p.mould.shell_mm)
+    let pieces: Vec<MouldPiece> = []
+    let plate = part.plate(plate_skin, shells, split, p.mould.shell_mm)
+    pieces.push(MouldPiece { name: if part.plan.rings.len() - 1 > top_ring(part.plan.rings, true) { "base with core" } else { "base" }, mesh: upside_down(plate) })
+    let k: u64 = 0
+    for shell in shells.build(skin) {
+        let away = shells.pull(k).scale(shells.outer + 0.5 * FLANGE_MM)
+        pieces.push(MouldPiece { name: "shell ${k + 1} of $count", mesh: upside_down(shell), apart: math.DVec3.new(away.x, -away.y, 0.0) })
+        k += 1
+    }
+    .Ok(MouldSet { pieces, cast_mm3: part.mesh.signed_volume(), catch_mm: worst })
+}
+
+/// The ring where the shells end and the plate begins.
+pub fn CastPart.split_ring(c: CastPart) -> u64 {
+    let rings = c.plan.rings.view_of()
+    let s = c.top
+    loop {
+        if s <= c.base + 1 { break }
+        let inwards = rings[s - 1].x - rings[s].x
+        if inwards <= LEVEL_MM || rings[s].y - rings[s - 1].y >= inwards { break }
+        s -= 1
+    }
+    s
+}
+
+/// The part's outside below the split, and the rest without its base, both as mould surfaces.
+pub fn CastPart.surfaces(c: CastPart, ring: u64, split: f64) -> (Mesh, Mesh) {
+    let level = true
+    for v in c.start[ring]..c.end_of(ring) {
+        if std.f64.abs(c.mesh.verts[v].z - split) > LEVEL_MM { level = false }
+    }
+    // A patterned ring in the middle of the curve isn't level: cut through the surface there.
+    let end = c.end_of(if level { ring } else { c.top })
+    let outside: Vec<u64> = []
+    let rest: Vec<u64> = []
+    for t in 0..c.mesh.tris.len() {
+        let (x, y, z) = c.mesh.tris[t]
+        if c.in_base(c.mesh.tris[t]) { continue }
+        if x.to_u64() < end && y.to_u64() < end && z.to_u64() < end { outside.push(t) } else { rest.push(t) }
+    }
+    let skin = piece_of(c.mesh, outside, true)
+    let inner = piece_of(c.mesh, rest, true)
+    if level { return (skin, inner) }
+    let up = math.DVec3.new(0.0, 0.0, 1.0)
+    let above = cut(skin, up, -split)
+    // Join the strip above the cut to the rest: they share the points of the outside's last ring.
+    let at: Map<(u64, u64, u64), u32> = Map.new()
+    for i in 0..inner.verts.len() { at.insert(exact(inner.verts[i]), i.to_u32()) }
+    let ids: Vec<u32> = []
+    for v in above.verts {
+        if at.lookup(exact(v)) is .Some(known) {
+            ids.push(known)
+        } else {
+            ids.push(inner.verts.len().to_u32())
+            inner.verts.push(v)
+        }
+    }
+    for t in above.tris {
+        let (x, y, z) = t
+        inner.tris.push((ids[x.to_u64()], ids[y.to_u64()], ids[z.to_u64()]))
+    }
+    (cut(skin, up.scale(-1.0), split), inner)
+}
+
+/// A point's exact coordinates, to look it up by.
+priv fn exact(p: math.DVec3) -> (u64, u64, u64) { (std.f64.to_bits(p.x), std.f64.to_bits(p.y), std.f64.to_bits(p.z)) }
+
+/// The base plate: the part's top (with the core and pins) in the floor of a shallow tray that
+/// holds the shells. Built around the part the right way up, so it is above it.
+pub fn CastPart.plate(c: CastPart, skin: Mesh, s: Shells, split: f64, thick: f64) -> Mesh {
+    let m = Mesh { verts: skin.verts.clone(), tris: skin.tris.clone() }
+    // Drainage pins end level with the base.
+    let pins = open_loops(m) { p => p.z <= c.lo + LEVEL_MM }
+    for line in pins { cap_loop(mut m, line) }
+    let loops = open_loops(m) { p => std.f64.abs(p.z - split) <= LEVEL_MM }
+    if loops.len() != 1 { return Mesh {} }
+    let edge = counter_clockwise(m, loops[0])
+    let floor = m.tris.len()
+    let near = circle_beside(mut m, edge, s.most + 0.35 * (s.outer - s.most), split)
+    band_between(mut m, edge, near)
+    let tray = s.outline(PLAY_MM)
+    let around = s.outline(PLAY_MM + LIP_WALL_MM)
+    let tray_floor = loop_at(mut m, tray, split)
+    zipper(mut m, near, tray_floor, 0.0, 0.0)
+    let tray_edge = loop_at(mut m, tray, split - LIP_MM)
+    let out_edge = loop_at(mut m, around, split - LIP_MM)
+    band_between(mut m, tray_edge, out_edge)
+    wall_between(mut m, tray_edge, tray_floor)
+    // All of these face down, or in towards the shells.
+    flip_from(mut m, floor)
+    let back = loop_at(mut m, around, c.hi + thick)
+    wall_between(mut m, out_edge, back)
+    fan(mut m, back, c.hi + thick)
+    m
+}
+
+/// The number of pieces, the angle of the first seam, and how far the shells then hook behind the
+/// part. `Auto` uses two pieces unless four come off more easily.
+pub fn CastPart.best_seams(c: CastPart, want: ShellCount, last: u64) -> (u64, f64, f64) {
+    let two = c.seams(2, last)
+    let four = c.seams(4, last)
+    let (_, _, catch2) = two
+    let (_, _, catch4) = four
+    match want {
+        ShellCount.Two => two
+        ShellCount.Four => four
+        ShellCount.Auto => if catch2 > CATCH_MM && catch4 < catch2 - 0.05 { four } else { two }
+    }
+}
+
+pub fn CastPart.seams(c: CastPart, count: u64, last: u64) -> (u64, f64, f64) {
+    if !c.plan.swirl.active() && !c.plan.pattern.active() { return (count, 0.0, 0.0) }
+    let best = std.f64.MAX
+    let seam: f64 = 0.0
+    for k in 0..SEAM_TRIES {
+        let a = 2.0 * std.f64.PI / count.to_f64() * k.to_f64() / SEAM_TRIES.to_f64()
+        let catch = c.hooks(count, a, last, best)
+        if catch < best - 0.001 {
+            best = catch
+            seam = a
+        }
+    }
+    (count, seam, best)
+}
+
+/// How far (mm) a shell hooks behind the part when it is pulled off sideways: going round a
+/// piece, the surface must keep moving across the pull; this is the most it goes back. Gives up
+/// once it is worse than `enough`.
+pub fn CastPart.hooks(c: CastPart, count: u64, seam: f64, last: u64, enough: f64) -> f64 {
+    let n = c.plan.n
+    let span = 2.0 * std.f64.PI / count.to_f64()
+    let pulls: Vec<(f64, f64)> = []
+    for k in 0..count { pulls.push(std.f64.sin_cos(seam + (k.to_f64() + 0.5) * span)) }
+    let worst: f64 = 0.0
+    for i in c.base..=last {
+        if on_axis(c.plan.rings[i]) { continue }
+        // Start at the first point past the seam.
+        let first: u64 = 0
+        let nearest = std.f64.MAX
+        for j in 0..n {
+            let a = past(c.mesh.verts[c.start[i] + j], seam)
+            if a < nearest {
+                nearest = a
+                first = j
+            }
+        }
+        let piece = count
+        let most: f64 = 0.0
+        for t in 0..n {
+            let p = c.mesh.verts[c.start[i] + (first + t) % n]
+            let k = std.num.min((past(p, seam) / span).to_u64(), count - 1)
+            let (s, cs) = pulls[k]
+            let across = cs * p.y - s * p.x
+            if k != piece {
+                piece = k
+                most = across
+            }
+            most = std.f64.max(most, across)
+            worst = std.f64.max(worst, most - across)
+        }
+        if worst > enough { return worst }
+    }
+    worst
+}
+
+/// The angle of a point past the seam, 0 to a full turn.
+priv fn past(p: math.DVec3, seam: f64) -> f64 {
+    let a = std.f64.atan2(p.y, p.x) - seam
+    a - std.f64.floor(a / (2.0 * std.f64.PI)) * 2.0 * std.f64.PI
+}
+
+/// How far (mm) the plate hooks behind the part when it is pulled off upwards: from the split over
+/// the rim and down the inside, the surface must keep moving towards the axis.
+pub fn CastPart.plate_catch(c: CastPart, ring: u64) -> f64 {
+    let least = Vec.filled(c.plan.n, std.f64.MAX)
+    let worst: f64 = 0.0
+    for i in ring..c.plan.rings.len() {
+        if on_axis(c.plan.rings[i]) { continue }
+        for j in 0..c.plan.n {
+            let p = c.mesh.verts[c.start[i] + j]
+            let r = std.f64.hypot(p.x, p.y)
+            worst = std.f64.max(worst, r - least[j])
+            if r < least[j] { let _ = least.replace(j, r) catch { NotFound => 0.0 } }
+        }
+    }
+    worst
+}

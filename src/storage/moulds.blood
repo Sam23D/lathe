@@ -1,0 +1,38 @@
+/// Saving a mould: one STL for each piece, together in a folder.
+namespace lathe
+
+/// Writes the pieces to `folder`, making it if needed. Returns the files' names, or what went
+/// wrong. Pieces with the same names are replaced.
+pub fn save_mould(folder: str, name: str, set: MouldSet) -> Result<Vec<str>, str> needs { Files } {
+    let files: Vec<str> = []
+    let ready: Vec<std.bytes.Bytes> = []
+    // Everything must be right before anything is written.
+    for piece in set.pieces {
+        match stl_of(piece.mesh, "$name, ${piece.name}") {
+            .Ok(bytes) => ready.push(bytes)
+            .Err(problem) => return .Err(problem.message())
+        }
+        files.push("${piece.name}.stl")
+    }
+    if make_dirs(folder) is .Some(err) { return .Err("Could not make the folder $folder: ${err.message()}") }
+    for i in 0..files.len() {
+        if write_file(std.path.join(folder, files[i]), ready[i].view_of()) is .Some(err) { return .Err("Could not write ${files[i]}: ${err.message()}") }
+    }
+    .Ok(files)
+}
+
+/// The folder for a mould saved as `path` in the export sheet: without `.stl`, and with a number
+/// after it when there is already something there, so nothing is replaced.
+pub fn mould_folder(path: str) -> str needs { Files } {
+    let (dir, name) = export_target(path)
+    let first = std.path.join(dir, name)
+    if is_free(first) { return first }
+    let n: u64 = 2
+    loop {
+        let next = "$first $n"
+        if is_free(next) { return next }
+        n += 1
+    }
+}
+
+priv fn is_free(path: str) -> bool needs { Files } { !file_exists(path) && list_files(path).is_empty() }

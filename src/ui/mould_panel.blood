@@ -1,0 +1,74 @@
+/// The Mould tab's part of the sidebar.
+namespace lathe
+
+priv fn mould_panel(e: Editor, mut v: ui.View<Msg>) {
+    v.text("h_mould", "Mould", heading_st(mut v))
+    v.col("mould_body", ui.Box { w: .Fill, gap: 8.0 }) { mut v => mould_controls(e, mut v) }
+    if e.mould.facts is .Some(f) {
+        divider(mut v, "rule_pour")
+        v.text("h_pour", "For one cast", heading_st(mut v))
+        stat(mut v, "cast", "Casting material", "≈ ${fmt_mm(f.cast_mm3 / 1000.0)} cm³")
+        if e.profile.mould.kind == .Silicone { stat(mut v, "sil", "Silicone, once", "≈ ${fmt_mm(f.silicone_mm3 / 1000.0)} cm³") }
+        let notes = e.mould_notes()
+        for i in 0..notes.len() { v.text("note$i", notes[i], text_st(mut v, 12.0, false, HP_LIGHT_GOLD)) }
+        v.text("print", "To print: ${pieces_text(f.pieces)}.", label_st(mut v))
+    }
+}
+
+/// "base, shell 1 of 2 and shell 2 of 2".
+priv fn pieces_text(names: [str]) -> str {
+    let out = ""
+    for i in 0..names.len() {
+        if i > 0 { out = if i + 1 == names.len() { "$out and " } else { "$out, " } }
+        out = "$out${names[i]}"
+    }
+    out
+}
+
+priv fn mould_controls(e: Editor, mut v: ui.View<Msg>) {
+    let m = e.profile.mould
+    v.row("mkind", chip_row()) { mut v =>
+        chip(mut v, "silicone", "Silicone", m.kind == .Silicone, Msg.SetMouldKind { kind: .Silicone })
+        chip(mut v, "stiff", "Stiff, printed", m.kind == .Stiff, Msg.SetMouldKind { kind: .Stiff })
+    }
+    match m.kind {
+        MouldKind.Silicone => {
+            num_row(e, mut v, .SiliconeThickness)
+            v.row("box", chip_row()) { mut v =>
+                v.text("l", "Box  ", label_st(mut v))
+                chip(mut v, "straight", "Straight", m.box_shape == .Straight, Msg.SetBoxShape { shape: .Straight })
+                chip(mut v, "following", "Follows the part", m.box_shape == .Following, Msg.SetBoxShape { shape: .Following })
+            }
+        }
+        MouldKind.Stiff => {
+            v.row("shells", chip_row()) { mut v =>
+                v.text("l", "Shells  ", label_st(mut v))
+                chip(mut v, "auto", "Auto", m.shells == .Auto, Msg.SetShells { count: .Auto })
+                chip(mut v, "two", "2", m.shells == .Two, Msg.SetShells { count: .Two })
+                chip(mut v, "four", "4", m.shells == .Four, Msg.SetShells { count: .Four })
+            }
+            num_row(e, mut v, .ShellThickness)
+            num_row(e, mut v, .CoreTaper)
+        }
+    }
+}
+
+/// How to cast, step by step.
+priv fn mould_help(e: Editor, mut v: ui.View<Msg>) {
+    let steps: Vec<str> = if e.profile.mould.kind == .Silicone {
+        [
+            "1. Print the base with the part on it, and the box.",
+            "2. Put the box on the base, seal the joint, and pour in the silicone.",
+            "3. Once it has set, take off the box, turn it over and pull out the base with the part.",
+            "4. Pour your material into the silicone.",
+        ]
+    } else {
+        [
+            "1. Print all pieces. Coat the insides with release agent.",
+            "2. Stand the shells in the base, and clamp the flanges together.",
+            "3. Pour through the open top, which is the part's base.",
+            "4. Once it has set, take off the clamps, pull off the base, then the shells.",
+        ]
+    }
+    for i in 0..steps.len() { v.text("step$i", steps[i], label_st(mut v)) }
+}

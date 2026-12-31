@@ -27,5 +27,9 @@ priv fn main_column(e: Editor, mut v: ui.View<Msg>) {
 
 /// The curve's problem while it has one, otherwise the last status message.
 priv fn status_bar(e: Editor, mut v: ui.View<Msg>) {
-    if e.info.problem is .Some(p) { status_line(mut v, p.message(), true) } else { status_line(mut v, e.status.text, e.status.error) }
+    if e.info.problem is .Some(p) {
+        status_line(mut v, p.message(), true)
+    } else if e.mould.tab && e.mould.issue is .Some(i) {
+        status_line(mut v, i.message(), true)
+    } else { status_line(mut v, e.status.text, e.status.error) }
 }

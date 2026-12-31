@@ -10,7 +10,7 @@ Before committing, run `blood check`, `blood lint`, `blood test` and `tools/chec
 ```
 src/
   main.blood    start-up and the command line
-  geometry/     the profile, its effects, meshes and STL output
+  geometry/     the profile, its effects, meshes, moulds and STL output
   render/       3D drawing and colours
   storage/      files on disk: profiles and export history
   app/          what the app does: state, messages, settings, Home

@@ -11,6 +11,7 @@ pub enum Num {
     Creases, Twist, SwirlDepth, SwirlFadeBottom, SwirlFadeTop,
     Cells, Ratio, Gap, PatternDepth, EdgeWidth, Corner, PatternFadeBottom, PatternFadeTop, Samples,
     HoleDiameter, HoleCount, RingPos, HoleRotation, ChamferSize,
+    SiliconeThickness, ShellThickness, CoreTaper,
 }
 
 @derive(Copy, Eq, Show)
@@ -62,6 +63,9 @@ pub fn Num.spec(n: Num) -> NumSpec {
         Num.RingPos => spec("hring", "Ring position", .Percent, 100.0 * MIN_RING, 100.0 * MAX_RING, 1.0)
         Num.HoleRotation => spec("hrot", "Rotation", .Degrees, 0.0, 360.0, 1.0)
         Num.ChamferSize => spec("hch", "Chamfer", .Mm, MIN_CHAMFER_MM, MAX_CHAMFER_MM, 0.1)
+        Num.SiliconeThickness => spec("msil", "Silicone thickness", .Mm, MIN_SILICONE_MM, MAX_SILICONE_MM, 1.0)
+        Num.ShellThickness => spec("mshell", "Shell thickness", .Mm, MIN_SHELL_MM, MAX_SHELL_MM, 0.5)
+        Num.CoreTaper => spec("mtaper", "Core taper (°)", .Ratio, 0.0, MAX_TAPER_DEG, 0.25)
     }
 }
 
@@ -96,6 +100,9 @@ pub fn Num.get(n: Num, p: Profile) -> f64 {
         Num.RingPos => p.drainage.ring * 100.0
         Num.HoleRotation => p.drainage.rotation_deg
         Num.ChamferSize => p.drainage.chamfer_mm
+        Num.SiliconeThickness => p.mould.silicone_mm
+        Num.ShellThickness => p.mould.shell_mm
+        Num.CoreTaper => p.mould.taper_deg
     }
 }
 
@@ -130,6 +137,9 @@ pub fn Num.put(n: Num, mut p: Profile, v: f64) {
         Num.RingPos => p.drainage.ring = v / 100.0
         Num.HoleRotation => p.drainage.rotation_deg = v
         Num.ChamferSize => p.drainage.chamfer_mm = v
+        Num.SiliconeThickness => p.mould.silicone_mm = v
+        Num.ShellThickness => p.mould.shell_mm = v
+        Num.CoreTaper => p.mould.taper_deg = v
     }
 }
 
