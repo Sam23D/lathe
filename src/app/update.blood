@@ -236,7 +236,11 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetEasing { easing } => e.profile.swirl.easing = easing
         Msg.SetPatternShape { shape } => {
             e.profile.pattern.shape = shape
-            e.profile.pattern.ratio = shape.proportion()
+            e.profile.pattern.ratio = e.profile.pattern.proportion()
+        }
+        Msg.SetWeave { style } => {
+            e.profile.pattern.weave = style
+            if e.profile.pattern.shape == .Weave { e.profile.pattern.ratio = style.proportion() }
         }
         Msg.SetRelief { relief } => e.profile.pattern.relief = relief
         Msg.SetInvert { on } => e.profile.pattern.invert = on

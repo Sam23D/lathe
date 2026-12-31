@@ -70,14 +70,14 @@ test "resizing in proportion scales decoration, and keeps walls, floor and holes
     let p = Profile {
         hollow: Hollow { enabled: true, wall_mm: 3.0, floor_mm: 4.0 }
         drainage: Drainage { enabled: true, diameter_mm: 5.0 }
-        pattern: Pattern { enabled: true, gap_mm: 1.0, depth_mm: 0.8, edge_mm: 0.5 }
+        pattern: Pattern { enabled: true, gap_mm: 1.0, weave_gap_mm: 0.4, depth_mm: 0.8, edge_mm: 0.5 }
         waves: Waves { enabled: true, height_mm: 6.0 }
         sway: Sway { enabled: true, distance_mm: 8.0 }
         ..Profile.sample()
     }
     let q = p.resized(.Height, 1.5 * p.extent().height, true)
     assert q.hollow == p.hollow && q.drainage == p.drainage
-    assert near(q.pattern.gap_mm, 1.5) && near(q.pattern.depth_mm, 1.2) && near(q.pattern.edge_mm, 0.75)
+    assert near(q.pattern.gap_mm, 1.5) && near(q.pattern.weave_gap_mm, 0.6) && near(q.pattern.depth_mm, 1.2) && near(q.pattern.edge_mm, 0.75)
     assert near(q.waves.height_mm, 9.0) && near(q.sway.distance_mm, 12.0)
     assert q.pattern.cells == p.pattern.cells
     // One size alone, or an effect that is off: no change.

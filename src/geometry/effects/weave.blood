@@ -1,0 +1,167 @@
+/// Weave for the surface pattern: strips that go over and under each other.
+namespace lathe
+
+// Two sets of strips cross. Each strip has a rounded cross-section and rises and falls along its
+// length: highest where it goes over, lowest where it goes under. The surface is whichever strip
+// is higher, or the wall (0) where neither reaches, as in a gap.
+//
+// Like tiles, a weave repeats every cell around and every two rows up, so it meets itself for any
+// number of cells.
+
+/// Which strips cross, and how.
+@derive(Copy, Eq, Show, std.Json)
+pub enum WeaveStyle {
+    /// Thin level rows bending around narrow upright stakes, like wicker.
+    Basket
+    /// Equal strips, level and upright.
+    Cloth
+    /// Equal strips, both slanted.
+    Diagonal
+}
+
+/// The height ÷ width of a cell that suits a style: thin rows, or square crossings.
+pub fn WeaveStyle.proportion(s: WeaveStyle) -> f64 {
+    match s {
+        WeaveStyle.Basket => 0.4
+        WeaveStyle.Cloth => 1.0
+        WeaveStyle.Diagonal => 1.0
+    }
+}
+
+/// A stake's width as a part of the distance between stakes, and its height (rows over it reach 1).
+priv const STAKE_WIDTH: f64 = 0.4
+priv const STAKE_HEIGHT: f64 = 0.62
+/// How high a strip of cloth is where it goes under.
+priv const UNDER: f64 = 0.1
+/// A gap leaves at least this part of a strip.
+priv const LEAST_STRIP: f64 = 0.25
+
+/// One strip seen from a point: its height there (negative beside it) and that height's change
+/// per mm around and along.
+@derive(Copy)
+priv struct Strand {
+    z: f64
+    grad: math.DVec2
+}
+
+/// How a strip lies near a point.
+priv struct Lie {
+    /// Distance (mm) from the strip's middle line, and the direction that grows in.
+    off: f64
+    across: math.DVec2
+    /// Half the strip's width (mm), before the gap.
+    half: f64
+    /// Position along it in crossings: even where it is on top, odd where it is underneath.
+    turn: f64
+    along: math.DVec2
+    /// Its lowest and highest middle.
+    low: f64
+    high: f64
+}
+
+priv fn Pattern.strand(c: Pattern, l: Lie) -> Strand {
+    let half = std.f64.max(l.half - c.weave_gap_mm / 2.0, LEAST_STRIP * l.half)
+    // From flat strips with rounded edges (corner 0) to round rods (0.5).
+    let k = 6.0 - 8.0 * c.corner
+    let q = std.f64.max(std.f64.abs(l.off) / half, 0.000000000001)
+    let qk = std.f64.pow(q, k)
+    let side = if l.off < 0.0 { -1.0 } else { 1.0 }
+    let (sn, cs) = std.f64.sin_cos(std.f64.PI * l.turn)
+    let mid = (l.high + l.low) / 2.0
+    let swing = (l.high - l.low) / 2.0
+    let top = mid + swing * cs
+    let grad = l.across.scale(-side * k * qk / q / half * top).add(l.along.scale(-(1.0 - qk) * std.f64.PI * swing * sn))
+    Strand { z: (1.0 - qk) * top, grad }
+}
+
+/// The nearest strip of each set at `u` cells around and `s` mm along the curve.
+priv fn strands_at(c: Pattern, tile: Tile, u: f64, s: f64) -> (Strand, Strand) {
+    let pitch = tile.inner
+    let v = s / pitch
+    if c.weave == .Diagonal {
+        // Strips of the first set run where p is whole, of the second where q is.
+        let p = u + v / 2.0
+        let q = u - v / 2.0
+        let dp = math.DVec2.new(1.0 / tile.w, 0.5 / pitch)
+        let dq = math.DVec2.new(1.0 / tile.w, -0.5 / pitch)
+        let per = 1.0 / dp.length()
+        let i = std.f64.round(p)
+        let j = std.f64.round(q)
+        let a = Lie { off: (p - i) * per, across: dp.scale(per), half: per / 2.0, turn: q - i, along: dq, low: UNDER, high: 1.0 }
+        let b = Lie { off: (q - j) * per, across: dq.scale(per), half: per / 2.0, turn: p - j + 1.0, along: dp, low: UNDER, high: 1.0 }
+        return (c.strand(a), c.strand(b))
+    }
+    let basket = c.weave == .Basket
+    let half_cell = tile.w / 2.0
+    let x = 2.0 * u
+    let i = std.f64.round(x)
+    let j = std.f64.round(v)
+    let up = Lie {
+        off: (x - i) * half_cell, across: math.DVec2.new(1.0, 0.0), half: half_cell / 2.0 * (if basket { STAKE_WIDTH } else { 1.0 })
+        turn: v - i, along: math.DVec2.new(0.0, 1.0 / pitch)
+        low: if basket { STAKE_HEIGHT } else { UNDER }, high: if basket { STAKE_HEIGHT } else { 1.0 }
+    }
+    let row = Lie {
+        off: (v - j) * pitch, across: math.DVec2.new(0.0, 1.0), half: pitch / 2.0
+        turn: x - j + 1.0, along: math.DVec2.new(1.0 / half_cell, 0.0)
+        low: if basket { 0.0 } else { UNDER }, high: 1.0
+    }
+    (c.strand(up), c.strand(row))
+}
+
+/// What meets at the edge nearest to a point: the two sets of strips, or one of them and the wall.
+@derive(Copy, Eq)
+priv enum Meeting { Strips, FirstWall, SecondWall }
+
+/// Height difference across an edge, and its change per mm.
+priv fn difference(a: Strand, b: Strand, at: Meeting) -> (f64, math.DVec2) {
+    match at {
+        Meeting.Strips => (a.z - b.z, a.grad.sub(b.grad))
+        Meeting.FirstWall => (a.z, a.grad)
+        Meeting.SecondWall => (b.z, b.grad)
+    }
+}
+
+/// `Pattern.probe` for a weave: how far (mm) it is to the nearest place where one strip
+/// disappears under another, or ends at the wall, and the direction away from there.
+priv fn weave_probe(c: Pattern, tile: Tile, u: f64, s: f64) -> (f64, math.DVec2) {
+    let (a, b) = strands_at(c, tile, u, s)
+    let top = if a.z >= b.z { Meeting.FirstWall } else { Meeting.SecondWall }
+    // On a strip, the next one often starts before the first ends: then they meet above the wall.
+    if std.f64.max(a.z, b.z) > 0.0 && walk_to_edge(c, tile, u, s, (a, b), .Strips) is .Some((sd, away, z)) && z >= 0.0 { return (sd, away) }
+    if walk_to_edge(c, tile, u, s, (a, b), top) is .Some((sd, away, _)) { (sd, away) } else { (std.f64.MAX, math.DVec2.ZERO) }
+}
+
+/// Distance to an edge, the direction away from it, and the height there; `.None` when it isn't
+/// within reach of a mesh point.
+priv fn walk_to_edge(c: Pattern, tile: Tile, u: f64, s: f64, from: (Strand, Strand), at: Meeting) -> Option<(f64, math.DVec2, f64)> {
+    let reach = 1.5 * tile.w / (c.samples * c.strips()).to_f64()
+    let (a, b) = from
+    let (d, slope) = difference(a, b, at)
+    let side = if d < 0.0 { -1.0 } else { 1.0 }
+    let normal = math.DVec2.ZERO
+    let walked = math.DVec2.ZERO
+    let height: f64 = 0.0
+    // Strips are rounded, so one straight step only gets near it.
+    for _ in 0..3u64 {
+        let l2 = slope.length_sq()
+        if l2 < 0.000000000001 { return .None }
+        normal = slope.scale(side / std.f64.sqrt(l2))
+        walked = walked.sub(slope.scale(d / l2))
+        if walked.length() > reach { return .None }
+        let (a2, b2) = strands_at(c, tile, u + walked.x / tile.w, s + walked.y)
+        height = if at == .SecondWall { b2.z } else { a2.z }
+        let (d2, slope2) = difference(a2, b2, at)
+        d = d2
+        slope = slope2
+    }
+    // The edge as a straight line through the point that was found.
+    .Some((std.f64.max(-walked.dot(normal), 0.0), normal, height))
+}
+
+/// Height 0..1. A sunk weave is cut into the surface instead: its highest strips stay on it.
+priv fn weave_height(c: Pattern, tile: Tile, u: f64, s: f64) -> f64 {
+    let (a, b) = strands_at(c, tile, u, s)
+    let h = clampf(std.f64.max(a.z, b.z), 0.0, 1.0)
+    if c.relief == .Inset { 1.0 - h } else { h }
+}

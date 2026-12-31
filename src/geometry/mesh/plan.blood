@@ -30,6 +30,10 @@ pub const NO_LIMIT: u64 = std.u64.MAX
 /// Exports above this many triangles (500 MB) are refused; the largest pattern settings
 /// would otherwise ask for tens of millions.
 pub const MAX_EXPORT_TRIS: u64 = 10000000
+/// A coarse weave keeps this many samples per strip if that takes at most `WEAVE_EXTRA` times the
+/// triangles it was given.
+priv const WEAVE_CELL: u64 = 4
+priv const WEAVE_EXTRA: u64 = 4
 /// Columns that fit both the swirl and the pattern are used up to this many.
 priv const MAX_SHARED_COLUMNS: u64 = 4096
 
@@ -111,7 +115,10 @@ pub fn tapered_plan(profile: Profile, quality: Quality, taper: f64) -> Result<Me
             if first && p.pattern.problem(tiled) is .Some(problem) { return .Err(problem) }
             first = false
             let twisted = p.swirl.refine(tiled, columns, q.twist_rings)
-            if exact || sp <= q.least_cell || 2 * columns * twisted.len() <= q.pattern_tris { break (twisted, columns) }
+            let tris = 2 * columns * twisted.len()
+            if exact || sp <= q.least_cell || tris <= q.pattern_tris { break (twisted, columns) }
+            // Strips drawn any coarser look like rings.
+            if p.pattern.shape == .Weave && sp <= WEAVE_CELL && tris / WEAVE_EXTRA <= q.pattern_tris { break (twisted, columns) }
             sp -= 1
         }
     } else if exact {

@@ -44,7 +44,7 @@ pub fn Num.rare(n: Num, p: Profile) -> bool {
     match n {
         Num.SwirlFadeBottom => true
         Num.SwirlFadeTop => true
-        Num.Corner => p.pattern.shape != .Scales
+        Num.Corner => p.pattern.shape.tiled()
         Num.PatternFadeBottom => true
         Num.PatternFadeTop => true
         Num.Samples => true
@@ -146,6 +146,7 @@ pub fn Section.brief(s: Section, p: Profile) -> str {
             PatternShape.Hexagons => "Hexagons"
             PatternShape.Bricks => "Bricks"
             PatternShape.Scales => "Scales"
+            PatternShape.Weave => "Weave"
         }
         Section.Drainage => Unit.Mm.show(p.drainage.diameter_mm)
     }

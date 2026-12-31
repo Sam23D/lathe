@@ -28,6 +28,7 @@
 - **Shape the rim** with soft, scalloped or pointed waves.
 - **Sway** the whole part: lean it, bend it or wind it like a corkscrew.
 - **Decorate** it with twisting creases, or raised and sunken diamonds, hexagons, bricks or scales.
+- **Weave** its surface like a basket, cloth or lattice.
 - **Drain** it with holes through the floor, for planters.
 - **Cast** it instead: export a stiff printed mould or a silicone pouring box.
 - **Collect** your profiles with 3D thumbnails, and reopen any past export with its settings.

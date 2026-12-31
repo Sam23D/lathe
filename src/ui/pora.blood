@@ -4,7 +4,7 @@ namespace lathe
 priv fn pora_ink(hex: u32) -> poraui.core.RgbaColor { poraui.core.rgba32(hex * 256 + 255) }
 
 /// Lathe's palette in PoraUI's slots.
-priv fn pora_theme() -> poraui.theme.Theme {
+priv fn pora_theme(small: f32) -> poraui.theme.Theme {
     poraui.theme.ThemeDocument {
         appearance: .Dark, preset: .Amber
         background: .Some(pora_ink(HP_BLACK)), foreground: .Some(pora_ink(HP_TEXT)), muted: .Some(pora_ink(HP_MUTED))
@@ -16,11 +16,13 @@ priv fn pora_theme() -> poraui.theme.Theme {
         danger: .Some(pora_ink(HP_ERROR)), danger_foreground: .Some(pora_ink(HP_BLACK))
         field: .Some(pora_ink(HP_CANVAS)), field_foreground: .Some(pora_ink(HP_TEXT))
         border: .Some(pora_ink(HP_LINE)), separator: .Some(pora_ink(HP_LINE)), focus: .Some(pora_ink(HP_LIGHT_GOLD))
-        font_sm: .Some(13.0), font_xs: .Some(12.0)
+        font_sm: .Some(13.0), font_xs: .Some(small)
     }.resolve()
 }
 
-pub const PORA: poraui.theme.Theme = pora_theme()
+pub const PORA: poraui.theme.Theme = pora_theme(12.0)
+/// For five choices in a row, whose names wouldn't fit otherwise.
+priv const PORA_TIGHT: poraui.theme.Theme = pora_theme(11.0)
 
 /// A button with a label. Gold (`.Primary`) is for the main one only.
 priv fn action(mut v: ui.View<Msg>, key: str, label: str, variant: poraui.core.Variant, msg: Msg) {
@@ -70,7 +72,7 @@ priv fn pick_strip(mut v: ui.View<Msg>, key: str, picks: [Pick], width: f32) {
         items.push(poraui.Item { key: "$i", label: picks[i].label.clone() })
         if picks[i].on { active = i }
     }
-    poraui.tabs(mut v, key, items, active, PORA, poraui.Tabs { size: .Sm, item_width: width }) { n =>
+    poraui.tabs(mut v, key, items, active, if picks.len() > 4 { PORA_TIGHT } else { PORA }, poraui.Tabs { size: .Sm, item_width: width }) { n =>
         let msg = picks[n.index].msg.clone()
         if n.from_key { Msg.Rove { then: [msg], target: n.target } } else { msg }
     }

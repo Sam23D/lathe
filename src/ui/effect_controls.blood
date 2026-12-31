@@ -149,22 +149,31 @@ priv fn swirl_controls(e: Editor, mut v: ui.View<Msg>) {
 
 priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
     let p = e.profile.pattern
-    // Scales overlap: they have no gaps to swap or widen, and always end in one crisp edge.
-    let tiles = p.shape != .Scales
+    // Scales overlap and strips cross: they have no tiles to swap with gaps, nor edges to set.
+    let tiles = p.shape.tiled()
+    let weave = p.shape == .Weave
     choices(mut v, "pshape", "", [
         pick("Diamonds", p.shape == .Diamonds, Msg.SetPatternShape { shape: .Diamonds })
         pick("Hexagons", p.shape == .Hexagons, Msg.SetPatternShape { shape: .Hexagons })
         pick("Bricks", p.shape == .Bricks, Msg.SetPatternShape { shape: .Bricks })
         pick("Scales", p.shape == .Scales, Msg.SetPatternShape { shape: .Scales })
+        pick("Weave", weave, Msg.SetPatternShape { shape: .Weave })
     ])
+    if weave {
+        choices(mut v, "weave", "", [
+            pick("Basket", p.weave == .Basket, Msg.SetWeave { style: .Basket })
+            pick("Cloth", p.weave == .Cloth, Msg.SetWeave { style: .Cloth })
+            pick("Diagonal", p.weave == .Diagonal, Msg.SetWeave { style: .Diagonal })
+        ])
+    }
     choices(mut v, "relief", "", [
         pick("Outset", p.relief == .Outset, Msg.SetRelief { relief: .Outset })
         pick("Inset", p.relief == .Inset, Msg.SetRelief { relief: .Inset })
     ])
-    if !tiles { switch(mut v, "tips", "Tips point up", p.tips_up, Msg.SetTipsUp { on: !p.tips_up }) }
+    if p.shape == .Scales { switch(mut v, "tips", "Tips point up", p.tips_up, Msg.SetTipsUp { on: !p.tips_up }) }
     num_row(e, mut v, .Cells)
     num_row(e, mut v, .Ratio)
-    if tiles { num_row(e, mut v, .Gap) }
+    if p.shape != .Scales { num_row(e, mut v, .Gap) }
     num_row(e, mut v, .PatternDepth)
     if tiles { edge_controls(e, mut v) } else { num_row(e, mut v, .Corner) }
     if e.profile.swirl.enabled {

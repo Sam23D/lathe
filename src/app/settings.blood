@@ -99,7 +99,7 @@ pub fn Num.get(n: Num, p: Profile) -> f64 {
         Num.SwirlFadeTop => p.swirl.fade_top * 100.0
         Num.Cells => p.pattern.cells.to_f64()
         Num.Ratio => p.pattern.ratio
-        Num.Gap => p.pattern.gap_mm
+        Num.Gap => if p.pattern.shape == .Weave { p.pattern.weave_gap_mm } else { p.pattern.gap_mm }
         Num.PatternDepth => p.pattern.depth_mm
         Num.EdgeWidth => p.pattern.edge_mm
         Num.Corner => p.pattern.corner * 100.0
@@ -136,7 +136,7 @@ pub fn Num.put(n: Num, mut p: Profile, v: f64) {
         Num.SwirlFadeTop => p.swirl.fade_top = v / 100.0
         Num.Cells => p.pattern.cells = whole(v)
         Num.Ratio => p.pattern.ratio = v
-        Num.Gap => p.pattern.gap_mm = v
+        Num.Gap => if p.pattern.shape == .Weave { p.pattern.weave_gap_mm = v } else { p.pattern.gap_mm = v }
         Num.PatternDepth => p.pattern.depth_mm = v
         Num.EdgeWidth => p.pattern.edge_mm = v
         Num.Corner => p.pattern.corner = v / 100.0

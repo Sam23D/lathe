@@ -181,27 +181,30 @@ Creases that run from bottom to top and twist as they climb.
 
 ### Surface pattern
 
-Tiles or scales over the side of the solid.
+Tiles, scales or a weave over the side of the solid.
 
 | Setting | Range |
 |---|---|
-| Shape | *Diamonds*, *Hexagons*, *Bricks* (staggered rows) or *Scales* (overlapping, like a fish) |
+| Shape | *Diamonds*, *Hexagons*, *Bricks* (staggered rows), *Scales* (overlapping, like a fish) or *Weave* |
+| Weave | *Basket* (thin rows bending around upright stakes), *Cloth* (equal strips, one over and one under) or *Diagonal* (the same, slanted) |
 | Outset / Inset | Raise or sink the tiles |
-| Swap tiles and gaps | Turns the pattern inside out (raised ridges or cut grooves). Not for scales |
+| Swap tiles and gaps | Turns the pattern inside out (raised ridges or cut grooves). Not for scales or weaves |
 | Tips point up | *Scales* only. Off, they point down like roof tiles |
 | Cells around | 3–96 |
 | Height ÷ width | 0.25–4 |
-| Gap | 0–5 mm. Not for scales, which overlap |
+| Gap | 0–5 mm. A weave has its own, 0 to begin with, so its strips touch. Not for scales, which overlap |
 | Depth | 0–5 mm |
-| Edges | *Sharp*, *Bevel*, *Round* (with an edge width), or *Pillow*. Scales always end in one crisp edge |
-| Rounding | 0–50%. 50% gives round tiles, and scales from pointed (0%) to round (50%) |
+| Edges | *Sharp*, *Bevel*, *Round* (with an edge width), or *Pillow*. Not for scales, which end in one crisp edge, or weaves |
+| Rounding | 0–50%. 50% gives round tiles, scales from pointed (0%) to round (50%), and strips from flat (0%) to round like rods (50%) |
 | Fade bottom / top | 0–50% of the height |
-| Detail | 6–48 mesh samples per cell (default 12) |
+| Detail | 6–48 mesh samples per cell, or per strip of a weave (default 12) |
 | Follow swirl twist | With a swirl on, rotate the pattern with it. Set the swirl's Depth to 0 for twisted tiles without creases |
 
 - Picking a shape sets a **Height ÷ width** that suits it. For planks, choose *Bricks* and raise it to
   about 3.
 - Scales stand out most at their tips, by the full depth. The step between rows is half of that.
+- A cell of a weave is two strips wide and two rows tall. Even the widest gap leaves a quarter of each
+  strip. A gap shows the wall behind; it doesn't cut through it.
 - The pattern fades out on flat parts of the curve, such as a flat base.
 - Where the curve folds back on itself, the two walls must be further apart than the pattern depth;
   otherwise the editor reports "Pattern too deep".

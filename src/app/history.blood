@@ -195,6 +195,7 @@ priv fn choice_change(a: Profile, b: Profile) -> Option<Change> {
         (a.swirl.shape != b.swirl.shape, "Swirl shape", Section.Swirl)
         (a.pattern.shape != b.pattern.shape, "Pattern shape", Section.Pattern)
         (a.pattern.relief != b.pattern.relief, "Pattern relief", Section.Pattern)
+        (a.pattern.weave != b.pattern.weave, "Pattern weave", Section.Pattern)
         (a.pattern.tips_up != b.pattern.tips_up, "Pattern tips", Section.Pattern)
         (a.pattern.edge != b.pattern.edge, "Pattern edges", Section.Pattern)
         (a.pattern.follow_swirl != b.pattern.follow_swirl, "Pattern twist", Section.Pattern)

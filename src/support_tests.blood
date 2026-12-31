@@ -192,7 +192,8 @@ priv fn random_profile(mut t: std.Tape) -> Profile {
 priv fn random_handle(mut t: std.Tape) -> f64 { t.int_span(-150, 150).to_f64() / 10.0 }
 
 priv const TILE_SHAPES: [PatternShape; 3] = [PatternShape.Diamonds, PatternShape.Hexagons, PatternShape.Bricks]
-priv const PATTERN_SHAPES: [PatternShape; 4] = [PatternShape.Diamonds, PatternShape.Hexagons, PatternShape.Bricks, PatternShape.Scales]
+priv const PATTERN_SHAPES: [PatternShape; 5] = [PatternShape.Diamonds, PatternShape.Hexagons, PatternShape.Bricks, PatternShape.Scales, PatternShape.Weave]
+priv const WEAVES: [WeaveStyle; 3] = [WeaveStyle.Basket, WeaveStyle.Cloth, WeaveStyle.Diagonal]
 
 /// The clickable part of a PoraUI button or menu line.
 priv fn act(id: ui.Id) -> ui.Id { id.child("action") }

@@ -1,0 +1,189 @@
+namespace lathe
+
+priv fn woven(style: WeaveStyle) -> Pattern { Pattern { enabled: true, shape: .Weave, weave: style, ratio: style.proportion(), corner: 0.25 } }
+
+/// The weave on a tube of radius 20, 16 cells around.
+priv fn weave_setup(p: Pattern) -> (Layout, Tile) {
+    let lay = p.layout([math.DVec2.new(20.0, 0.0), math.DVec2.new(20.0, 50.0)])
+    (lay, p.tile(lay, 20.0))
+}
+
+test "strips take turns going over and under" {
+    let cloth = woven(.Cloth)
+    let (lay, tile) = weave_setup(cloth)
+    for j in 0..6u64 {
+        for i in 0..6u64 {
+            let (up, row) = strands_at(cloth, tile, i.to_f64() / 2.0, j.to_f64() * lay.pitch)
+            let (over, under) = if (i + j) % 2 == 0 { (up.z, row.z) } else { (row.z, up.z) }
+            assert std.f64.abs(over - 1.0) < 0.000001 && std.f64.abs(under - UNDER) < 0.000001
+        }
+    }
+    let basket = woven(.Basket)
+    let (lay2, tile2) = weave_setup(basket)
+    // A row in front of a stake, and the next row behind it: there the stake shows.
+    assert std.f64.abs(weave_height(basket, tile2, 0.5, 0.0) - 1.0) < 0.000001
+    assert std.f64.abs(weave_height(basket, tile2, 0.5, lay2.pitch) - STAKE_HEIGHT) < 0.000001
+    let slant = woven(.Diagonal)
+    let (lay3, tile3) = weave_setup(slant)
+    // Both sets are on top in the middle of their own diamonds.
+    for at in [(0.0f64, 0.0f64), (0.5, 1.0), (0.0, 2.0), (1.0, 0.0)] {
+        let (u, rows) = at
+        assert std.f64.abs(weave_height(slant, tile3, u, rows * lay3.pitch) - 1.0) < 0.000001
+    }
+}
+
+test "a weave repeats every cell and every two rows, so it closes around the part" {
+    for style in WEAVES {
+        for gap in [0.0f64, 1.0] {
+            let p = Pattern { weave_gap_mm: gap, ..woven(style) }
+            let (lay, tile) = weave_setup(p)
+            for i in 0..400u64 {
+                let u = i.to_f64() * 0.0791
+                let s = i.to_f64() * 0.1173 - 20.0
+                let h = weave_height(p, tile, u, s)
+                assert h >= 0.0 && h <= 1.0
+                assert std.f64.abs(h - weave_height(p, tile, u + 1.0, s)) < 0.000001
+                assert std.f64.abs(h - weave_height(p, tile, u, s + 2.0 * lay.pitch)) < 0.000001
+                // Half a cell over, the next row is the same, or for slanted strips its mirror image.
+                let next = weave_height(p, tile, (if style == .Diagonal { -u } else { u }) + 0.5, s + lay.pitch)
+                assert std.f64.abs(h - next) < 0.000001
+            }
+        }
+    }
+}
+
+test "the surface has no jumps, and its slopes are the real ones" {
+    for style in WEAVES {
+        let p = Pattern { weave_gap_mm: 0.6, ..woven(style) }
+        let (_, tile) = weave_setup(p)
+        let e: f64 = 0.00001
+        for i in 0..2000u64 {
+            let u = i.to_f64() * 0.0371 + 0.003
+            let s = i.to_f64() * 0.0173 + 0.004
+            let (a, b) = strands_at(p, tile, u, s)
+            let (a1, b1) = strands_at(p, tile, u + e / tile.w, s)
+            let (a2, b2) = strands_at(p, tile, u, s + e)
+            for pair in [(a, a1, a2), (b, b1, b2)] {
+                let (at, right, above) = pair
+                // Between two strips of a set the nearest one changes; both are at the wall there.
+                if at.z < 0.0 { continue }
+                assert std.f64.abs((right.z - at.z) / e - at.grad.x) < 0.01
+                assert std.f64.abs((above.z - at.z) / e - at.grad.y) < 0.01
+            }
+            assert std.f64.abs(weave_height(p, tile, u + e / tile.w, s) - weave_height(p, tile, u, s)) < 0.001
+        }
+    }
+}
+
+/// Whether something else than the highest strip is within `by` of its height.
+priv fn at_edge(p: Pattern, tile: Tile, u: f64, s: f64, by: f64) -> bool {
+    let (a, b) = strands_at(p, tile, u, s)
+    let top = std.f64.max(a.z, b.z)
+    top - std.f64.max(std.f64.min(a.z, b.z), 0.0) < by || top < by
+}
+
+test "mesh points near an edge can be moved onto it" {
+    for style in WEAVES {
+        for gap in [0.0f64, 0.6] {
+            let p = Pattern { weave_gap_mm: gap, ..woven(style) }
+            let (lay, tile) = weave_setup(p)
+            let col = tile.w / (p.samples * p.strips()).to_f64()
+            let (near, hit) = (0u64, 0u64)
+            for i in 0..4000u64 {
+                let u = i.to_f64() * 0.0371
+                let s = i.to_f64() * 0.0173 + 0.01
+                let (sd, g) = p.probe(lay, tile, u, s)
+                let (dx, ds) = p.snap(tile, sd, g, col, 0.45 * lay.spacing, 0.0)
+                if dx == 0.0 && ds == 0.0 { continue }
+                assert std.f64.abs(dx) <= 0.51 * col && std.f64.abs(ds) <= 0.45 * lay.spacing
+                near += 1
+                if at_edge(p, tile, u + dx / tile.w, s + ds, 0.05) { hit += 1 }
+            }
+            // The rest are at corners, where edges bend sharply.
+            assert near > 300 && hit * 100 > near * 95
+        }
+    }
+}
+
+/// How many of 10,000 points the strips leave bare.
+priv fn bare(style: WeaveStyle, gap: f64) -> u64 {
+    let p = Pattern { weave_gap_mm: gap, ..woven(style) }
+    let (_, tile) = weave_setup(p)
+    let n: u64 = 0
+    for i in 0..10000u64 {
+        if weave_height(p, tile, (i % 100).to_f64() / 100.0 + 0.0013, (i / 100).to_f64() * 0.0937 + 0.0017) <= 0.0 { n += 1 }
+    }
+    n
+}
+
+test "a gap shows the wall between the strips, and touching strips leave none" {
+    for style in WEAVES {
+        assert bare(style, 0.0) == 0 && bare(style, 1.0) > 100 && bare(style, 2.0) > bare(style, 1.0)
+        // Even the widest gap leaves some of every strip.
+        assert bare(style, MAX_PATTERN_MM) < 9900
+    }
+}
+
+test "a raised weave adds material and a sunk one removes it, never past the drawn surface" {
+    for style in WEAVES {
+        for relief in [Relief.Outset, Relief.Inset] {
+            for gap in [0.0f64, 1.0] {
+                let p = ptube(40.0, Pattern { relief, depth_mm: 1.0, weave_gap_mm: gap, ..woven(style) })
+                assert sound(p) && columns_valid(p)
+                let (least, most) = (100.0f64, 0.0f64)
+                for v in mesh_of(p).verts {
+                    let r = std.f64.hypot(v.x, v.y)
+                    if r < 1.0 { continue }
+                    least = std.f64.min(least, r)
+                    most = std.f64.max(most, r)
+                }
+                let (lo, hi) = if relief == .Outset { (20.0f64, 21.0f64) } else { (19.0f64, 20.0f64) }
+                assert least > lo - 0.000001 && least < lo + 0.15
+                assert most < hi + 0.000001 && most > hi - 0.1
+            }
+        }
+    }
+}
+
+test "weaves are sound with the other effects, and on an oval" {
+    for style in WEAVES {
+        let p = Profile { pattern: Pattern { samples: 6, cells: 8, ..woven(style) }, hollow: Hollow { enabled: true }, ..Profile.sample() }
+        for q in [
+            p.clone(),
+            Profile { swirl: Swirl { enabled: true, twist_deg: 90.0 }, ..p.clone() },
+            Profile { swirl: Swirl { enabled: true, twist_deg: 90.0, depth: 0.0 }, pattern: Pattern { follow_swirl: true, ..p.pattern.clone() }, ..p.clone() },
+            Profile { waves: Waves { enabled: true }, ..p.clone() },
+            Profile { sway: Sway { enabled: true }, ..p.clone() },
+            Profile { depth_ratio: 0.6, ..p.clone() },
+        ] { assert sound(q) }
+    }
+}
+
+test "the tile settings that a weave doesn't have don't change it" {
+    let base = Profile { pattern: Pattern { samples: 6, ..woven(.Cloth) }, ..Profile.sample() }
+    let same = mesh_of(base)
+    let other = mesh_of(Profile { pattern: Pattern { gap_mm: 4.0, edge: .Pillow, edge_mm: 3.0, invert: true, tips_up: true, ..base.pattern }, ..base.clone() })
+    assert same.verts.len() == other.verts.len()
+    for i in 0..same.verts.len() { assert same.verts[i] == other.verts[i] }
+}
+
+test "patterns saved before weaves existed still load, and a weave survives saving" {
+    let p = Profile.parse("{\"name\":\"Old\",\"anchors\":[{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":20,\"y\":50}],\"pattern\":{\"enabled\":true,\"shape\":\"Bricks\",\"gap_mm\":2.0}}") ?? Profile.sample()
+    assert p.pattern.shape == .Bricks && p.pattern.gap_mm == 2.0 && p.pattern.weave_gap_mm == 0.0
+    for style in WEAVES {
+        let q = Profile { pattern: Pattern { weave_gap_mm: 0.5, ..woven(style) }, ..p.clone() }
+        assert Profile.parse(std.json.encode(q)) == .Some(q)
+    }
+}
+
+test "small pictures of a weave still show its strips, but never get slow" {
+    for style in WEAVES {
+        for cells in [6u64, 12, 24, 96] {
+            let p = Profile { pattern: Pattern { cells, ..woven(style) }, ..Profile.sample() }
+            let plan = mesh_plan(p, THUMB_QUALITY)
+            // The finest basket goes a little over four times, with one sample per strip.
+            assert plan is .Ok(m) && m.triangles() <= 5 * THUMB_TRIS
+            if cells <= 12 { assert plan is .Ok(m) && m.n >= cells * 2 * 4 }
+        }
+    }
+}

@@ -10,16 +10,23 @@ pub enum PatternShape {
     Bricks
     /// Overlapping plates (see `scales.blood`). They have no gaps, edges or `invert`.
     Scales
+    /// Strips going over and under each other (see `weave.blood`). They have their own gap, and no
+    /// edges or `invert`.
+    Weave
 }
 
+/// Whether the shape is separate tiles with gaps and edges.
+pub fn PatternShape.tiled(s: PatternShape) -> bool { s != .Scales && s != .Weave }
+
 /// The height ÷ width that suits a shape: tall diamonds, regular hexagons, wide bricks, and
-/// scales as deep as half their width.
-pub fn PatternShape.proportion(s: PatternShape) -> f64 {
-    match s {
+/// scales as deep as half their width. Each style of weave has its own.
+pub fn Pattern.proportion(p: Pattern) -> f64 {
+    match p.shape {
         PatternShape.Diamonds => 1.5
         PatternShape.Hexagons => 1.15
         PatternShape.Bricks => 0.5
         PatternShape.Scales => 1.0
+        PatternShape.Weave => p.weave.proportion()
     }
 }
 
@@ -60,13 +67,16 @@ pub struct Pattern {
     pub edge: EdgeProfile = .Round
     pub edge_mm: f64 = 1.0
     /// Corner rounding, 0–0.5: fraction of the tile's inner diameter (0.5 = round tiles). For
-    /// scales, how round their tips are.
+    /// scales, how round their tips are; for a weave, how round its strips are.
     pub corner: f64 = 0.10
     /// Scales point up instead of down.
     pub tips_up: bool = false
+    pub weave: WeaveStyle = .Basket
+    /// The gap between a weave's strips. Separate, because strips usually touch and tiles don't.
+    pub weave_gap_mm: f64 = 0.0
     pub fade_bottom: f64 = 0.0
     pub fade_top: f64 = 0.0
-    /// Mesh columns per cell (and roughly rows per cell width).
+    /// Mesh columns per cell, or per strip of a weave (and roughly rows per cell width).
     pub samples: u64 = 12
     /// With a swirl, rotate the pattern with the twist.
     pub follow_swirl: bool = false
@@ -91,6 +101,7 @@ pub fn Pattern.clamped(p: Pattern) -> Pattern {
         cells: std.num.clamp(p.cells, MIN_CELLS, MAX_CELLS)
         ratio: clampf(p.ratio, MIN_RATIO, MAX_RATIO)
         gap_mm: clampf(p.gap_mm, 0.0, MAX_PATTERN_MM)
+        weave_gap_mm: clampf(p.weave_gap_mm, 0.0, MAX_PATTERN_MM)
         depth_mm: clampf(p.depth_mm, 0.0, MAX_PATTERN_MM)
         edge_mm: clampf(p.edge_mm, 0.0, MAX_PATTERN_MM)
         corner: clampf(p.corner, 0.0, MAX_CORNER)
@@ -105,8 +116,14 @@ pub fn Pattern.active(p: Pattern) -> bool { p.enabled && p.depth_mm > 0.0 }
 
 /// Mesh columns must be a multiple of this so every cell gets the same columns.
 pub fn Pattern.unit(p: Pattern) -> u64 {
-    p.cells * p.samples
+    p.cells * p.samples * p.strips()
 }
+
+/// Strips of one set in a cell: each needs its own columns.
+pub fn Pattern.strips(p: Pattern) -> u64 { if p.shape == .Weave { 2 } else { 1 } }
+
+/// Whether level edges run all the way round.
+pub fn Pattern.level_rows(p: Pattern) -> bool { p.shape == .Bricks || (p.shape == .Weave && p.weave == .Basket) }
 
 /// Pattern strength at normalised height t after the end fades.
 pub fn Pattern.fade_at(p: Pattern, t: f64) -> f64 { end_fade(t, p.fade_bottom, p.fade_top) }
@@ -143,6 +160,7 @@ pub fn Pattern.layout(c: Pattern, pts: [math.DVec2]) -> Layout {
         PatternShape.Hexagons => 0.75 * h
         PatternShape.Bricks => h
         PatternShape.Scales => h / 2.0
+        PatternShape.Weave => h / 2.0
     }
     // An edge may cross at most one column per ring, or no mesh line can follow it. Edges run
     // `run` mm around per mm along; ones too level for that are met ring by ring instead.
@@ -152,11 +170,12 @@ pub fn Pattern.layout(c: Pattern, pts: [math.DVec2]) -> Layout {
         // Upright or level, never in between.
         PatternShape.Bricks => 0.0
         PatternShape.Scales => w_ref / h
+        PatternShape.Weave => if c.weave == .Diagonal { w_ref / h } else { 0.0 }
     })
     let steep = 1.0 / std.f64.sqrt(1.0 + run * run) >= STEEP
     let squash = if steep { std.f64.max(run / 0.95, 1.0) } else { 1.0 }
     // Low bricks and scales need as many rings as tall ones to show their edges.
-    let size = if c.shape == .Bricks || c.shape == .Scales { std.f64.min(w_ref, h) } else { w_ref }
+    let size = if c.shape == .Diamonds || c.shape == .Hexagons { w_ref } else { std.f64.min(w_ref / c.strips().to_f64(), h) }
     Layout { w_ref, h, pitch, spacing: std.f64.max(size / c.samples.to_f64() / squash, 0.05) }
 }
 
@@ -222,7 +241,7 @@ pub struct Tile {
     pub poly: Vec<math.DVec2> = []
     pub round: f64 = 0.0
     /// Distance from the tile centre to its nearest edge (Pillow's dome height scale). For
-    /// scales, which have no outline of their own here, the distance between rows.
+    /// scales and weaves, which have no outline of their own here, the distance between rows.
     pub inner: f64 = 0.0
     /// Cell width at this ring's radius.
     pub w: f64 = 0.0
@@ -242,6 +261,7 @@ pub fn base_outline(shape: PatternShape, w: f64, h: f64) -> Vec<math.DVec2> {
         ]
         PatternShape.Bricks => [math.DVec2.new(x, y), math.DVec2.new(-x, y), math.DVec2.new(-x, -y), math.DVec2.new(x, -y)]
         PatternShape.Scales => []
+        PatternShape.Weave => []
     }
 }
 
@@ -329,7 +349,7 @@ priv fn polygon_sd(poly: [math.DVec2], q: math.DVec2) -> (f64, math.DVec2) {
 /// The tile for a ring at radius `r`.
 pub fn Pattern.tile(c: Pattern, lay: Layout, r: f64) -> Tile {
     let w = 2.0 * std.f64.PI * r / c.cells.to_f64()
-    if c.shape == .Scales { return Tile { w, inner: lay.pitch, empty: w <= 0.000001 } }
+    if !c.shape.tiled() { return Tile { w, inner: lay.pitch, empty: w <= 0.000001 } }
     let base = base_outline(c.shape, w, lay.h)
     let room = inradius(base) - c.gap_mm / 2.0
     if room <= 0.000001 { return Tile { w } }
@@ -342,6 +362,7 @@ pub fn Pattern.tile(c: Pattern, lay: Layout, r: f64) -> Tile {
 pub fn Pattern.probe(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64) -> (f64, math.DVec2) {
     if tile.empty { return (std.f64.MAX, math.DVec2.ZERO) }
     if p.shape == .Scales { return scale_probe(p, tile, u, s) }
+    if p.shape == .Weave { return weave_probe(p, tile, u, s) }
     let j0 = std.f64.floor(s / lay.pitch).to_i64()
     let (a, ga) = row_sd(lay, tile, u, s, j0)
     let (b, gb) = row_sd(lay, tile, u, s, j0 + 1)
@@ -401,6 +422,7 @@ pub fn Pattern.height_of(p: Pattern, tile: Tile, sd: f64, min_width: f64) -> f64
 /// Pattern height 0..1 at surface position (u, s). `known` is its `distance`, if worked out before.
 pub fn Pattern.height_at(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64, known: Option<f64>, min_width: f64) -> f64 {
     if p.shape == .Scales && !tile.empty { return scale_height(p, tile, u, s, min_width) }
+    if p.shape == .Weave && !tile.empty { return weave_height(p, tile, u, s) }
     p.height_of(tile, if known is .Some(sd) { sd } else { p.distance(lay, tile, u, s) }, min_width)
 }
 
@@ -408,13 +430,14 @@ pub fn Pattern.height_at(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64, kn
 priv const STEEP: f64 = 0.3
 
 /// How far to move a whole ring at `s` mm along the curve so that it runs along the nearest level
-/// edge of a row of bricks (or the top of that edge's slope): 0 when none is in reach, and for
+/// edge of a row of bricks (or the top of that edge's slope) or of a basket's rows: 0 when none is in reach, and for
 /// other shapes. `back` and `fwd` are the distances to the neighbouring rings: one of two
 /// neighbours always reaches an edge between them, and never both.
 pub fn Pattern.level_move(p: Pattern, lay: Layout, s: f64, back: f64, fwd: f64, min_width: f64) -> f64 {
-    if p.shape != .Bricks { return 0.0 }
-    let (edge, width) = p.effective_edge(min_width)
-    let half = (lay.h - p.gap_mm) / 2.0
+    if !p.level_rows() { return 0.0 }
+    let bricks = p.shape == .Bricks
+    let (edge, width) = if bricks { p.effective_edge(min_width) } else { (EdgeProfile.Pillow, 0.0f64) }
+    let half = if bricks { (lay.h - p.gap_mm) / 2.0 } else { std.f64.max(lay.pitch - p.weave_gap_mm, LEAST_STRIP * lay.pitch) / 2.0 }
     if half <= 0.0 { return 0.0 }
     let from_row = s - std.f64.round(s / lay.pitch) * lay.pitch
     let best: f64 = 0.0
@@ -441,6 +464,8 @@ pub fn Pattern.level_move(p: Pattern, lay: Layout, s: f64, back: f64, fwd: f64, 
 /// put (the ends and corners of the curve).
 pub fn Pattern.snap(p: Pattern, tile: Tile, sd: f64, g: math.DVec2, col: f64, lim_s: f64, min_width: f64) -> (f64, f64) {
     if tile.empty || tile.w <= 0.0 || col <= 0.0 { return (0.0, 0.0) }
+    // Strips have no slope of their own to follow.
+    if p.shape == .Weave { return snap_move(sd, g, col, lim_s) ?? (0.0, 0.0) }
     let scales = p.shape == .Scales
     let (edge, width) = if scales { (EdgeProfile.Bevel, ledge_width(tile, min_width)) } else { p.effective_edge(min_width) }
     // Tiles slope down inside their border, scales outside it.

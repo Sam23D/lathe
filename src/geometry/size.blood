@@ -120,6 +120,7 @@ priv fn Profile.with_decoration(p: Profile, by: f64) -> Profile {
     let out = p.clone()
     if p.pattern.enabled {
         out.pattern.gap_mm = hundredths(p.pattern.gap_mm * by)
+        out.pattern.weave_gap_mm = hundredths(p.pattern.weave_gap_mm * by)
         out.pattern.depth_mm = hundredths(p.pattern.depth_mm * by)
         out.pattern.edge_mm = hundredths(p.pattern.edge_mm * by)
     }

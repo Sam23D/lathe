@@ -212,3 +212,21 @@ test "scales show a direction instead of gaps, edges and invert; each shape star
     press(mut w, mut s, body.child("tips").child("action"))
     assert s.profile.pattern.tips_up && s.info.problem.is_none()
 }
+
+test "a weave has styles and its own gap; the tiles' gap comes back with them" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.EffectOn { section: .Pattern, on: true })
+    let body = side_id().child("pattern").child("body")
+    let w = scene_for(s)
+    assert w.rect_of(body.child("weave")).is_none()
+    press(mut w, mut s, choice(body.child("pshape"), 4))
+    assert s.profile.pattern.shape == .Weave && s.profile.pattern.ratio == 0.4 && Num.Gap.get(s.profile) == 0.0
+    w = scene_for(s)
+    for key in ["edge", "l_edge", "tips", "invert"] { assert w.rect_of(body.child(key)).is_none() }
+    press(mut w, mut s, choice(body.child("weave"), 1))
+    assert s.profile.pattern.weave == .Cloth && s.profile.pattern.ratio == 1.0 && s.info.problem.is_none()
+    s.apply(Msg.SetNum { num: .Gap, value: 0.5 })
+    assert s.profile.pattern.weave_gap_mm == 0.5 && s.profile.pattern.gap_mm == 1.0
+    s.apply(Msg.SetPatternShape { shape: .Bricks })
+    assert Num.Gap.get(s.profile) == 1.0
+}

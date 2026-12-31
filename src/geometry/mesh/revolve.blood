@@ -153,8 +153,8 @@ priv fn patterned_ring(mut m: Mesh, mut hv: Vec<f64>, plan: MeshPlan, wall: Wall
     let back = if i > 0 { arc[i] - arc[i - 1] } else { 0.0 }
     let fwd = if i < last { arc[i + 1] - arc[i] } else { 0.0 }
     let still = i == 0 || i == last || is_corner(pts, i)
-    // Bricks' level edges go all the way round, so whole rings move onto them, not single points.
-    let whole = plan.pattern.shape == .Bricks
+    // The level edges of bricks and baskets go all the way round, so whole rings move onto them, not single points.
+    let whole = plan.pattern.level_rows()
     let lim_s = if still || whole { 0.0 } else { SNAP_REACH * std.f64.min(back, fwd) }
     let step = std.f64.max(back, fwd)
     let level = if still || !whole { 0.0 } else { plan.pattern.level_move(wall.lay, arc[i], back, fwd, MIN_EDGE_STEPS * std.f64.max(2.0 * std.f64.PI * pts[i].x / n.to_f64(), step)) }

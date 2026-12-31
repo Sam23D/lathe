@@ -169,21 +169,28 @@ test "stiff: straight and twisted creases come off in four pieces" {
 }
 
 /// Checks that a pattern fills its mould exactly, and catches no more than reported.
-priv fn pattern_fits(shape: PatternShape) {
-    let p = Profile { pattern: Pattern { enabled: true, shape, ratio: shape.proportion(), samples: 6 }, ..Profile.sample() }
+priv fn pattern_fits(shape: PatternShape, weave: WeaveStyle) {
+    let bare = Pattern { enabled: true, shape, weave, samples: 6 }
+    let p = Profile { pattern: Pattern { ratio: bare.proportion(), ..bare }, ..Profile.sample() }
     let (bad, catch, _) = stiff_fit(p, .Auto)
     assert bad.crossed == 0 && bad.overlaps == 0 && bad.gaps == 0
     assert bad.hits == 0 || catch > 0.05
     assert catch <= LOCKED_MM
 }
 
-test "stiff: diamonds" { pattern_fits(.Diamonds) }
+test "stiff: diamonds" { pattern_fits(.Diamonds, .Basket) }
 
-test "stiff: hexagons" { pattern_fits(.Hexagons) }
+test "stiff: hexagons" { pattern_fits(.Hexagons, .Basket) }
 
-test "stiff: bricks" { pattern_fits(.Bricks) }
+test "stiff: bricks" { pattern_fits(.Bricks, .Basket) }
 
-test "stiff: scales" { pattern_fits(.Scales) }
+test "stiff: scales" { pattern_fits(.Scales, .Basket) }
+
+test "stiff: basket weave" { pattern_fits(.Weave, .Basket) }
+
+test "stiff: cloth weave" { pattern_fits(.Weave, .Cloth) }
+
+test "stiff: diagonal weave" { pattern_fits(.Weave, .Diagonal) }
 
 test "stiff: the check does notice shells that catch, and so does the mould" {
     let shallow = Profile { swirl: Swirl { depth: 0.1, ..FLUTED }, ..Profile.sample() }

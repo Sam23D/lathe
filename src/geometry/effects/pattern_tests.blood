@@ -261,7 +261,9 @@ test "random patterned profiles stay closed, outward and unfolded" {
         let edges = [EdgeProfile.Sharp, EdgeProfile.Bevel, EdgeProfile.Round, EdgeProfile.Pillow]
         let pat = Pattern {
             enabled: true
-            shape: PATTERN_SHAPES[t.pick(4)]
+            shape: PATTERN_SHAPES[t.pick(5)]
+            weave: WEAVES[t.pick(3)]
+            weave_gap_mm: t.uint_span(0, 30).to_f64() / 10.0
             cells: t.uint_span(3, 24)
             ratio: t.uint_span(5, 80).to_f64() / 20.0
             gap_mm: t.uint_span(0, 30).to_f64() / 10.0

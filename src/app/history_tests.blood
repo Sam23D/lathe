@@ -105,6 +105,7 @@ priv fn edits() -> Vec<Msg> {
         Msg.SetRelief { relief: .Inset }
         Msg.SetInvert { on: true }
         Msg.SetTipsUp { on: true }
+        Msg.SetWeave { style: .Diagonal }
         Msg.SetEdge { edge: .Sharp }
         Msg.SetFollowSwirl { on: !Pattern {}.follow_swirl }
         Msg.SetHoleLayout { layout: .Centre }
