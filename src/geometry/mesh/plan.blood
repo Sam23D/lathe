@@ -47,6 +47,9 @@ pub struct MeshPlan {
     pub inside: Option<Inside> = .None
     /// The wavy rim, applied to the finished mesh.
     pub dip: Option<Dip> = .None
+    /// How far the finished round mesh is stretched along x and y (see `Profile.stretch`).
+    pub wide: f64 = 1.0
+    pub deep: f64 = 1.0
     /// The sway, applied last.
     pub bend: Option<Bend> = .None
 }
@@ -80,6 +83,9 @@ pub fn tapered_plan(profile: Profile, quality: Quality, taper: f64) -> Result<Me
     if !p.swirl.active() && !followed { p.swirl.enabled = false }
     let pts = p.polyline()
     if validate(pts) is .Some(problem) { return .Err(problem) }
+    // From here on the part is as wide as its narrow side; `build` stretches it.
+    let (wide, deep) = p.stretch()
+    pts = widened(pts, 1.0 / wide)
     let exact = q.tris == NO_LIMIT
     if p.hollow.active() {
         pts = p.hollow.outline(pts)
@@ -115,7 +121,7 @@ pub fn tapered_plan(profile: Profile, quality: Quality, taper: f64) -> Result<Me
         layout_within(pts, p.steps, p.swirl, p.waves, q)
     }
     let kept = trim_near_axis(rings, n)
-    let plan = MeshPlan { rings: kept, n, swirl: p.swirl, pattern: p.pattern.clone(), bend }
+    let plan = MeshPlan { rings: kept, n, swirl: p.swirl, pattern: p.pattern.clone(), bend, wide, deep }
     if p.hollow.active() {
         match p.hollow.add(plan.rings, p.swirl, p.pattern, p.waves, bend, n, q) {
             .Ok((all, inside)) => {
@@ -132,6 +138,8 @@ pub fn tapered_plan(profile: Profile, quality: Quality, taper: f64) -> Result<Me
         let scale = if plan.inside is .Some(c) && !c.scale.is_empty() { c.scale[c.scale.len() - 1] } else { 1.0 }
         match p.drainage.layout_for(plan.rings, p.swirl, p.pattern, scale) {
             .Ok((f, holes)) => {
+                holes.wide = wide
+                holes.deep = deep
                 if bend is .Some(b) { holes.levels = b.pieces(f.hi - f.lo, q.sway_tol()) }
                 let (rings, moved) = cut_floor(plan.rings, f)
                 plan.rings = rings
@@ -258,10 +266,11 @@ priv const BANDS: u64 = 24
 pub fn Profile.cavity(profile: Profile) -> Vec<math.DVec2> {
     let p = profile.clamped()
     if !p.hollow.active() || p.polyline().len() < 2 { return [] }
-    let outside = p.hollow.outline(p.polyline())
+    let (wide, _) = p.stretch()
+    let outside = p.hollow.outline(widened(p.polyline(), 1.0 / wide))
     let (lo, hi) = height_range(outside)
     match p.hollow.add(outside, p.swirl, p.pattern, p.waves, p.sway.fit(lo, hi), columns(p), Quality { twist_rings: LIVE_TWIST_RINGS, inside_tol: LIVE_INSIDE_TOL_MM }) {
-        .Ok((rings, inside)) => rings[inside.first - 1..rings.len()].to_vec()
+        .Ok((rings, inside)) => widened(rings[inside.first - 1..rings.len()], wide)
         .Err(_) => []
     }
 }
@@ -289,7 +298,7 @@ pub fn Profile.valley(profile: Profile) -> Vec<math.DVec2> {
         to += 1
     }
     let out: Vec<math.DVec2> = []
-    for i in from..=to { out.push(math.DVec2.new(rings[i].x, d.lower(rings[i].y, 1.0))) }
+    for i in from..=to { out.push(math.DVec2.new(plan.wide * rings[i].x, d.lower(rings[i].y, 1.0))) }
     if to + 1 == rings.len() && !on_axis(rings[to]) { out.push(math.DVec2.new(0.0, rings[to].y)) }
     out
 }

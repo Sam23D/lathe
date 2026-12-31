@@ -29,7 +29,7 @@ priv fn stage(e: Editor, a: Area, mut v: ui.View<Msg>) {
         }
         v.canvas_static("handles", size) { mut c => paint_handles(e, o, mut c) }
         // New profiles say what to do; the rest is in Help.
-        stage_note(mut v, if e.file.is_empty() && !e.dirty() { "Drag the points to shape it. Right-click to add one." } else { "Grid ${fmt_mm(grid_step(e.scale))} mm" })
+        stage_note(mut v, if e.file.is_empty() && !e.dirty() { "Drag the points to shape it. Right-click to add one." } else { drawing_note(e) })
         v.rect("input", a.fill(clear_st(mut v)))
         v.on_drag { ev =>
             let x = ev.x - ev.rect.x - o.x.to_f32()
@@ -51,6 +51,13 @@ priv fn stage(e: Editor, a: Area, mut v: ui.View<Msg>) {
     // Right-clicks are handled on the stage container: secondary presses on the drag layer
     // (or the menu's backdrop) travel up to the nearest `on_input`, which is this one.
     v.on_input { move ev => right_click(ev, o) }
+}
+
+/// The grid's size, and which side of an oval part this is.
+priv fn drawing_note(e: Editor) -> str {
+    let grid = "Grid ${fmt_mm(grid_step(e.scale))} mm"
+    if !e.profile.oval() { return grid }
+    "$grid. Front view, ${fmt_mm(e.profile.extent().depth)} mm deep"
 }
 
 /// Marks where the curve goes wrong: a ring around the spot, or a line at its height.
@@ -194,14 +201,16 @@ priv fn paint_grooves(e: Editor, o: math.DVec2, mut c: ui.canvas.Ctx) {
 /// Dashed line at the pattern's reach: tile tops for Outset, the bottom of the cut for Inset
 /// (scaled by the fades and the wall factor, so flat parts show none).
 priv fn paint_relief(e: Editor, o: math.DVec2, mut c: ui.canvas.Ctx) {
-    let pts = e.profile.polyline()
+    // Tiles are laid out on the narrow side (see `Profile.stretch`).
+    let (wide, _) = e.profile.stretch()
+    let pts = widened(e.profile.polyline(), 1.0 / wide)
     if pts.len() < 2 { return }
     let (lo, hi) = height_range(pts)
     let (_, wall) = frames(pts, 0.0)
     let reached: Vec<math.DVec2> = []
     for i in 0..pts.len() {
         let q = pts[i]
-        reached.push(math.DVec2.new(q.x + e.profile.pattern.reach(q.x, wall[i], norm_height(q.y, lo, hi)), q.y))
+        reached.push(math.DVec2.new(wide * (q.x + e.profile.pattern.reach(q.x, wall[i], norm_height(q.y, lo, hi))), q.y))
     }
     mirrored_dashes(e, o, mut c, reached, rgba(HP_MUTED, 0.85), 5.0)
 }

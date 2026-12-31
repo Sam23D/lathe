@@ -9,7 +9,7 @@ namespace lathe
 /// - `LATHE_TAB=3d` or `mould`, `LATHE_YAW=radians`: show that tab, turned.
 /// - `LATHE_ACTION`: `export`, `save`, `saveas`, `menu` (right-click at `LATHE_MENU_AT=x,y` mm),
 ///   `edit` (types a Twist; needs the swirl on), `below`, `tools` (the ••• menu), `help`, `more`
-///   (rarely used settings), or `search` (for `LATHE_SEARCH`).
+///   (rarely used settings), `size` (the Size card), or `search` (for `LATHE_SEARCH`).
 /// - `LATHE_SIZE=1600x1000`: the window's size.
 /// - `LATHE_SHOT_DELAY_MS`: wait before the picture (1500).
 ///
@@ -83,6 +83,7 @@ pub fn Shot.first_msg(s: Shot, e: Editor) -> Msg {
         "tools" => Msg.ToolsMenu { open: true }
         "help" => Msg.ShowHelp
         "more" => Msg.ToggleMore
+        "size" => Msg.ToggleSize
         "search" => Msg.SearchText { text: s.search.clone() }
         "menu" => {
             let at = e.to_screen(s.menu_x, s.menu_y)

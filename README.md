@@ -23,6 +23,7 @@
 ## Features
 
 - **Draw** the outline with Bézier curves, in millimetres, and see the exact solid in 3D.
+- **Resize** it in proportion, or only its width, depth or height, for oval parts too.
 - **Hollow** it into a pot, cup or vase with an even wall.
 - **Shape the rim** with soft, scalloped or pointed waves.
 - **Sway** the whole part: lean it, bend it or wind it like a corkscrew.

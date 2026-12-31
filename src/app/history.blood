@@ -9,7 +9,11 @@ pub struct Step {
     pub before: Profile
     pub after: Profile
     pub tab: Tab
+    /// Resizing the part, in words. It moves every point, so comparing profiles can't tell.
+    pub resized: Option<str> = .None
 }
+
+priv fn Step.change(s: Step) -> Change { if s.resized is .Some(name) { change(name, .Size) } else { change_between(s.before, s.after) } }
 
 @derive(Copy, Eq, Show)
 pub enum Tab { Profile, Preview, Mould }
@@ -31,6 +35,8 @@ pub struct History {
     pub gesture: Gesture = .None
     /// The status line says what was undone.
     pub told: bool = false
+    /// Set by a resize, for the step about to be recorded.
+    pub resized: Option<str> = .None
 }
 
 /// The gesture a message is part of.
@@ -51,6 +57,7 @@ pub fn Editor.record(mut e: Editor, before: Profile, gesture: Gesture) {
         e.say("", false)
     }
     e.history.future.clear()
+    let resized = std.mem.replace(mut e.history.resized, .None)
     let first = before.clone()
     if gesture != .None && gesture == e.history.gesture {
         if (try e.history.past.pop()).ok() is .Some(last) { first = last.before.clone() }
@@ -68,31 +75,31 @@ pub fn Editor.record(mut e: Editor, before: Profile, gesture: Gesture) {
             k += 1
         }
     }
-    e.history.past.push(Step { before: first, after: e.profile.clone(), tab: e.tab() })
+    e.history.past.push(Step { before: first, after: e.profile.clone(), tab: e.tab(), resized })
     e.history.gesture = gesture
 }
 
 pub fn Editor.undo(mut e: Editor) {
     let .Some(s) = (try e.history.past.pop()).ok() else { return }
-    e.travel(s.after, s.before, s.tab, "Undid ${change_between(s.before, s.after).name}")
+    e.travel(s.after, s.before, s, "Undid")
     e.history.future.push(s)
 }
 
 pub fn Editor.redo(mut e: Editor) {
     let .Some(s) = (try e.history.future.pop()).ok() else { return }
-    e.travel(s.before, s.after, s.tab, "Redid ${change_between(s.before, s.after).name}")
+    e.travel(s.before, s.after, s, "Redid")
     e.history.past.push(s)
 }
 
 /// Goes from one profile to another, shows where they differ and says so.
-priv fn Editor.travel(mut e: Editor, from: Profile, to: Profile, tab: Tab, text: str) {
+priv fn Editor.travel(mut e: Editor, from: Profile, to: Profile, s: Step, verb: str) {
     e.profile = to.clone()
     e.drag = .None
     e.slide = .None
     e.menu = .None
     e.history.gesture = .None
     e.profile_changed()
-    let c = change_between(from, to)
+    let c = s.change()
     match c.place {
         Place.Name => {}
         Place.Curve => {
@@ -100,15 +107,20 @@ priv fn Editor.travel(mut e: Editor, from: Profile, to: Profile, tab: Tab, text:
             e.sel = if changed_point(from, to) is .Some(i) { .Some(Grab { anchor: i, part: .Point }) } else { .None }
         }
         // These are next to the drawing and the preview, but not the mould.
-        Place.Output => if e.mould.tab { e.show_tab(tab) }
+        Place.Output => if e.mould.tab { e.show_tab(s.tab) }
+        Place.Size => {
+            if e.mould.tab { e.show_tab(s.tab) }
+            e.open_size()
+            e.keep_in_view()
+        }
         Place.Effect { section } => {
-            if e.mould.tab { e.show_tab(tab) }
+            if e.mould.tab { e.show_tab(s.tab) }
             e.open_section(section)
             if c.rare { e.more = true }
         }
         Place.Mould => e.show_tab(.Mould)
     }
-    e.say(text, false)
+    e.say("$verb ${c.name}", false)
     e.history.told = true
 }
 
@@ -126,6 +138,7 @@ pub fn Editor.show_tab(mut e: Editor, tab: Tab) {
 pub enum Place {
     Name
     Curve
+    Size
     Output
     Effect { section: Section }
     Mould
@@ -146,6 +159,7 @@ priv fn change(name: str, place: Place) -> Change { Change { name: name.clone(),
 pub fn change_between(a: Profile, b: Profile) -> Change {
     if a.name != b.name { return change("the name", .Name) }
     if a.anchors != b.anchors { return change(curve_change(a, b), .Curve) }
+    if a.depth_ratio != b.depth_ratio { return change("changing the depth", .Size) }
     if a.steps != b.steps { return change("steps around", .Output) }
     if a.hollow.enabled && a.drainage.enabled && !b.hollow.enabled && !b.drainage.enabled { return change("casting it solid", .Effect { section: .Hollow }) }
     for s in SECTIONS {
@@ -181,7 +195,6 @@ priv fn choice_change(a: Profile, b: Profile) -> Option<Change> {
         (a.swirl.shape != b.swirl.shape, "Swirl shape", Section.Swirl)
         (a.pattern.shape != b.pattern.shape, "Pattern shape", Section.Pattern)
         (a.pattern.relief != b.pattern.relief, "Pattern relief", Section.Pattern)
-        (a.pattern.invert != b.pattern.invert, "Pattern tiles and gaps", Section.Pattern)
         (a.pattern.tips_up != b.pattern.tips_up, "Pattern tips", Section.Pattern)
         (a.pattern.edge != b.pattern.edge, "Pattern edges", Section.Pattern)
         (a.pattern.follow_swirl != b.pattern.follow_swirl, "Pattern twist", Section.Pattern)
@@ -192,6 +205,7 @@ priv fn choice_change(a: Profile, b: Profile) -> Option<Change> {
         let (differs, name, section) = c
         if differs { return .Some(change(name, .Effect { section })) }
     }
+    if a.pattern.invert != b.pattern.invert { return .Some(Change { name: "Pattern tiles and gaps", place: .Effect { section: .Pattern }, rare: true }) }
     if a.swirl.easing != b.swirl.easing { return .Some(Change { name: "Swirl easing", place: .Effect { section: .Swirl }, rare: true }) }
     if a.mould.kind != b.mould.kind { return .Some(change("Mould kind", .Mould)) }
     if a.mould.box_shape != b.mould.box_shape { return .Some(change("Mould box", .Mould)) }

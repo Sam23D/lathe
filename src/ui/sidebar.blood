@@ -12,6 +12,7 @@ priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
                 if e.mould.tab {
                     mould_cards(e, mut v)
                 } else {
+                    size_card(e, mut v)
                     caption(mut v, "h_fx", "Effects")
                     effects(e, mut v)
                     caption(mut v, "h_out", "Output")
@@ -36,7 +37,7 @@ priv fn summary(e: Editor, mut v: ui.View<Msg>) {
     } else if i.problem.is_some() {
         [("Volume", "—"), ("Size", "—"), ("Triangles", "—")]
     } else {
-        let size = if i.sway_mm > 0.0 { "${whole_mm(i.across_x)} × ${whole_mm(i.across_y)} × ${whole_mm(i.height_mm)}" } else { "⌀ ${whole_mm(i.diameter_mm)} × ${whole_mm(i.height_mm)}" }
+        let size = if i.sway_mm > 0.0 || i.oval { "${whole_mm(i.across_x)} × ${whole_mm(i.across_y)} × ${whole_mm(i.height_mm)}" } else { "⌀ ${whole_mm(i.diameter_mm)} × ${whole_mm(i.height_mm)}" }
         [("Volume", "$about${volume_text(i.volume_mm3)}"), ("Size, mm", size), ("Triangles", count_text(i.triangles))]
     }
     v.row("summary", ui.Box { w: .Fill, gap: 10.0, style: card_st(mut v, false, ui.Insets.xy(CARD_PAD, 9.0)) }) { mut v =>

@@ -22,6 +22,9 @@ pub struct Editor {
     /// The effect whose controls are showing in the sidebar, and whether its rarely used ones are.
     pub open: Option<Section> = .None
     pub more: bool = false
+    /// The Size card is open (then no effect is), and sizes change in proportion.
+    pub sizing: bool = false
+    pub keep: bool = true
     /// The toolbar's ••• menu is open.
     pub tools: bool = false
     /// The slider being dragged.
@@ -53,7 +56,7 @@ pub struct Status {
 
 pub fn Editor.new(move profile: Profile) -> Editor {
     let p = profile.clamped()
-    Editor { info: measure(p), open: p.first_effect(), saved: p.clone(), profile: p }
+    Editor { info: measure(p), open: p.first_effect(), sizing: p.first_effect().is_none(), saved: p.clone(), profile: p }
 }
 
 /// Asks for the profile to be saved to its file (a new one if it has none).

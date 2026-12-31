@@ -1,0 +1,213 @@
+namespace lathe
+
+/// How wide, deep and tall a finished mesh is.
+priv fn spans(m: Mesh) -> math.DVec3 {
+    let lo = m.verts[0]
+    let hi = m.verts[0]
+    for v in m.verts {
+        lo = lo.min(v)
+        hi = hi.max(v)
+    }
+    hi.sub(lo)
+}
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.000001 * std.f64.max(std.f64.abs(b), 1.0) }
+
+/// Steps that put a mesh column on both axes, so spans are exact.
+priv fn plain_vase() -> Profile { Profile { steps: 64, ..Profile.sample() } }
+
+test "in proportion, everything about a plain part scales exactly" {
+    let p = plain_vase()
+    let e = p.extent()
+    let was = mesh_of(p)
+    for axis in AXES {
+        let q = p.resized(axis, 1.5 * e.get(axis), true)
+        for a in AXES { assert near(q.extent().get(a), 1.5 * e.get(a)) }
+        let m = mesh_of(q)
+        assert near(m.signed_volume(), 3.375 * was.signed_volume())
+        assert m.tris.len() == was.tris.len()
+        assert !q.oval()
+    }
+}
+
+test "one size at a time leaves the other two alone, in the finished part too" {
+    let p = plain_vase()
+    let was = mesh_of(p)
+    let s = spans(was)
+    let e = p.extent()
+    assert near(s.x, e.width) && near(s.y, e.depth) && near(s.z, e.height)
+    for by in [0.5f64, 0.8, 1.7, 3.0] {
+        let wide = spans(mesh_of(p.resized(.Width, by * e.width, false)))
+        assert near(wide.x, by * s.x) && near(wide.y, s.y) && near(wide.z, s.z)
+        let deep = mesh_of(p.resized(.Depth, by * e.depth, false))
+        assert near(spans(deep).x, s.x) && near(spans(deep).y, by * s.y) && near(spans(deep).z, s.z)
+        assert near(deep.signed_volume(), by * was.signed_volume())
+        let tall = spans(mesh_of(p.resized(.Height, by * e.height, false)))
+        assert near(tall.x, s.x) && near(tall.y, s.y) && near(tall.z, by * s.z)
+    }
+}
+
+test "making an oval as wide as deep makes it round again" {
+    let p = plain_vase()
+    let q = p.resized(.Width, 100.0, false)
+    assert q.oval()
+    let r = q.resized(.Depth, 100.0, false)
+    assert !r.oval() && r.depth_ratio == 1.0
+    // In proportion, an oval keeps its shape.
+    let half = q.resized(.Width, 50.0, true)
+    assert near(half.depth_ratio, q.depth_ratio) && near(half.extent().depth, q.extent().depth / 2.0)
+}
+
+test "the base stays at its height" {
+    let p = Profile { anchors: [Anchor { x: 0.0, y: 10.0 }, Anchor { x: 20.0, y: 10.0 }, Anchor { x: 30.0, y: 60.0 }], ..Profile.sample() }
+    for keep in [true, false] {
+        let q = p.resized(.Height, 100.0, keep)
+        assert q.anchors[0].y == 10.0 && near(q.anchors[2].y, 110.0)
+    }
+}
+
+test "resizing in proportion scales decoration, and keeps walls, floor and holes" {
+    let p = Profile {
+        hollow: Hollow { enabled: true, wall_mm: 3.0, floor_mm: 4.0 }
+        drainage: Drainage { enabled: true, diameter_mm: 5.0 }
+        pattern: Pattern { enabled: true, gap_mm: 1.0, depth_mm: 0.8, edge_mm: 0.5 }
+        waves: Waves { enabled: true, height_mm: 6.0 }
+        sway: Sway { enabled: true, distance_mm: 8.0 }
+        ..Profile.sample()
+    }
+    let q = p.resized(.Height, 1.5 * p.extent().height, true)
+    assert q.hollow == p.hollow && q.drainage == p.drainage
+    assert near(q.pattern.gap_mm, 1.5) && near(q.pattern.depth_mm, 1.2) && near(q.pattern.edge_mm, 0.75)
+    assert near(q.waves.height_mm, 9.0) && near(q.sway.distance_mm, 12.0)
+    assert q.pattern.cells == p.pattern.cells
+    // One size alone, or an effect that is off: no change.
+    let tall = p.resized(.Height, 150.0, false)
+    assert tall.pattern == p.pattern && tall.waves == p.waves && tall.sway == p.sway
+    let off = Profile { pattern: Pattern {}, ..p.clone() }.resized(.Height, 150.0, true)
+    assert off.pattern == Pattern {}
+}
+
+test "sizes stop at their limits" {
+    let p = plain_vase()
+    let e = p.extent()
+    // The part is taller than wide, so its height reaches the limit first.
+    let big = p.resized(.Width, 5000.0, true)
+    assert near(big.extent().height, MAX_SIZE_MM) && near(big.extent().width / big.extent().height, e.width / e.height)
+    let small = p.resized(.Height, 0.0, true)
+    assert near(small.extent().width, MIN_SIZE_MM)
+    assert near(p.resized(.Height, 9999.0, false).extent().height, MAX_SIZE_MM)
+    let flat = p.resized(.Depth, 1.0, false)
+    assert near(flat.extent().depth, e.width / MAX_STRETCH)
+    let wide = p.resized(.Width, 900.0, false)
+    assert near(wide.extent().width, e.depth * MAX_STRETCH) && near(wide.extent().depth, e.depth)
+    // Without a curve there is nothing to resize.
+    let none = Profile { anchors: [], ..Profile.sample() }
+    assert none.resized(.Width, 50.0, true) == none
+}
+
+test "an oval part's wall is never thinner than asked, whatever else is on" {
+    for ratio in [0.4f64, 0.75, 1.6, 3.0] {
+        let base = Profile { depth_ratio: ratio, ..hollow_vase(Hollow { wall_mm: 2.0, floor_mm: 3.0 }) }
+        let creases = Swirl { enabled: true, twist_deg: 60.0, depth: 0.1 }
+        for p in [
+            base.clone(),
+            Profile { swirl: creases, ..base.clone() },
+            Profile { swirl: creases, hollow: Hollow { follow_creases: true, floor_mm: 12.0, ..base.hollow }, ..base.clone() },
+            Profile { pattern: Pattern { enabled: true, relief: .Inset, samples: 6 }, ..base.clone() },
+            Profile { waves: Waves { enabled: true }, ..base.clone() },
+        ] {
+            assert sound(p)
+            assert thinnest(p) >= 2.0 - 0.001
+        }
+    }
+}
+
+test "an oval part's wall keeps its thickness when it sways" {
+    for ratio in [0.5f64, 2.0] {
+        for kind in KINDS {
+            let p = Profile { depth_ratio: ratio, sway: Sway { enabled: true, kind, distance_mm: 100.0, direction_deg: 30.0 }, ..hollow_vase(Hollow { wall_mm: 2.0, floor_mm: 3.0 }) }
+            assert sound(p)
+            assert thinnest(p) >= 2.0 - 0.001
+        }
+    }
+}
+
+/// The mesh's points at height `z` within `r` of (cx, cy).
+priv fn around(m: Mesh, cx: f64, cy: f64, z: f64, r: f64) -> Vec<math.DVec3> {
+    let out: Vec<math.DVec3> = []
+    for v in m.verts {
+        if std.f64.abs(v.z - z) < 0.000001 && std.f64.hypot(v.x - cx, v.y - cy) < r { out.push(v) }
+    }
+    out
+}
+
+test "drainage holes in an oval part are round, and as large as asked" {
+    for ratio in [0.5f64, 1.8] {
+        let bare = Profile { depth_ratio: ratio, ..drawn_planter() }
+        for chamfer in [false, true] {
+            let p = Profile { drainage: Drainage { enabled: true, diameter_mm: 5.0, chamfer }, ..bare.clone() }
+            let m = mesh_of(p)
+            assert m.is_closed() && floor_faces_ok(m) && planned_tris(p) == m.tris.len()
+            let plan = plan_of(p)
+            let want = mesh_of(bare).signed_volume() - removed(plan, 9.0)
+            assert std.f64.abs(m.signed_volume() - want) < 0.000001 * want
+            // Every edge point of the first ring hole is its radius away from its middle.
+            let (sx, sy) = p.stretch()
+            let rot = plan.rotation
+            let (cx, cy) = (plan.ring_r * std.f64.cos(rot) * sx, plan.ring_r * std.f64.sin(rot) * sy)
+            let edge = around(m, cx, cy, 9.0, 2.6)
+            assert edge.len() == plan.sides
+            for v in edge { assert near(std.f64.hypot(v.x - cx, v.y - cy), 2.5) }
+        }
+    }
+}
+
+test "ovals are closed and face outwards with every other effect" {
+    let holes = Drainage { enabled: true, diameter_mm: 3.0, ring: 0.5, chamfer: true, chamfer_mm: 0.5 }
+    for ratio in [0.6f64, 2.2] {
+        for hollow in [Hollow {}, Hollow { enabled: true, rim: .Rounded }] {
+            for swirl in [Swirl {}, Swirl { enabled: true, twist_deg: 120.0, depth: 0.12 }] {
+                for pattern in [Pattern {}, Pattern { enabled: true, samples: 6 }] {
+                    for waves in [Waves {}, Waves { enabled: true }] {
+                        let p = Profile { steps: 48, samples: 12, depth_ratio: ratio, hollow, swirl, pattern: pattern.clone(), waves, drainage: if hollow.enabled { holes } else { Drainage {} }, ..Profile.sample() }
+                        assert sound(p)
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "the sidebar's size of an oval is its width, depth and height" {
+    let p = Profile { depth_ratio: 1.5, ..plain_vase() }
+    let i = measure(p)
+    let e = p.extent()
+    assert near(i.across_x, e.width) && near(i.across_y, e.depth) && near(i.height_mm, e.height)
+}
+
+test "the drawn inside is the inside from the front" {
+    // Half as deep as wide: seen from the front, the wall is stretched to twice its thickness.
+    let p = Profile { depth_ratio: 0.5, ..outline_of([(0.0, 0.0), (30.0, 0.0), (30.0, 60.0)], Hollow { enabled: true, wall_mm: 2.0, floor_mm: 3.0 }) }
+    let line = p.cavity()
+    assert std.f64.abs(line[1].x - 26.0) < 0.1
+    let deep = Profile { depth_ratio: 2.0, ..p }
+    assert std.f64.abs(deep.cavity()[1].x - 28.0) < 0.1
+}
+
+test "neither mould takes an oval, and a broken curve is mentioned first" {
+    let p = Profile { depth_ratio: 1.4, ..default_profiles()[1].clone() }
+    for kind in [MouldKind.Silicone, MouldKind.Stiff] {
+        assert refusal(Profile { mould: Mould { kind }, ..p.clone() }) == .Some(.Oval)
+    }
+    let broken = Profile { anchors: [Anchor { x: 10.0, y: 0.0 }], ..p }
+    assert refusal(broken) == .Some(.Part { problem: .TooShort })
+}
+
+test "profiles saved before resizing are round, and ovals survive saving" {
+    let old = Profile.parse("{\"name\":\"old\",\"anchors\":[{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":20,\"y\":40}],\"steps\":32,\"samples\":4}")
+    assert old is .Some(p) && !p.oval()
+    let q = Profile { depth_ratio: 1.25, ..Profile.sample() }
+    assert Profile.parse(std.json.encode<Profile>(q)) == .Some(q)
+    // Edited by hand.
+    assert Profile { depth_ratio: 99.0, ..Profile.sample() }.clamped().depth_ratio == MAX_STRETCH
+}

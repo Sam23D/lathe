@@ -1,0 +1,48 @@
+/// Resizing in the editor: the Size card's state and what typing a size does.
+namespace lathe
+
+/// The key of a size's row in the view.
+pub fn Axis.key(a: Axis) -> str {
+    match a {
+        Axis.Width => "width"
+        Axis.Depth => "depth"
+        Axis.Height => "height"
+    }
+}
+
+/// The names slicers use for the same directions come along.
+pub fn Axis.label(a: Axis) -> str {
+    match a {
+        Axis.Width => "Width (X)"
+        Axis.Depth => "Depth (Y)"
+        Axis.Height => "Height (Z)"
+    }
+}
+
+/// Shows the Size card's controls instead of any effect's.
+pub fn Editor.open_size(mut e: Editor) {
+    e.sizing = true
+    e.open = .None
+    e.more = false
+}
+
+/// Sets one size: the others follow while `keep` is on.
+pub fn Editor.resize(mut e: Editor, axis: Axis, mm: f64) {
+    // The box shows hundredths: applying it unchanged mustn't change the part.
+    if num_text(mm) == num_text(e.profile.extent().get(axis)) { return }
+    e.replace_sized(e.profile.resized(axis, mm, e.keep), if e.keep { "resizing" } else { "changing the ${axis.key()}" })
+}
+
+/// Makes an oval part as deep as it is wide.
+pub fn Editor.make_round(mut e: Editor) { e.replace_sized(Profile { depth_ratio: 1.0, ..e.profile.clone() }, "changing the depth") }
+
+priv fn Editor.replace_sized(mut e: Editor, p: Profile, what: str) {
+    if p == e.profile { return }
+    e.profile = p.clone()
+    // Undo can't tell this from moving points.
+    e.history.resized = .Some(what.clone())
+    e.keep_in_view()
+}
+
+/// Zooms out if the curve has outgrown the drawing area.
+pub fn Editor.keep_in_view(mut e: Editor) { e.fit_view(CANVAS_W, CANVAS_H, e.scale) }

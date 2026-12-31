@@ -18,22 +18,45 @@ priv fn effect(e: Editor, mut v: ui.View<Msg>, s: Section, controls: |mut ui.Vie
     let on = e.profile.effect_on(s)
     let wrong = if e.info.problem is .Some(p) { on && p.section() == .Some(s) } else { false }
     v.col(s.key(), ui.Box { w: .Fill, style: card_st(mut v, open, ui.Insets.zero()) }) { mut v =>
-        v.stack("head", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 } }) { mut v =>
-            let st = v.style(ui.Style { pad: ui.Insets { left: CARD_PAD, top: 11.0, right: 0.0, bottom: 11.0, specified: true }, radius: 10.0, bg: .Some(rgba(HP_TEXT, 0.0)), hover_bg: .Some(rgba(HP_TEXT, 0.05)), color: .Some(rgb(HP_TEXT)), font: ui.Font.sized(13.0, 1u8), text_align: .Some(.Left) })
-            v.button_box("title", "${if open { "▾" } else { "▸" }}  ${s.name()}", .Fill, .Fill, st, Msg.ToggleSection { section: s })
-            v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets { left: 150.0, top: 0.0, right: CARD_PAD, bottom: 0.0, specified: true } }) }) { mut v =>
-                let brief = if wrong { "Needs attention" } else if on && !open { s.brief(e.profile) } else { "" }
-                let look = v.style(ui.Style { font: ui.Font { size_pt: 11.0, tabular_digits: true }, color: .Some(rgb(if wrong { HP_ERROR } else { HP_MUTED })), text_align: .Some(.Right) })
-                if brief.is_empty() { v.spacer("grow", .Fill, .Fixed { pt: 0.0 }) } else { one_line(mut v, "brief", brief, look, 15.0) }
+        v.stack("head", ui.Box { w: .Fill, h: .Fixed { pt: HEAD_H } }) { mut v =>
+            card_title(mut v, s.name(), open, Msg.ToggleSection { section: s })
+            v.row("right", card_right(mut v)) { mut v =>
+                card_brief(mut v, if wrong { "Needs attention" } else if on && !open { s.brief(e.profile) } else { "" }, wrong)
                 v.col("switch", ui.Box { w: .Fixed { pt: TRACK_W }, h: .Fill }) { mut v => switch(mut v, "on", "", on, Msg.EffectOn { section: s, on: !on }) }
             }
         }
         if open {
-            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(rgb(HP_LINE)) }) })
-            let dim = v.style(ui.Style { opacity: if on { 1.0 } else { 0.5 }, pad: ui.Insets { left: CARD_PAD, top: 8.0, right: CARD_PAD, bottom: 8.0, specified: true } })
-            v.col("body", ui.Box { w: .Fill, gap: ROW_GAP, style: dim }) { mut v => controls(mut v) }
+            card_rule(mut v)
+            v.col("body", ui.Box { w: .Fill, gap: ROW_GAP, style: card_body_st(mut v, on) }) { mut v => controls(mut v) }
         }
     }
+}
+
+/// Height of the line with a card's name.
+priv const HEAD_H: f32 = 36.0
+
+/// A card's name, which shows or hides its controls.
+priv fn card_title(mut v: ui.View<Msg>, name: str, open: bool, msg: Msg) {
+    let st = v.style(ui.Style { pad: ui.Insets { left: CARD_PAD, top: 9.0, right: 0.0, bottom: 9.0, specified: true }, radius: 10.0, bg: .Some(rgba(HP_TEXT, 0.0)), hover_bg: .Some(rgba(HP_TEXT, 0.05)), color: .Some(rgb(HP_TEXT)), font: ui.Font.sized(13.0, 1u8), text_align: .Some(.Left) })
+    v.button_box("title", "${if open { "▾" } else { "▸" }}  $name", .Fill, .Fill, st, msg.clone())
+}
+
+/// The right part of a card's first line, over its name's button.
+priv fn card_right(mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets { left: 150.0, top: 0.0, right: CARD_PAD, bottom: 0.0, specified: true } }) }
+}
+
+/// What is set on a closed card.
+priv fn card_brief(mut v: ui.View<Msg>, brief: str, wrong: bool) {
+    let look = v.style(ui.Style { font: ui.Font { size_pt: 11.0, tabular_digits: true }, color: .Some(rgb(if wrong { HP_ERROR } else { HP_MUTED })), text_align: .Some(.Right) })
+    if brief.is_empty() { v.spacer("grow", .Fill, .Fixed { pt: 0.0 }) } else { one_line(mut v, "brief", brief, look, 15.0) }
+}
+
+priv fn card_rule(mut v: ui.View<Msg>) { v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(rgb(HP_LINE)) }) }) }
+
+/// Around a card's controls; dimmed when they do nothing now.
+priv fn card_body_st(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
+    v.style(ui.Style { opacity: if on { 1.0 } else { 0.5 }, pad: ui.Insets { left: CARD_PAD, top: 8.0, right: CARD_PAD, bottom: 8.0, specified: true } })
 }
 
 /// Settings few people need, behind a button.
@@ -136,7 +159,7 @@ priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
         seg(mut v, "outset", "Outset", p.relief == .Outset, Msg.SetRelief { relief: .Outset })
         seg(mut v, "inset", "Inset", p.relief == .Inset, Msg.SetRelief { relief: .Inset })
     }
-    if tiles { switch(mut v, "invert", "Swap tiles and gaps", p.invert, Msg.SetInvert { on: !p.invert }) } else { switch(mut v, "tips", "Tips point up", p.tips_up, Msg.SetTipsUp { on: !p.tips_up }) }
+    if !tiles { switch(mut v, "tips", "Tips point up", p.tips_up, Msg.SetTipsUp { on: !p.tips_up }) }
     num_row(e, mut v, .Cells)
     num_row(e, mut v, .Ratio)
     if tiles { num_row(e, mut v, .Gap) }
@@ -145,8 +168,11 @@ priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
     if e.profile.swirl.enabled {
         switch(mut v, "follow", "Follow swirl twist", p.follow_swirl, Msg.SetFollowSwirl { on: !p.follow_swirl })
     }
-    more_controls(e, mut v, if tiles { 4 } else { 3 }) { mut v =>
-        if tiles { num_row(e, mut v, .Corner) }
+    more_controls(e, mut v, if tiles { 5 } else { 3 }) { mut v =>
+        if tiles {
+            switch(mut v, "invert", "Swap tiles and gaps", p.invert, Msg.SetInvert { on: !p.invert })
+            num_row(e, mut v, .Corner)
+        }
         num_row(e, mut v, .PatternFadeBottom)
         num_row(e, mut v, .PatternFadeTop)
         num_row(e, mut v, .Samples)
@@ -196,13 +222,18 @@ priv fn num_row_noted(e: Editor, mut v: ui.View<Msg>, n: Num, note: str) {
     v.row(s.key, ui.Box { w: .Fill, align: .Center, h: .Fixed { pt: 26.0 }, gap: COL_GAP }) { mut v =>
         v.text_box("k", s.label, .Fixed { pt: LABEL_W }, .Fixed { pt: 16.0 }, label_st(mut v))
         slider(mut v, n, s, x.to_f32(), e.slide is .Some(d) && d.num == n)
-        if e.editing is .Some(t) && t.field == (Field.Num { num: n }) {
-            let st = field_st(mut v, 12.0, false, if t.error { HP_ERROR } else { HP_GOLD }, .Right)
-            typing_box(mut v, s.label, t.text, ui.FieldSpec { w: .Fixed { pt: VALUE_W }, h: .Fixed { pt: 24.0 }, style: st })
-        } else {
-            let st = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), hover_bg: .Some(ui.Color.over_srgb(rgb(HP_CANVAS), rgb(HP_TEXT), 0.10)), radius: 6.0, pad: ui.Insets.xy(7.0, 4.0), color: .Some(rgb(HP_TEXT)), font: ui.Font { size_pt: 12.0, tabular_digits: true }, text_align: .Some(.Right) })
-            v.button_box("edit", s.unit.show(x), .Fixed { pt: VALUE_W }, .Fixed { pt: 24.0 }, st, Msg.BeginEdit { field: .Num { num: n } })
-        }
+        value_box(e, mut v, .Num { num: n }, s.label, s.unit.show(x), VALUE_W)
     }
     if !note.is_empty() { v.text("${s.key}_note", note, text_st(mut v, 11.0, false, HP_MUTED)) }
+}
+
+/// A value that turns into a text box when clicked.
+priv fn value_box(e: Editor, mut v: ui.View<Msg>, f: Field, label: str, shown: str, w: f32) {
+    if e.editing is .Some(t) && t.field == f {
+        let st = field_st(mut v, 12.0, false, if t.error { HP_ERROR } else { HP_GOLD }, .Right)
+        typing_box(mut v, label, t.text, ui.FieldSpec { w: .Fixed { pt: w }, h: .Fixed { pt: 24.0 }, style: st })
+        return
+    }
+    let st = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), hover_bg: .Some(ui.Color.over_srgb(rgb(HP_CANVAS), rgb(HP_TEXT), 0.10)), radius: 6.0, pad: ui.Insets.xy(7.0, 4.0), color: .Some(rgb(HP_TEXT)), font: ui.Font { size_pt: 12.0, tabular_digits: true }, text_align: .Some(.Right) })
+    v.button_box("edit", shown, .Fixed { pt: w }, .Fixed { pt: 24.0 }, st, Msg.BeginEdit { field: f })
 }

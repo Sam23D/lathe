@@ -11,6 +11,12 @@ pub fn MeshPlan.build(plan: MeshPlan) -> Mesh {
     let m = revolve_body(plan)
     if plan.floor is .Some((f, holes)) { add_floor(mut m, plan.n, f, holes) }
     if plan.dip is .Some(d) { d.apply(mut m) }
+    if plan.wide != 1.0 || plan.deep != 1.0 {
+        for i in 0..m.verts.len() {
+            let v = m.verts[i]
+            let _ = m.verts.replace(i, math.DVec3.new(v.x * plan.wide, v.y * plan.deep, v.z)) catch { NotFound => v }
+        }
+    }
     if plan.bend is .Some(b) { b.apply(mut m) }
     // Winding so far depends on which way the profile was drawn: make the normals point out.
     if m.signed_volume() < 0.0 { flip_from(mut m, 0) }

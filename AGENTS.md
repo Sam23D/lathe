@@ -83,6 +83,12 @@ in `package.blood`).
 - Gold is for what is selected and the one main button.
 - Positions on the drawing are for the smallest window; `Area` (`ui/stage.blood`) converts them.
 
+## Ovals
+
+A part is worked out round, as wide as its narrow side, and `MeshPlan.build` then stretches the mesh
+along x or y (`Profile.stretch`, never below 1). So distances only grow, and walls stay thick enough.
+The sway comes after that. Anything that must keep its shape, like a hole, is squeezed beforehand.
+
 ## Adding an effect
 
 1. **Shape:** add `geometry/effects/<name>.blood` with a settings struct (`enabled`, `clamped`,
@@ -93,6 +99,8 @@ in `package.blood`).
    `SECTIONS`, `Section.name`, `Section.brief` and `Num.section` in `app/sections.blood`. Choices that aren't numbers need a
    message in `app/messages.blood`, handled in `app/update.blood`, and a name for undo in
    `choice_change` (`app/history.blood`). Add both to `edits` in `history_tests.blood`.
+   A setting in mm that is decoration, not strength, also goes in `with_decoration`
+   (`geometry/size.blood`).
 4. **Sidebar:** add its controls to `ui/effect_controls.blood`. They must fit without scrolling in
    the smallest window: put rarely used ones in `more_controls`. If it can stop the part from being
    made, say which section to open in `Problem.section` (`app/trouble.blood`).

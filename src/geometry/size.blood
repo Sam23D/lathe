@@ -1,0 +1,131 @@
+/// Resizing: the whole part in proportion, or only its width, depth or height.
+namespace lathe
+
+@derive(Copy, Eq, Show)
+pub enum Axis {
+    /// X: twice the drawn curve's radius.
+    Width
+    /// Y: the width times `Profile.depth_ratio`.
+    Depth
+    /// Z: the curve's height.
+    Height
+}
+
+pub const AXES: [Axis; 3] = [Axis.Width, Axis.Depth, Axis.Height]
+
+/// The size of the drawn shape in mm, before effects.
+@derive(Copy, Eq, Show)
+pub struct Extent {
+    pub width: f64
+    pub depth: f64
+    pub height: f64
+}
+
+pub fn Extent.get(e: Extent, a: Axis) -> f64 {
+    match a {
+        Axis.Width => e.width
+        Axis.Depth => e.depth
+        Axis.Height => e.height
+    }
+}
+
+pub const MIN_SIZE_MM: f64 = 5.0
+pub const MAX_SIZE_MM: f64 = 1000.0
+/// The depth is at most this many times the width, and the other way round.
+pub const MAX_STRETCH: f64 = 4.0
+/// Ratios this close to 1 are round.
+priv const ROUND_EPS: f64 = 0.000001
+
+/// Whether the part is deeper than wide, or the other way round.
+pub fn Profile.oval(p: Profile) -> bool { p.depth_ratio != 1.0 }
+
+/// The ratio in its legal range, and exactly 1 when it is as good as round.
+pub fn legal_ratio(r: f64) -> f64 { if std.f64.abs(r - 1.0) < ROUND_EPS { 1.0 } else { clampf(r, 1.0 / MAX_STRETCH, MAX_STRETCH) } }
+
+/// How far the round part is stretched along x and y. Never below 1: parts are worked out round,
+/// as wide as their narrow side, and then only pulled apart. That can't bring two surfaces closer
+/// together, so walls and gaps are at least as wide as asked.
+pub fn Profile.stretch(p: Profile) -> (f64, f64) {
+    let r = legal_ratio(p.depth_ratio)
+    if r < 1.0 { (1.0 / r, 1.0) } else { (1.0, r) }
+}
+
+/// The curve's points with radii `by` times as large.
+pub fn widened(pts: [math.DVec2], by: f64) -> Vec<math.DVec2> {
+    if by == 1.0 { return pts.to_vec() }
+    let out: Vec<math.DVec2> = Vec.with_capacity(pts.len())
+    for q in pts { out.push(math.DVec2.new(q.x * by, q.y)) }
+    out
+}
+
+pub fn Profile.extent(p: Profile) -> Extent {
+    let pts = p.polyline()
+    if pts.is_empty() { return Extent { width: 0.0, depth: 0.0, height: 0.0 } }
+    let (lo, hi) = height_range(pts)
+    let r: f64 = 0.0
+    for q in pts { r = std.f64.max(r, std.f64.abs(q.x)) }
+    Extent { width: 2.0 * r, depth: 2.0 * r * p.depth_ratio, height: hi - lo }
+}
+
+/// The part with one size set to `mm`, or as near as the limits allow. With `keep`, the others
+/// change in proportion, and so does decoration given in mm; walls, floors and holes stay. The
+/// base stays at its height.
+pub fn Profile.resized(p: Profile, axis: Axis, mm: f64, keep: bool) -> Profile {
+    let e = p.extent()
+    let now = e.get(axis)
+    if now <= 0.0 { return p.clone() }
+    let want = clampf(mm, MIN_SIZE_MM, MAX_SIZE_MM)
+    if keep {
+        let (least, most) = (0.0f64, std.f64.MAX)
+        for a in AXES {
+            let x = e.get(a)
+            if x <= 0.0 { continue }
+            least = std.f64.max(least, MIN_SIZE_MM / x)
+            most = std.f64.min(most, MAX_SIZE_MM / x)
+        }
+        // A part already outside the limits may stay as it is.
+        let by = clampf(want / now, std.f64.min(least, 1.0), std.f64.max(most, 1.0))
+        return p.scaled(by, by).with_decoration(by)
+    }
+    match axis {
+        Axis.Height => p.scaled(1.0, want / now)
+        Axis.Width => {
+            let width = clampf(want, e.depth / MAX_STRETCH, e.depth * MAX_STRETCH)
+            Profile { depth_ratio: legal_ratio(e.depth / width), ..p.scaled(width / now, 1.0) }
+        }
+        Axis.Depth => Profile { depth_ratio: legal_ratio(want / e.width), ..p.clone() }
+    }
+}
+
+/// The curve and its handles, `wide` times as wide and `tall` times as tall above its base.
+priv fn Profile.scaled(p: Profile, wide: f64, tall: f64) -> Profile {
+    let (lo, _) = height_range(p.polyline())
+    let anchors: Vec<Anchor> = []
+    for a in p.anchors {
+        anchors.push(Anchor {
+            x: a.x * wide
+            y: lo + (a.y - lo) * tall
+            in_dx: a.in_dx * wide
+            in_dy: a.in_dy * tall
+            out_dx: a.out_dx * wide
+            out_dy: a.out_dy * tall
+            smooth: a.smooth
+        })
+    }
+    Profile { anchors, ..p.clone() }
+}
+
+/// Decoration in mm, `by` times as large, for the effects that are on.
+priv fn Profile.with_decoration(p: Profile, by: f64) -> Profile {
+    let out = p.clone()
+    if p.pattern.enabled {
+        out.pattern.gap_mm = hundredths(p.pattern.gap_mm * by)
+        out.pattern.depth_mm = hundredths(p.pattern.depth_mm * by)
+        out.pattern.edge_mm = hundredths(p.pattern.edge_mm * by)
+    }
+    if p.waves.enabled { out.waves.height_mm = hundredths(p.waves.height_mm * by) }
+    if p.sway.enabled { out.sway.distance_mm = hundredths(p.sway.distance_mm * by) }
+    out.clamped()
+}
+
+priv fn hundredths(x: f64) -> f64 { std.f64.round(x * 100.0) / 100.0 }

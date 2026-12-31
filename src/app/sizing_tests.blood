@@ -1,0 +1,99 @@
+namespace lathe
+
+priv fn type_size(mut e: Editor, axis: Axis, text: str) {
+    e.apply(Msg.BeginEdit { field: .Size { axis } })
+    e.apply(Msg.EditText { text: text.clone() })
+    e.apply(Msg.CommitEdit)
+}
+
+priv fn size_of(e: Editor, a: Axis) -> str { num_text(e.profile.extent().get(a)) }
+
+test "typing a size changes all three in proportion, or only that one" {
+    let e = editor()
+    assert e.keep && size_of(e, .Width) == size_of(e, .Depth) && size_of(e, .Height) == "100"
+    type_size(mut e, .Height, "150 mm")
+    let wide = 1.5 * Profile.sample().extent().width
+    assert size_of(e, .Height) == "150" && std.f64.abs(e.profile.extent().width - wide) < 0.000001
+    e.apply(Msg.KeepProportions { on: false })
+    type_size(mut e, .Depth, "80")
+    assert size_of(e, .Depth) == "80" && size_of(e, .Height) == "150" && std.f64.abs(e.profile.extent().width - wide) < 0.000001
+    assert e.profile.oval() && e.info.oval && e.info.problem.is_none()
+    type_size(mut e, .Width, "80")
+    assert size_of(e, .Width) == "80" && !e.profile.oval()
+}
+
+test "a size that isn't a number keeps the box open; too large a one stops at the limit" {
+    let e = editor()
+    type_size(mut e, .Width, "wide")
+    assert edit_failed(e)
+    e.apply(Msg.CancelEdit)
+    type_size(mut e, .Height, "99999")
+    assert size_of(e, .Height) == "1000"
+}
+
+test "applying a size as it was changes nothing" {
+    let e = editor()
+    type_size(mut e, .Height, "77.7777")
+    let p = e.profile.clone()
+    let steps = e.history.past.len()
+    for a in AXES {
+        e.apply(Msg.BeginEdit { field: .Size { axis: a } })
+        e.apply(Msg.CommitEdit)
+    }
+    assert e.profile == p && e.history.past.len() == steps
+}
+
+test "resizing is one undo step, which opens the Size card and says what it was" {
+    let e = Editor.new(default_profiles()[0].clone())
+    let start = e.profile.clone()
+    assert e.open == .Some(.Hollow) && !e.sizing
+    type_size(mut e, .Height, "150")
+    e.apply(Msg.KeepProportions { on: false })
+    type_size(mut e, .Depth, "80")
+    e.apply(Msg.ToggleSection { section: .Hollow })
+    e.apply(Msg.ToggleSection { section: .Hollow })
+    e.apply(Msg.Undo)
+    assert e.status.text == "Undid changing the depth" && e.sizing && e.open.is_none()
+    e.apply(Msg.Undo)
+    assert e.status.text == "Undid resizing" && e.profile == start
+    e.apply(Msg.Redo)
+    assert e.status.text == "Redid resizing" && size_of(e, .Height) == "150"
+    // The next edit has its own name again.
+    drag_point(mut e, 2, 10.0, 0.0)
+    e.apply(Msg.Undo)
+    assert e.status.text == "Undid moving a point"
+}
+
+test "the Size card and the effects take turns" {
+    let e = editor()
+    // Nothing is on: start with the size.
+    assert e.sizing && e.open.is_none()
+    e.apply(Msg.EffectOn { section: .Hollow, on: true })
+    assert e.open == .Some(.Hollow) && !e.sizing
+    e.apply(Msg.ToggleSize)
+    assert e.sizing && e.open.is_none()
+    e.apply(Msg.ToggleSize)
+    assert !e.sizing
+}
+
+test "the largest part still fits the drawing, and opening another locks proportions again" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 0 })
+    e.apply(Msg.KeepProportions { on: false })
+    type_size(mut e, .Height, "1000")
+    let top = e.to_screen(0.0, 1000.0)
+    assert top.y >= 0.0
+    e.apply(Msg.OpenProfile { index: 1 })
+    assert e.keep
+}
+
+test "an oval's Mould tab offers to make it round, and undo brings the oval back" {
+    let e = Editor.new(Profile { depth_ratio: 1.5, ..default_profiles()[1].clone() })
+    e.apply(Msg.ShowMould)
+    assert e.mould.issue == .Some(.Oval)
+    assert e.mould_trouble() is .Some(t) && t.fix is .Some(f) && f.msg == .MakeRound
+    e.apply(Msg.MakeRound)
+    assert !e.profile.oval() && e.mould.facts.is_some()
+    e.apply(Msg.Undo)
+    assert e.profile.oval() && e.tab() == .Mould
+}

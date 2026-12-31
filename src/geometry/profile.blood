@@ -36,6 +36,8 @@ pub struct Profile {
     pub waves: Waves = Waves {}
     /// Leaning, bending or corkscrewing; off by default.
     pub sway: Sway = Sway {}
+    /// Depth (y) for each mm of width (x): 1 is round. The curve is drawn as the width.
+    pub depth_ratio: f64 = 1.0
     /// How to cast the part; doesn't change the part itself.
     pub mould: Mould = Mould {}
 }
@@ -54,6 +56,7 @@ pub fn Profile.clamped(p: Profile) -> Profile {
         hollow: p.hollow.clamped()
         waves: p.waves.clamped()
         sway: p.sway.clamped()
+        depth_ratio: legal_ratio(p.depth_ratio)
         mould: p.mould.clamped()
         ..p.clone()
     }

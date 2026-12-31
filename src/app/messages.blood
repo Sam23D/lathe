@@ -45,6 +45,11 @@ pub enum Msg {
     ToggleSection { section: Section }
     /// Goes to the effect whose settings cause a problem.
     FixSection { section: Section }
+    /// The Size card: show or hide it, change all sizes together or one at a time, and make an
+    /// oval round.
+    ToggleSize
+    KeepProportions { on: bool }
+    MakeRound
     /// Shows or hides the open effect's rarely used settings.
     ToggleMore
     /// A slider drag: pressed at `value` (Shift keeps the current one), moved there, let go. With

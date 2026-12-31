@@ -148,6 +148,10 @@ pub struct Plan {
     pub side_pts: u64
     /// Pieces each hole's wall is made of, from bottom to top (more when the part sways).
     pub levels: u64 = 1
+    /// How far the finished mesh is stretched along x and y: holes are squeezed by as much, so
+    /// they end up round.
+    pub wide: f64 = 1.0
+    pub deep: f64 = 1.0
 }
 
 /// The hole plan for a floor, or why the holes don't fit.
@@ -294,7 +298,7 @@ pub fn add_floor(mut m: Mesh, n: u64, f: Floor, p: Plan) {
         for l in 0..p.levels {
             // Above the first piece's bottom, which is the disc's edge unless it is chamfered.
             if l == 0 && p.chamfer <= 0.0 { continue }
-            let ring = circle(mut m, cx, cy, p.hole_r, p.sides, from + (f.hi - from) * l.to_f64() / p.levels.to_f64())
+            let ring = hole_edge(mut m, cx, cy, p.hole_r, p, from + (f.hi - from) * l.to_f64() / p.levels.to_f64())
             strip(mut m, below, ring)
             below = ring
         }
@@ -324,7 +328,7 @@ priv fn ring_centre(p: Plan, k: u64) -> (f64, f64) {
 /// radius `hole_r`. Returns each hole's edge loop (counter-clockwise from its +x side).
 priv fn disc(mut m: Mesh, z: f64, outer: [u32], p: Plan, hole_r: f64) -> Vec<Vec<u32>> {
     let holes: Vec<Vec<u32>> = []
-    let centre: Vec<u32> = if p.centre { circle(mut m, 0.0, 0.0, hole_r, p.sides, z) } else { [] }
+    let centre: Vec<u32> = if p.centre { hole_edge(mut m, 0.0, 0.0, hole_r, p, z) } else { [] }
     if p.count == 0 {
         zipper(mut m, centre, outer, 0.0, 0.0)
         holes.push(centre)
@@ -358,7 +362,7 @@ priv fn disc(mut m: Mesh, z: f64, outer: [u32], p: Plan, hole_r: f64) -> Vec<Vec
     let no = k * p.arc_out
     for w in 0..k {
         let (cx, cy) = ring_centre(p, w)
-        let hole = circle(mut m, cx, cy, hole_r, p.sides, z)
+        let hole = hole_edge(mut m, cx, cy, hole_r, p, z)
         // The wedge's edge, counter-clockwise around the hole: outer arc, next side inwards,
         // inner arc backwards, this side outwards.
         let edge: Vec<u32> = []
@@ -374,12 +378,17 @@ priv fn disc(mut m: Mesh, z: f64, outer: [u32], p: Plan, hole_r: f64) -> Vec<Vec
 }
 
 /// `count` points on a circle around (cx, cy), counter-clockwise from its +x side.
-priv fn circle(mut m: Mesh, cx: f64, cy: f64, r: f64, count: u64, z: f64) -> Vec<u32> {
+priv fn circle(mut m: Mesh, cx: f64, cy: f64, r: f64, count: u64, z: f64) -> Vec<u32> { ellipse(mut m, cx, cy, r, r, count, z) }
+
+/// A hole's edge: a circle once the mesh has been stretched.
+priv fn hole_edge(mut m: Mesh, cx: f64, cy: f64, r: f64, p: Plan, z: f64) -> Vec<u32> { ellipse(mut m, cx, cy, r / p.wide, r / p.deep, p.sides, z) }
+
+priv fn ellipse(mut m: Mesh, cx: f64, cy: f64, rx: f64, ry: f64, count: u64, z: f64) -> Vec<u32> {
     let out: Vec<u32> = []
     for j in 0..count {
         let (s, c) = std.f64.sin_cos(2.0 * std.f64.PI * j.to_f64() / count.to_f64())
         out.push(m.verts.len().to_u32())
-        m.verts.push(math.DVec3.new(cx + r * c, cy + r * s, z))
+        m.verts.push(math.DVec3.new(cx + rx * c, cy + ry * s, z))
     }
     out
 }

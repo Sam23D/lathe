@@ -11,6 +11,7 @@ pub fn field_id(f: Field) -> ui.Id {
     match f {
         Field.Name => ui.key("root").child("main").child("toolbar").child("title").child("edit")
         Field.Num { num } => num_id(num).child("edit")
+        Field.Size { axis } => side_id().child("size").child("body").child(axis.key()).child("edit")
     }
 }
 

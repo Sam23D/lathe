@@ -126,6 +126,7 @@ pub const SECTIONS: [Section; 6] = [Section.Hollow, Section.Waves, Section.Sway,
 pub fn Editor.open_section(mut e: Editor, s: Section) {
     if e.open == .Some(s) { return }
     e.open = .Some(s)
+    e.sizing = false
     e.more = false
 }
 

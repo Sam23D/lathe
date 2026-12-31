@@ -31,6 +31,8 @@ pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
     e.screen = .Editor
     e.home.hover = .None
     e.open = e.profile.first_effect()
+    e.sizing = e.open.is_none()
+    e.keep = true
     e.say("Opened ${p.name}", false)
 }
 

@@ -57,6 +57,7 @@ The sidebar shows:
 
 - **Key numbers**, always in view: volume, size (diameter × height or, with a sway, width × depth ×
   height) and triangle count. **≈** marks estimates, shown while you edit very detailed meshes.
+- **Size:** see [below](#size).
 - **Effects:** see [below](#effects).
 - **Output:** steps around (16–512; more is rounder).
 
@@ -73,6 +74,27 @@ base; press it again to go back.
 
 You see a lighter preview while editing, then the exact mesh that will be exported (up to 1.5 million
 triangles). The note at the bottom says which one is showing, with its triangle count and file size.
+
+## Size
+
+The **Size** card resizes the part. Click a number to type a new one, in mm.
+
+| Size | Range |
+|---|---|
+| Width (X), Depth (Y), Height (Z) | 5–1000 mm. The depth can be from a quarter of the width to four times it |
+
+- With **Keep proportions** on, all three change together. Pattern gap, depth and edges, wave height
+  and sway distance grow or shrink along, for the effects that are on. Walls, floors and drainage
+  holes keep their size.
+- With it off, only the size you type changes, and every setting stays.
+- A different width and depth make the part **oval**. The Profile tab then shows it from the front, so
+  it draws the width.
+- An oval's walls are never thinner than you set, but get thicker where the part is longer: at 1.5
+  times the length, a 2 mm wall is up to 3 mm. Tiles and creases stretch as well. Drainage holes stay
+  round.
+- Sizes are those of the shape you draw. Effects such as raised tiles or a sway add to them; the size
+  at the top of the sidebar is the finished one.
+- Moulds don't do oval parts yet.
 
 ## Effects
 

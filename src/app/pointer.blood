@@ -18,6 +18,9 @@ pub struct CurveHit {
 /// Points per millimetre on the Profile tab at the standard zoom.
 pub const DEFAULT_SCALE: f64 = 4.5
 
+/// The furthest out it zooms: the largest part (`MAX_SIZE_MM`) fits.
+pub const MIN_SCALE: f64 = 0.5
+
 /// Which part of an anchor is grabbed.
 @derive(Copy, Eq, Show)
 pub enum Part { Point, In, Out }
@@ -162,5 +165,5 @@ pub fn Editor.fit_view(mut e: Editor, w: f32, h: f32, most: f64) {
     // spare, and room for the controls and messages at the top.
     let fit_y = (h.to_f64() - 40.0 - 60.0) / max_y
     let fit_x = (w.to_f64() / 2.0 - 30.0) / max_x
-    e.scale = std.f64.max(std.f64.min(std.f64.min(fit_x, fit_y), most), 1.0)
+    e.scale = std.f64.max(std.f64.min(std.f64.min(fit_x, fit_y), most), MIN_SCALE)
 }

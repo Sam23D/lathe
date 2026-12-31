@@ -70,6 +70,7 @@ pub fn Editor.mould_trouble(e: Editor) -> Option<Trouble> {
         // Only Hollow's own inside can be switched off; a drawn one is part of the curve.
         MouldIssue.Narrows { .. } => if e.profile.hollow.active() { fix("Cast it solid", .CastSolid) } else { Option.None<Fix> }
         MouldIssue.NotClosed => Option.None<Fix>
+        MouldIssue.Oval => fix("Make it round", .MakeRound)
         MouldIssue.TooTapered => fix("Remove the taper", .SetNum { num: .CoreTaper, value: 0.0 })
         _ => fix("Use silicone", .SetMouldKind { kind: .Silicone })
     }

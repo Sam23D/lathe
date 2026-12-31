@@ -106,7 +106,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.StepsDown => e.profile.steps = std.num.max(e.profile.steps / 2, MIN_STEPS)
         Msg.StepsUp => e.profile.steps = std.num.min(e.profile.steps * 2, MAX_STEPS)
         Msg.ZoomIn => e.scale = std.f64.min(e.scale * 1.25, 20.0)
-        Msg.ZoomOut => e.scale = std.f64.max(e.scale / 1.25, 1.0)
+        Msg.ZoomOut => e.scale = std.f64.max(e.scale / 1.25, MIN_SCALE)
         Msg.Fit { w, h } => e.fit_view(w, h, 20.0)
         Msg.ToolsMenu { open } => e.tools = open
         Msg.ShowHelp => e.dialog = .Help
@@ -194,6 +194,9 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
             e.open_section(section)
         }
         Msg.ToggleMore => e.more = !e.more
+        Msg.ToggleSize => if e.sizing { e.sizing = false } else { e.open_size() }
+        Msg.KeepProportions { on } => e.keep = on
+        Msg.MakeRound => e.make_round()
         Msg.SlideStart { num, value, fine } => {
             let now = if fine { num.get(e.profile) } else { value.to_f64() }
             e.slide = .Some(Slide { num, pointer: value, value: now })

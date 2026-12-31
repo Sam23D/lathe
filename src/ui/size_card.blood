@@ -1,0 +1,35 @@
+/// The sidebar's Size card.
+namespace lathe
+
+/// Width, depth and height in mm, and whether they change together. Like an effect's card, it
+/// opens and closes with its name, and closes when another opens.
+priv fn size_card(e: Editor, mut v: ui.View<Msg>) {
+    let x = e.profile.extent()
+    v.col("size", ui.Box { w: .Fill, style: card_st(mut v, e.sizing, ui.Insets.zero()) }) { mut v =>
+        v.stack("head", ui.Box { w: .Fill, h: .Fixed { pt: HEAD_H } }) { mut v =>
+            card_title(mut v, "Size", e.sizing, Msg.ToggleSize)
+            let brief = if e.sizing { "" } else if x.width > 0.0 { "${whole_mm(x.width)} × ${whole_mm(x.depth)} × ${whole_mm(x.height)} mm" } else { "—" }
+            v.row("right", card_right(mut v)) { mut v => card_brief(mut v, brief, false) }
+        }
+        if e.sizing {
+            card_rule(mut v)
+            v.col("body", ui.Box { w: .Fill, gap: ROW_GAP, style: card_body_st(mut v, true) }) { mut v =>
+                for a in AXES { size_row(e, mut v, a, x.get(a)) }
+                switch(mut v, "keep", "Keep proportions", e.keep, Msg.KeepProportions { on: !e.keep })
+                if e.profile.oval() && e.profile.hollow.active() { size_note(mut v, "walls", "Walls are ${Unit.Mm.show(e.profile.hollow.wall_mm)} at their thinnest, and thicker where the part is longer.") }
+                if e.profile.pattern.active() || e.profile.sway.active() || e.profile.swirl.active() { size_note(mut v, "drawn", "This is the shape you draw. The size at the top includes the effects.") }
+            }
+        }
+    }
+}
+
+priv fn size_note(mut v: ui.View<Msg>, key: str, text: str) { v.text_box(key, text, .Fill, .Hug, text_st(mut v, 11.0, false, HP_MUTED)) }
+
+priv fn size_row(e: Editor, mut v: ui.View<Msg>, a: Axis, mm: f64) {
+    v.row(a.key(), ui.Box { w: .Fill, align: .Center, h: .Fixed { pt: 26.0 }, gap: COL_GAP }) { mut v =>
+        v.text_box("k", a.label(), .Fill, .Fixed { pt: 16.0 }, label_st(mut v))
+        value_box(e, mut v, .Size { axis: a }, a.label(), Unit.Mm.show(mm), SIZE_W)
+    }
+}
+
+priv const SIZE_W: f32 = 92.0

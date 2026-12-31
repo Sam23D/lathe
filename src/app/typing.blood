@@ -8,6 +8,8 @@ pub enum Field {
     Name
     /// An effect setting, next to its slider.
     Num { num: Num }
+    /// A size of the part (mm).
+    Size { axis: Axis }
 }
 
 /// A value being typed: its field, the text so far, and whether the last attempt to apply it
@@ -45,6 +47,7 @@ pub fn Editor.field_text(e: Editor, f: Field) -> str {
     match f {
         Field.Name => e.profile.name.clone()
         Field.Num { num } => num_text(num.get(e.profile))
+        Field.Size { axis } => num_text(e.profile.extent().get(axis))
     }
 }
 
@@ -61,6 +64,10 @@ pub fn Editor.commit_edit(mut e: Editor) -> bool {
         Field.Num { num } => {
             let .Some(x) = parse_typed(t.text) else { return false }
             num.put(mut e.profile, round_to(x, num.spec().unit.typed_step()))
+        }
+        Field.Size { axis } => {
+            let .Some(x) = parse_typed(t.text) else { return false }
+            e.resize(axis, x)
         }
     }
     true

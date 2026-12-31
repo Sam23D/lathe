@@ -80,6 +80,8 @@ pub enum MouldIssue {
     TooTapered
     /// Stiff: a wavy rim or a sway, which would need curved seams.
     NeedsSilicone
+    /// Moulds are only made for round parts.
+    Oval
     /// A built piece has a hole (a bug).
     NotClosed
 }
@@ -94,6 +96,7 @@ pub fn MouldIssue.message(i: MouldIssue) -> str {
         MouldIssue.TwistedInside => "Creases inside that twist lock the core in. Turn off Inside follows the creases, or use silicone"
         MouldIssue.TooTapered => "The taper closes the inside before it reaches the floor: make it smaller"
         MouldIssue.NeedsSilicone => "Stiff moulds can't do a Wavy rim or Sway yet. Use silicone"
+        MouldIssue.Oval => "Moulds don't do oval parts yet. You can still print this one"
         MouldIssue.NotClosed => "Internal error: a piece of the mould is not watertight"
     }
 }
@@ -166,6 +169,10 @@ pub fn mould_of(p: Profile) -> Result<MouldSet, MouldIssue> {
 
 priv fn mould_at(profile: Profile, q: Quality) -> Result<MouldSet, MouldIssue> {
     let p = drawn_upwards(profile.clamped())
+    if p.oval() {
+        if mesh_plan(p, Quality {}) is .Err(problem) { return .Err(.Part { problem }) }
+        return .Err(.Oval)
+    }
     match p.mould.kind {
         MouldKind.Silicone => {
             match cast_part(p, q, 0.0) {
