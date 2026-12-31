@@ -42,7 +42,8 @@ test "holes that don't fit are explained in the section and block export" {
     let s = planter_editor()
     s.apply(Msg.EffectOn { section: .Drainage, on: true })
     s.apply(Msg.SetNum { num: .RingPos, value: 95.0 })
-    assert s.info.problem == .Some(.Drainage { issue: .NearWall { room_mm: 36.0 } })
+    let room = if s.info.problem is .Some(.Drainage { issue: .NearWall { room_mm } }) { room_mm } else { 0.0 }
+    assert room > 42.0 && room < 42.5
     let w = scene_for(s)
     assert w.rect_of(side_id().child("drain_body").child("issue")).is_some()
     assert export_stl(s.profile).is_err()
@@ -188,4 +189,22 @@ test "the Sway section: switch, kinds with their own sliders, the distance that 
     assert w.rect_of(body.child("sbends")).is_none() && w.rect_of(body.child("sturns")).is_none()
     s.apply(Msg.SetSwayKind { kind: .Wave })
     assert std.f64.abs(s.info.sway_mm - 50.0 / std.f64.PI) < 0.000001
+}
+
+test "scales show a direction instead of gaps, edges and invert; each shape starts in its proportion" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.EffectOn { section: .Pattern, on: true })
+    let body = side_id().child("pattern_body")
+    let w = scene_for(s)
+    assert w.rect_of(body.child("tips")).is_none() && w.rect_of(body.child("edge")).is_some()
+    press(mut w, mut s, body.child("pshape").child("bricks"))
+    assert s.profile.pattern.shape == .Bricks && s.profile.pattern.ratio == 0.5
+    w = scene_for(s)
+    press(mut w, mut s, body.child("pshape").child("scales"))
+    assert s.profile.pattern.shape == .Scales && s.profile.pattern.ratio == 1.0
+    w = scene_for(s)
+    for key in ["edge", "l_gap", "l_edge"] { assert w.rect_of(body.child(key)).is_none() }
+    assert w.rect_of(body.child("relief").child("invert")).is_none()
+    press(mut w, mut s, body.child("tips").child("action"))
+    assert s.profile.pattern.tips_up && s.info.problem.is_none()
 }

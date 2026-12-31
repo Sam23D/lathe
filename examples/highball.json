@@ -32,57 +32,18 @@
     },
     {
       "x": 34,
-      "y": 150,
-      "in_dx": 0,
-      "in_dy": 0,
-      "out_dx": 0,
-      "out_dy": 0,
-      "smooth": false
-    },
-    {
-      "x": 33.3,
       "y": 151.2,
-      "in_dx": 0.6,
-      "in_dy": 0,
-      "out_dx": -0.4,
-      "out_dy": 0,
-      "smooth": false
-    },
-    {
-      "x": 31.6,
-      "y": 150,
-      "in_dx": 0,
-      "in_dy": 0,
-      "out_dx": 0,
-      "out_dy": 0,
-      "smooth": false
-    },
-    {
-      "x": 30.6,
-      "y": 12,
-      "in_dx": 0,
-      "in_dy": 0,
-      "out_dx": 0,
-      "out_dy": 0,
-      "smooth": false
-    },
-    {
-      "x": 26,
-      "y": 9,
-      "in_dx": 1,
-      "in_dy": 2,
-      "out_dx": -2,
-      "out_dy": 0,
-      "smooth": false
-    },
-    {
-      "x": 0,
-      "y": 9,
       "in_dx": 0,
       "in_dy": 0,
       "out_dx": 0,
       "out_dy": 0,
       "smooth": false
     }
-  ]
+  ],
+  "hollow": {
+    "enabled": true,
+    "wall_mm": 2.4,
+    "floor_mm": 9.0,
+    "rim": "Rounded"
+  }
 }

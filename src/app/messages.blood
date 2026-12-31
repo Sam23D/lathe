@@ -72,6 +72,7 @@ pub enum Msg {
     SetPatternShape { shape: PatternShape }
     SetRelief { relief: Relief }
     SetInvert { on: bool }
+    SetTipsUp { on: bool }
     SetEdge { edge: EdgeProfile }
     SetFollowSwirl { on: bool }
     /// Hollow settings.

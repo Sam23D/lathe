@@ -10,7 +10,8 @@ On Windows, the menus say *File Explorer* and *Recycle Bin* where this guide say
 ## Home
 
 Your collection of profiles and exports. A new one starts with three hollow profiles that print as
-one piece: **Vase**, **Planter** and **Highball glass**. They're added once, so you can delete them.
+one piece: **Vase**, **Planter** and **Highball glass**. Their curves draw only the outside, and
+[Hollow](#hollow) makes the inside. They're added once, so you can delete them.
 
 **Profiles** are cards with a 3D thumbnail and the effects they use. Hover a card to spin it.
 
@@ -80,8 +81,8 @@ Turns the shape into a pot, cup or vase. Draw only the outside; the inner wall, 
 | Rim | *Flat* or *Rounded* |
 | Inside follows the creases | With a swirl on: grooves inside too, for a lighter wall. Off keeps the inside smooth |
 
-- The top must be open: the curve ends away from the centre line. Shapes with their inner wall already
-  drawn, like the Planter, don't need this effect.
+- The top must be open: the curve ends away from the centre line. If you draw the
+  inner wall yourself, leave this effect off.
 - Where a neck is too narrow for the cavity, the section says at what height, and export is blocked
   until it fits.
 - The wall is measured behind tiles and grooves, so they don't thin it.
@@ -125,7 +126,7 @@ top stays level. The Profile tab keeps showing the part upright, with a dashed l
   and that is what you get. Walls that already flare lean further than that on one side.
 - A part that would tip over gets a warning, but can still be exported.
 - With **Hollow**, the wall keeps its thickness, so leaning parts use a little more material. An
-  inner wall you drew yourself, like the Planter's, gets thinner as it leans: by about 30% at 45°, or
+  inner wall you drew yourself gets thinner as it leans: by about 30% at 45°, or
   a little more where it also flares.
 - Drainage holes lean with the part.
 
@@ -144,22 +145,27 @@ Creases that run from bottom to top and twist as they climb.
 
 ### Surface pattern
 
-Tiles over the side of the solid.
+Tiles or scales over the side of the solid.
 
 | Setting | Range |
 |---|---|
-| Shape | *Diamonds* or *Hexagons* |
+| Shape | *Diamonds*, *Hexagons*, *Bricks* (staggered rows) or *Scales* (overlapping, like a fish) |
 | Outset / Inset | Raise or sink the tiles |
-| Invert | Swap tiles and gaps (raised ridges or cut grooves) |
+| Invert | Swap tiles and gaps (raised ridges or cut grooves). Not for scales |
+| Tips point up | *Scales* only. Off, they point down like roof tiles |
 | Cells around | 3–96 |
 | Height ÷ width | 0.25–4 |
-| Gap, Depth | 0–5 mm |
-| Edges | *Sharp*, *Bevel*, *Round* (with an edge width), or *Pillow* |
-| Corner rounding | 0–50% (50% gives round tiles) |
+| Gap | 0–5 mm. Not for scales, which overlap |
+| Depth | 0–5 mm |
+| Edges | *Sharp*, *Bevel*, *Round* (with an edge width), or *Pillow*. Scales always end in one crisp edge |
+| Corner rounding | 0–50%. 50% gives round tiles, and scales from pointed (0%) to round (50%) |
 | Fade at bottom / top | 0–50% of the height |
 | Detail | 6–48 mesh samples per cell (default 12) |
 | Follow swirl twist | With a swirl on, rotate the pattern with it. Set the swirl's Depth to 0 for twisted tiles without creases |
 
+- Picking a shape sets a **Height ÷ width** that suits it. For planks, choose *Bricks* and raise it to
+  about 3.
+- Scales stand out most at their tips, by the full depth. The step between rows is half of that.
 - The pattern fades out on flat parts of the curve, such as a flat base.
 - Where the curve folds back on itself, the two walls must be further apart than the pattern depth;
   otherwise the editor reports "Pattern too deep".
@@ -180,7 +186,7 @@ Round holes straight down through the floor of a hollow part, such as a planter.
 | Chamfer | Bevels each hole's bottom edge by 0.1–5 mm, or off |
 
 - The part needs a flat base and a floor: turn on **Hollow**, or draw a flat inner floor that reaches
-  the centre line, like the Planter's.
+  the centre line.
 - Holes keep at least 1.2 mm of material to the wall and to each other. When they don't fit, the
   section says why, and export is blocked until they do.
 - They stay round with a swirl or pattern on the walls. **View from below** in the 3D tab shows them.
@@ -232,7 +238,7 @@ it into `Documents/Lathe/profiles`.
 |---|---|
 | `vase.json` | The plain vase (`vase.stl` is its export) |
 | `vase-flutes.json`, `vase-facets.json`, `vase-creases.json` | Swirl creases |
-| `vase-diamonds.json`, `vase-hex.json` | Surface patterns |
+| `vase-diamonds.json`, `vase-hex.json`, `vase-bricks.json`, `vase-scales.json` | Surface patterns |
 | `vase-pillow-swirl.json` | A pattern following a swirl |
 | `vase-hollow.json` | The vase, hollowed with a rounded rim |
 | `planter.json` | A hollow planter with drainage holes |

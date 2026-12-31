@@ -100,7 +100,7 @@ test "edge profiles rise from 0 to 1 and never go back down" {
 }
 
 test "tile outlines tile the plane: neighbouring tiles touch, no gaps or overlap" {
-    for shape in [PatternShape.Diamonds, PatternShape.Hexagons] {
+    for shape in TILE_SHAPES {
         let pat = Pattern { enabled: true, shape, gap_mm: 0.0, corner: 0.0, edge: .Sharp }
         let lay = pat.layout([math.DVec2.new(20.0, 0.0), math.DVec2.new(20.0, 50.0)])
         let tile = pat.tile(lay, 20.0)
@@ -152,7 +152,7 @@ test "outset volume matches the diamond coverage formula on a cylinder" {
 }
 
 test "inset and outset change the volume by about the same amount, opposite ways" {
-    for shape in [PatternShape.Diamonds, PatternShape.Hexagons] {
+    for shape in TILE_SHAPES {
         let base = Pattern { enabled: true, shape, depth_mm: 0.4 }
         let plain = mesh_of(Profile { steps: 192, ..ptube(40.0, Pattern {}) }).signed_volume()
         let out = mesh_of(ptube(40.0, base.clone())).signed_volume()
@@ -181,7 +181,7 @@ test "invert swaps tiles and gaps" {
 }
 
 test "every shape, edge and relief gives a closed, outward, unfolded solid" {
-    for shape in [PatternShape.Diamonds, PatternShape.Hexagons] {
+    for shape in TILE_SHAPES {
         for edge in [EdgeProfile.Sharp, EdgeProfile.Bevel, EdgeProfile.Round, EdgeProfile.Pillow] {
             for relief in [Relief.Outset, Relief.Inset] {
                 let p = Profile { pattern: Pattern { enabled: true, shape, edge, relief, depth_mm: 2.0, samples: 6 }, ..Profile.sample() }
@@ -258,17 +258,17 @@ test "random patterned profiles stay closed, outward and unfolded" {
             })
             y += t.uint_span(20, 300).to_f64() / 10.0
         }
-        let shapes = [PatternShape.Diamonds, PatternShape.Hexagons]
         let edges = [EdgeProfile.Sharp, EdgeProfile.Bevel, EdgeProfile.Round, EdgeProfile.Pillow]
         let pat = Pattern {
             enabled: true
-            shape: shapes[t.pick(2)]
+            shape: PATTERN_SHAPES[t.pick(4)]
             cells: t.uint_span(3, 24)
             ratio: t.uint_span(5, 80).to_f64() / 20.0
             gap_mm: t.uint_span(0, 30).to_f64() / 10.0
             depth_mm: t.uint_span(1, 50).to_f64() / 10.0
             relief: if t.bool() { Relief.Outset } else { Relief.Inset }
             invert: t.bool()
+            tips_up: t.bool()
             edge: edges[t.pick(4)]
             edge_mm: t.uint_span(0, 30).to_f64() / 10.0
             corner: t.uint_span(0, 50).to_f64() / 100.0
@@ -314,5 +314,33 @@ test "without creases or a pattern that follows it, a twist changes nothing" {
         let b = mesh_of(bare)
         assert a.verts.len() == b.verts.len()
         for i in 0..a.verts.len() { assert a.verts[i] == b.verts[i] }
+    }
+}
+
+test "bricks sit in staggered rows, with rings running along their level edges" {
+    let pat = Pattern { enabled: true, shape: .Bricks, ratio: 0.5, corner: 0.0, edge: .Bevel, gap_mm: 1.0, edge_mm: 1.0, depth_mm: 1.0 }
+    let lay = pat.layout([math.DVec2.new(20.0, 0.0), math.DVec2.new(20.0, 50.0)])
+    let tile = pat.tile(lay, 20.0)
+    // The middle of a brick is up, the joints beside and above it are down, and the next row's
+    // brick is centred over the joint.
+    assert height_at(pat, lay, tile, 0.0, 0.0) == 1.0 && height_at(pat, lay, tile, 0.5, lay.pitch) == 1.0
+    assert height_at(pat, lay, tile, 0.5, 0.0) == 0.0 && height_at(pat, lay, tile, 0.0, lay.pitch) == 0.0
+    assert height_at(pat, lay, tile, 0.2, lay.pitch / 2.0) == 0.0
+    // Every ring of a straight tube stays level, and rows' edges have a ring exactly on them.
+    let p = ptube(40.0, pat)
+    let m = mesh_of(p)
+    let (rings, n) = rings_of(p)
+    let heights: Vec<f64> = []
+    for i in 0..rings.len() {
+        for j in 0..n { assert m.verts[i * n + j].z == m.verts[i * n].z }
+        heights.push(m.verts[i * n].z)
+    }
+    for i in 1..heights.len() { assert heights[i] > heights[i - 1] }
+    for row in 1..5u64 {
+        for off in [lay.h / 2.0 - 0.5, lay.h / 2.0 - 1.5] {
+            let near: f64 = 1.0
+            for z in heights { near = std.f64.min(near, std.f64.abs(z - row.to_f64() * lay.pitch - off)) }
+            assert near < 0.000001
+        }
     }
 }

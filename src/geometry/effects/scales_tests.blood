@@ -1,0 +1,127 @@
+namespace lathe
+
+priv const SCALES: Pattern = Pattern { enabled: true, shape: .Scales, ratio: 1.0, corner: 0.0 }
+
+/// Scales on a tube of radius 20: 16 cells, rows half a cell's width apart.
+priv fn scale_setup(p: Pattern) -> (Layout, Tile) {
+    let lay = p.layout([math.DVec2.new(20.0, 0.0), math.DVec2.new(20.0, 50.0)])
+    (lay, p.tile(lay, 20.0))
+}
+
+test "a scale is flush at its top, proud at its tip, with an even step down to the next row" {
+    for corner in [0.0f64, 0.25, 0.5] {
+        let p = Pattern { corner, ..SCALES }
+        let (lay, tile) = scale_setup(p)
+        let q = lay.pitch
+        // Row 2 is not shifted: its tip is one pitch up at u = 0, and it shows for two pitches.
+        assert std.f64.abs(scale_height(p, tile, 0.0, q + 0.000001, 0.0) - 1.0) < 0.00001
+        assert std.f64.abs(scale_height(p, tile, 0.0, 2.0 * q, 0.0) - 0.5) < 0.00001
+        assert scale_height(p, tile, 0.0, 3.0 * q - 0.000001, 0.0) < 0.00001
+        // Just inside and outside the outline, all along it: half the height apart.
+        let k = 1.0 + 2.0 * corner
+        for i in 1..20u64 {
+            let x = i.to_f64() / 20.0
+            let y = std.f64.pow(1.0 - std.f64.pow(x, k), 1.0 / k)
+            let s = 2.0 * q - y * q
+            let step = scale_height(p, tile, x / 2.0, s + 0.00001, 0.0) - scale_height(p, tile, x / 2.0, s - 0.00001, 0.0)
+            assert std.f64.abs(step - 0.5) < 0.0001
+        }
+    }
+}
+
+test "scales repeat around, and tips up is tips down upside down" {
+    for corner in [0.0f64, 0.3] {
+        let p = Pattern { corner, ..SCALES }
+        let up = Pattern { tips_up: true, ..p.clone() }
+        let (lay, tile) = scale_setup(p)
+        for i in 0..400u64 {
+            let u = i.to_f64() * 0.0791
+            let s = i.to_f64() * 0.1173 - 20.0
+            let h = scale_height(p, tile, u, s, 0.5)
+            assert h >= 0.0 && h <= 1.0
+            assert std.f64.abs(h - scale_height(p, tile, u + 1.0, s, 0.5)) < 0.000001
+            assert std.f64.abs(h - scale_height(p, tile, u + 0.5, s + lay.pitch, 0.5)) < 0.000001
+            assert scale_height(up, tile, u, -s, 0.5) == h
+        }
+    }
+}
+
+test "the surface has no dents on the lines through tips and notches" {
+    for corner in [0.0f64, 0.01, 0.1, 0.5] {
+        for tips_up in [false, true] {
+            let p = Pattern { corner, tips_up, ..SCALES }
+            let (lay, tile) = scale_setup(p)
+            let off: f64 = 0.0
+            for i in 1..400u64 {
+                let s = i.to_f64() * lay.pitch / 100.0 + 0.0001
+                for u in [0.0f64, 0.5] {
+                    // Exactly on the line, and a hair beside it.
+                    let d = scale_height(p, tile, u, s, 0.8) - scale_height(p, tile, u + 0.0001, s, 0.8)
+                    off = std.f64.max(off, std.f64.abs(d))
+                }
+            }
+            // Distances to barely rounded tips are approximate; all others agree to 0.001.
+            assert off < (if corner > 0.0 && corner < 0.2 { 0.06 } else { 0.001 })
+        }
+    }
+}
+
+test "the distance to a scale's outline and its direction agree" {
+    for corner in [0.0f64, 0.25, 0.5] {
+        for tips_up in [false, true] {
+            let p = Pattern { corner, tips_up, ..SCALES }
+            let (lay, tile) = scale_setup(p)
+            let checked: u64 = 0
+            for i in 0..2000u64 {
+                let u = i.to_f64() * 0.0371
+                let s = i.to_f64() * 0.0173 + 0.01
+                let (sd, g) = p.probe(lay, tile, u, s)
+                // Near an outline (away from tips and notches), one step along the direction reaches it.
+                if std.f64.abs(sd) > 0.3 || std.f64.abs(g.x) < 0.2 || std.f64.abs(g.y) < 0.2 { continue }
+                let (left, _) = p.probe(lay, tile, u - sd * g.x / tile.w, s - sd * g.y)
+                assert std.f64.abs(left) < 0.05
+                checked += 1
+            }
+            assert checked > 100
+        }
+    }
+}
+
+test "raised scales add material and sunken ones remove it, never past the drawn surface" {
+    for corner in [0.0f64, 0.5] {
+        for tips_up in [false, true] {
+            for relief in [Relief.Outset, Relief.Inset] {
+                let p = ptube(40.0, Pattern { corner, tips_up, relief, depth_mm: 1.0, ..SCALES })
+                assert sound(p) && columns_valid(p)
+                let (least, most) = (100.0f64, 0.0f64)
+                for v in mesh_of(p).verts {
+                    let r = std.f64.hypot(v.x, v.y)
+                    if r < 1.0 { continue }
+                    least = std.f64.min(least, r)
+                    most = std.f64.max(most, r)
+                }
+                let (lo, hi) = if relief == .Outset { (20.0f64, 21.0f64) } else { (19.0f64, 20.0f64) }
+                // Only pointed scales are flush in a single point; round ones cover it sooner.
+                assert least > lo - 0.000001 && least < lo + 0.3
+                assert most < hi + 0.000001 && most > hi - 0.1
+            }
+        }
+    }
+}
+
+test "tip direction, gap, edges and invert don't change the size of the mesh" {
+    let base = Profile { pattern: SCALES, ..Profile.sample() }
+    let same = mesh_of(base)
+    // Scales have no gaps or edges to set, so these must not matter (their controls are hidden).
+    let other = mesh_of(Profile { pattern: Pattern { gap_mm: 4.0, edge: .Pillow, edge_mm: 3.0, invert: true, ..SCALES }, ..base.clone() })
+    assert same.verts.len() == other.verts.len()
+    for i in 0..same.verts.len() { assert same.verts[i] == other.verts[i] }
+    assert mesh_of(Profile { pattern: Pattern { tips_up: true, ..SCALES }, ..base }).tris.len() == same.tris.len()
+}
+
+test "patterns saved before scales existed still load" {
+    let p = Profile.parse("{\"name\":\"Old\",\"anchors\":[{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":20,\"y\":50}],\"pattern\":{\"enabled\":true,\"shape\":\"Hexagons\"}}") ?? Profile.sample()
+    assert p.pattern.shape == .Hexagons && !p.pattern.tips_up
+    let q = Profile { pattern: Pattern { tips_up: true, ..SCALES }, ..p }
+    assert Profile.parse(std.json.encode(q)) == .Some(q)
+}

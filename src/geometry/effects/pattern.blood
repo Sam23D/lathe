@@ -3,7 +3,25 @@ namespace lathe
 
 /// Tile shape of the surface pattern.
 @derive(Copy, Eq, Show, std.Json)
-pub enum PatternShape { Diamonds, Hexagons }
+pub enum PatternShape {
+    Diamonds
+    Hexagons
+    /// Rectangles in staggered rows.
+    Bricks
+    /// Overlapping plates (see `scales.blood`). They have no gaps, edges or `invert`.
+    Scales
+}
+
+/// The height ÷ width that suits a shape: tall diamonds, regular hexagons, wide bricks, and
+/// scales as deep as half their width.
+pub fn PatternShape.proportion(s: PatternShape) -> f64 {
+    match s {
+        PatternShape.Diamonds => 1.5
+        PatternShape.Hexagons => 1.15
+        PatternShape.Bricks => 0.5
+        PatternShape.Scales => 1.0
+    }
+}
 
 /// How a tile's edge rises from the gap to its top.
 @derive(Copy, Eq, Show, std.Json)
@@ -41,8 +59,11 @@ pub struct Pattern {
     pub invert: bool = false
     pub edge: EdgeProfile = .Round
     pub edge_mm: f64 = 1.0
-    /// Corner rounding, 0–0.5: fraction of the tile's inner diameter (0.5 = round tiles).
+    /// Corner rounding, 0–0.5: fraction of the tile's inner diameter (0.5 = round tiles). For
+    /// scales, how round their tips are.
     pub corner: f64 = 0.10
+    /// Scales point up instead of down.
+    pub tips_up: bool = false
     pub fade_bottom: f64 = 0.0
     pub fade_top: f64 = 0.0
     /// Mesh columns per cell (and roughly rows per cell width).
@@ -120,16 +141,23 @@ pub fn Pattern.layout(c: Pattern, pts: [math.DVec2]) -> Layout {
     let pitch = match c.shape {
         PatternShape.Diamonds => h / 2.0
         PatternShape.Hexagons => 0.75 * h
+        PatternShape.Bricks => h
+        PatternShape.Scales => h / 2.0
     }
     // An edge may cross at most one column per ring, or no mesh line can follow it. Edges run
     // `run` mm around per mm along; ones too level for that are met ring by ring instead.
     let run = (match c.shape {
         PatternShape.Diamonds => w_ref / h
         PatternShape.Hexagons => 2.0 * w_ref / h
+        // Upright or level, never in between.
+        PatternShape.Bricks => 0.0
+        PatternShape.Scales => w_ref / h
     })
     let steep = 1.0 / std.f64.sqrt(1.0 + run * run) >= STEEP
     let squash = if steep { std.f64.max(run / 0.95, 1.0) } else { 1.0 }
-    Layout { w_ref, h, pitch, spacing: std.f64.max(w_ref / c.samples.to_f64() / squash, 0.05) }
+    // Low bricks and scales need as many rings as tall ones to show their edges.
+    let size = if c.shape == .Bricks || c.shape == .Scales { std.f64.min(w_ref, h) } else { w_ref }
+    Layout { w_ref, h, pitch, spacing: std.f64.max(size / c.samples.to_f64() / squash, 0.05) }
 }
 
 /// How much closer than `lay.spacing` rings go at radius `r`. Columns get closer where the
@@ -193,7 +221,8 @@ priv fn seg_wall(a: math.DVec2, b: math.DVec2) -> f64 {
 pub struct Tile {
     pub poly: Vec<math.DVec2> = []
     pub round: f64 = 0.0
-    /// Distance from the tile centre to its nearest edge (Pillow's dome height scale).
+    /// Distance from the tile centre to its nearest edge (Pillow's dome height scale). For
+    /// scales, which have no outline of their own here, the distance between rows.
     pub inner: f64 = 0.0
     /// Cell width at this ring's radius.
     pub w: f64 = 0.0
@@ -211,6 +240,8 @@ pub fn base_outline(shape: PatternShape, w: f64, h: f64) -> Vec<math.DVec2> {
             math.DVec2.new(0.0, y), math.DVec2.new(-x, y / 2.0), math.DVec2.new(-x, -y / 2.0),
             math.DVec2.new(0.0, -y), math.DVec2.new(x, -y / 2.0), math.DVec2.new(x, y / 2.0),
         ]
+        PatternShape.Bricks => [math.DVec2.new(x, y), math.DVec2.new(-x, y), math.DVec2.new(-x, -y), math.DVec2.new(x, -y)]
+        PatternShape.Scales => []
     }
 }
 
@@ -298,6 +329,7 @@ priv fn polygon_sd(poly: [math.DVec2], q: math.DVec2) -> (f64, math.DVec2) {
 /// The tile for a ring at radius `r`.
 pub fn Pattern.tile(c: Pattern, lay: Layout, r: f64) -> Tile {
     let w = 2.0 * std.f64.PI * r / c.cells.to_f64()
+    if c.shape == .Scales { return Tile { w, inner: lay.pitch, empty: w <= 0.000001 } }
     let base = base_outline(c.shape, w, lay.h)
     let room = inradius(base) - c.gap_mm / 2.0
     if room <= 0.000001 { return Tile { w } }
@@ -308,8 +340,8 @@ pub fn Pattern.tile(c: Pattern, lay: Layout, r: f64) -> Tile {
 /// Signed distance (mm) from surface position (u cells around, s mm along the curve) to the
 /// nearest rounded tile (negative inside a tile), and its gradient in mm around and along.
 pub fn Pattern.probe(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64) -> (f64, math.DVec2) {
-    let _ = p
     if tile.empty { return (std.f64.MAX, math.DVec2.ZERO) }
+    if p.shape == .Scales { return scale_probe(p, tile, u, s) }
     let j0 = std.f64.floor(s / lay.pitch).to_i64()
     let (a, ga) = row_sd(lay, tile, u, s, j0)
     let (b, gb) = row_sd(lay, tile, u, s, j0 + 1)
@@ -366,8 +398,40 @@ pub fn Pattern.height_of(p: Pattern, tile: Tile, sd: f64, min_width: f64) -> f64
     if p.invert { 1.0 - h } else { h }
 }
 
+/// Pattern height 0..1 at surface position (u, s). `known` is its `distance`, if worked out before.
+pub fn Pattern.height_at(p: Pattern, lay: Layout, tile: Tile, u: f64, s: f64, known: Option<f64>, min_width: f64) -> f64 {
+    if p.shape == .Scales && !tile.empty { return scale_height(p, tile, u, s, min_width) }
+    p.height_of(tile, if known is .Some(sd) { sd } else { p.distance(lay, tile, u, s) }, min_width)
+}
+
 /// Creases whose normal points at least this much around the part are met by moving around.
 priv const STEEP: f64 = 0.3
+
+/// How far to move a whole ring at `s` mm along the curve so that it runs along the nearest level
+/// edge of a row of bricks (or the top of that edge's slope): 0 when none is in reach, and for
+/// other shapes. `back` and `fwd` are the distances to the neighbouring rings: one of two
+/// neighbours always reaches an edge between them, and never both.
+pub fn Pattern.level_move(p: Pattern, lay: Layout, s: f64, back: f64, fwd: f64, min_width: f64) -> f64 {
+    if p.shape != .Bricks { return 0.0 }
+    let (edge, width) = p.effective_edge(min_width)
+    let half = (lay.h - p.gap_mm) / 2.0
+    if half <= 0.0 { return 0.0 }
+    let from_row = s - std.f64.round(s / lay.pitch) * lay.pitch
+    let best: f64 = 0.0
+    let found = false
+    for depth in [0.0f64, if edge == .Pillow { 0.0 } else { std.f64.min(width, half) }] {
+        // This row's two edges, and the nearest one of each neighbouring row.
+        for at in [half - depth, depth - half, lay.pitch - half + depth, half - depth - lay.pitch] {
+            let d = at - from_row
+            if d > 0.51 * fwd || d <= -0.49 * back { continue }
+            if !found || std.f64.abs(d) < std.f64.abs(best) {
+                best = d
+                found = true
+            }
+        }
+    }
+    best
+}
 
 /// Moves a mesh sample onto the nearest crease of the pattern (the tile border, and the top
 /// of the edge slope) when one passes close by, so tile edges follow straight lines instead
@@ -377,12 +441,15 @@ priv const STEEP: f64 = 0.3
 /// put (the ends and corners of the curve).
 pub fn Pattern.snap(p: Pattern, tile: Tile, sd: f64, g: math.DVec2, col: f64, lim_s: f64, min_width: f64) -> (f64, f64) {
     if tile.empty || tile.w <= 0.0 || col <= 0.0 { return (0.0, 0.0) }
-    let (edge, width) = p.effective_edge(min_width)
-    let border = snap_move(sd, g, col, lim_s)
+    let scales = p.shape == .Scales
+    let (edge, width) = if scales { (EdgeProfile.Bevel, ledge_width(tile, min_width)) } else { p.effective_edge(min_width) }
+    // Tiles slope down inside their border, scales outside it.
+    let foot = if scales { sd - width } else { sd }
+    let border = snap_move(foot, g, col, lim_s)
     let has_slope = edge != .Pillow && width > 0.0
-    let top = if has_slope { snap_move(sd + width, g, col, lim_s) } else { Option.None<(f64, f64)> }
+    let top = if has_slope { snap_move(foot + width, g, col, lim_s) } else { Option.None<(f64, f64)> }
     // The nearer crease first, then the other.
-    if has_slope && std.f64.abs(sd + width) < std.f64.abs(sd) { return top ?? border ?? (0.0, 0.0) }
+    if has_slope && std.f64.abs(foot + width) < std.f64.abs(foot) { return top ?? border ?? (0.0, 0.0) }
     border ?? top ?? (0.0, 0.0)
 }
 

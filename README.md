@@ -26,7 +26,7 @@
 - **Hollow** it into a pot, cup or vase with an even wall.
 - **Shape the rim** with soft, scalloped or pointed waves.
 - **Sway** the whole part: lean it, bend it or wind it like a corkscrew.
-- **Decorate** it with twisting creases, or raised and sunken tiles.
+- **Decorate** it with twisting creases, or raised and sunken diamonds, hexagons, bricks or scales.
 - **Drain** it with holes through the floor, for planters.
 - **Collect** your profiles with 3D thumbnails, and reopen any past export with its settings.
 - **Export** watertight STL files, from the app or the command line.

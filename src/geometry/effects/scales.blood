@@ -1,0 +1,87 @@
+/// Scales for the surface pattern: overlapping plates, like a fish or a tiled roof.
+namespace lathe
+
+// Rows are `pitch` apart and sit half a cell over from the next. Each scale is a flat plate tilted
+// out of the surface: flush at its top, proud at its tip, `h` = 2 pitches lower. It covers the
+// upper half of the row below, so what shows of it is as wide as a cell and `h` tall. All along
+// its lower outline it stands half the pattern's depth above the row it covers.
+//
+// Heights are worked out for tips pointing down; for tips pointing up the surface is mirrored.
+
+/// One row of scales seen from a point: its height above the row's shoulders (0) towards its tips
+/// (1), the distance (mm) outside the row's lower outline (negative on the scales), and that
+/// distance's change per mm around and along.
+@derive(Copy)
+priv struct ScaleRow {
+    down: f64
+    sd: f64
+    grad: math.DVec2
+}
+
+/// Row `j` from `u` cells around and `s` mm up. The outline goes from pointed (corner 0) to half
+/// an ellipse (corner 0.5) through |x|^k + |y|^k = 1.
+priv fn scale_row(c: Pattern, tile: Tile, u: f64, s: f64, j: i64) -> ScaleRow {
+    let pitch = tile.inner
+    let v = if j % 2 == 0 { u } else { u - 0.5 }
+    let x = 2.0 * (v - std.f64.round(v))
+    // Not quite 0, so the slope on the line through a tip is that of the points beside it.
+    let ax = std.f64.max(std.f64.abs(x), 0.000000000001)
+    let side = if x < 0.0 { -1.0 } else { 1.0 }
+    let half = tile.w / 2.0
+    let down = j.to_f64() - s / pitch
+    if down <= 0.0 { return ScaleRow { down, sd: (ax - 1.0) * half, grad: math.DVec2.new(side, 0.0) } }
+    let k = 1.0 + 2.0 * c.corner
+    let xk = curve_pow(ax, k)
+    let yk = curve_pow(down, k)
+    let f = curve_root(xk + yk, k)
+    // The slopes, as (x / f)^(k - 1) and (down / f)^(k - 1) without more powers.
+    let fk = (xk + yk) / f
+    let gx = xk / ax / fk / half
+    let gy = yk / down / fk / pitch
+    let len = std.f64.hypot(gx, gy)
+    // On the line through a tip, or between two scales, both sides are equally near.
+    let middle = ax * half < TIE_MM || (1.0 - ax) * half < TIE_MM
+    ScaleRow { down, sd: (f - 1.0) / len, grad: math.DVec2.new(if middle { 0.0 } else { side * gx / len }, -gy / len) }
+}
+
+/// x^k and its inverse, quick for fully pointed and fully round tips.
+priv fn curve_pow(x: f64, k: f64) -> f64 { if k == 1.0 { x } else if k == 2.0 { x * x } else { std.f64.pow(x, k) } }
+priv fn curve_root(x: f64, k: f64) -> f64 { if k == 1.0 { x } else if k == 2.0 { std.f64.sqrt(x) } else { std.f64.pow(x, 1.0 / k) } }
+
+/// The row whose tips hang at a point's height, and the row above when its tips, which end there,
+/// are less than `near` mm away (or nearer than the first row's outline, when `near` is negative).
+priv fn scale_rows(c: Pattern, tile: Tile, u: f64, s: f64, near: f64) -> (ScaleRow, Option<ScaleRow>) {
+    let z = if c.tips_up { -s } else { s }
+    let j = std.f64.ceil(z / tile.inner).to_i64()
+    let a = scale_row(c, tile, u, z, j)
+    // The least that `sd` can be for the row above.
+    let least = a.down / std.f64.hypot(2.0 / tile.w, 1.0 / tile.inner)
+    if least >= (if near < 0.0 { std.f64.abs(a.sd) } else { near }) { return (a, .None) }
+    (a, .Some(scale_row(c, tile, u, z, j + 1)))
+}
+
+/// `Pattern.probe` for scales: the nearest outline.
+priv fn scale_probe(c: Pattern, tile: Tile, u: f64, s: f64) -> (f64, math.DVec2) {
+    let (a, above) = scale_rows(c, tile, u, s, -1.0)
+    let near = if above is .Some(b) && std.f64.abs(b.sd) < std.f64.abs(a.sd) { b } else { a }
+    (near.sd, if c.tips_up { math.DVec2.new(near.grad.x, -near.grad.y) } else { near.grad })
+}
+
+/// Width of the slope from a scale's edge down to the row below: as steep as the mesh can show.
+priv fn ledge_width(tile: Tile, min_width: f64) -> f64 { std.f64.min(min_width, tile.inner / 2.0) }
+
+/// Height 0..1: 1 at the tips. Sunk scales are cut into the surface instead, so there the tips
+/// stay on it and the rest slopes in.
+priv fn scale_height(c: Pattern, tile: Tile, u: f64, s: f64, min_width: f64) -> f64 {
+    let width = ledge_width(tile, min_width)
+    let (a, above) = scale_rows(c, tile, u, s, width)
+    let over = if above is .Some(b) { on_scale(b.sd, width) } else { 0.0 }
+    let h = clampf((a.down + on_scale(a.sd, width) + over) / 2.0, 0.0, 1.0)
+    if c.relief == .Inset { 1.0 - h } else { h }
+}
+
+/// 1 on a row's scales, falling to 0 over `width` outside their outline.
+priv fn on_scale(sd: f64, width: f64) -> f64 {
+    if sd <= 0.0 { return 1.0 }
+    if sd >= width { 0.0 } else { 1.0 - sd / width }
+}

@@ -141,38 +141,44 @@ priv fn patterned_ring(mut m: Mesh, mut hv: Vec<f64>, plan: MeshPlan, wall: Wall
     let n = plan.n
     let swirl = plan.swirl
     let arc = wall.arc.view_of()
-    let p = pts[i]
     let last = pts.len() - 1
     let k = swirl.creases.to_f64()
     let follow = plan.pattern.follow_swirl && swirl.enabled
-    let tile = plan.pattern.tile(wall.lay, p.x)
-    let col = 2.0 * std.f64.PI * p.x / n.to_f64()
     let back = if i > 0 { arc[i] - arc[i - 1] } else { 0.0 }
     let fwd = if i < last { arc[i + 1] - arc[i] } else { 0.0 }
-    let lim_s = if i == 0 || i == last || is_corner(pts, i) { 0.0 } else { SNAP_REACH * std.f64.min(back, fwd) }
-    let min_width = MIN_EDGE_STEPS * std.f64.max(col, std.f64.max(back, fwd))
+    let still = i == 0 || i == last || is_corner(pts, i)
+    // Bricks' level edges go all the way round, so whole rings move onto them, not single points.
+    let whole = plan.pattern.shape == .Bricks
+    let lim_s = if still || whole { 0.0 } else { SNAP_REACH * std.f64.min(back, fwd) }
+    let step = std.f64.max(back, fwd)
+    let level = if still || !whole { 0.0 } else { plan.pattern.level_move(wall.lay, arc[i], back, fwd, MIN_EDGE_STEPS * std.f64.max(2.0 * std.f64.PI * pts[i].x / n.to_f64(), step)) }
+    let s0 = arc[i] + level
+    let (p, factor) = point_on(pts, arc, wall.factor, i, s0)
+    let tile = plan.pattern.tile(wall.lay, p.x)
+    let col = 2.0 * std.f64.PI * p.x / n.to_f64()
+    let min_width = MIN_EDGE_STEPS * std.f64.max(col, step)
     let t0 = norm_height(p.y, lo, hi)
     let twist0 = swirl.twist_at(t0)
     let depth0 = swirl.depth_at(t0)
-    let reach0 = plan.pattern.reach(p.x, wall.factor[i], t0)
+    let reach0 = plan.pattern.reach(p.x, factor, t0)
     let turn_u = plan.pattern.cells.to_f64() / (2.0 * std.f64.PI)
     // Along the rim, the columns at the tips and notches of the waves stay where they are.
     let edge: Option<Dip> = if i == last || p.y >= hi - AXIS_EPS { plan.dip } else { .None }
     for j in 0..n {
         let a = column_angle(j, n)
         let phi = if follow { a } else { a + twist0 }
-        let (sd, grad) = plan.pattern.probe(wall.lay, tile, phi * turn_u, arc[i])
+        let (sd, grad) = plan.pattern.probe(wall.lay, tile, phi * turn_u, s0)
         let fixed = if edge is .Some(d) { d.marks(j, n) } else { false }
         let (dx, ds) = if fixed { (0.0f64, 0.0f64) } else { plan.pattern.snap(tile, sd, grad, col, lim_s, min_width) }
         let phi2 = phi + dx / p.x
         let (x, y, off, twist, depth) = if ds == 0.0 {
-            let sd2 = if dx == 0.0 { sd } else { plan.pattern.distance(wall.lay, tile, phi2 * turn_u, arc[i]) }
-            (p.x, p.y, plan.pattern.height_of(tile, sd2, min_width) * reach0, twist0, depth0)
+            let known: Option<f64> = if dx == 0.0 { .Some(sd) } else { .None }
+            (p.x, p.y, plan.pattern.height_at(wall.lay, tile, phi2 * turn_u, s0, known, min_width) * reach0, twist0, depth0)
         } else {
             let s2 = arc[i] + ds
             let (q, w2) = point_on(pts, arc, wall.factor, i, s2)
             let t2 = norm_height(q.y, lo, hi)
-            let h2 = plan.pattern.height_of(tile, plan.pattern.distance(wall.lay, tile, phi2 * turn_u, s2), min_width)
+            let h2 = plan.pattern.height_at(wall.lay, tile, phi2 * turn_u, s2, .None, min_width)
             (q.x, q.y, h2 * plan.pattern.reach(q.x, w2, t2), swirl.twist_at(t2), swirl.depth_at(t2))
         }
         let world = if follow { phi2 + twist } else { phi2 }

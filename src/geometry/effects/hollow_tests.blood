@@ -162,7 +162,7 @@ test "with creases the thinnest spot is as thick as asked, smooth or following" 
 
 test "every pattern stays clear of the cavity" {
     for relief in [Relief.Outset, Relief.Inset] {
-        for shape in [PatternShape.Diamonds, PatternShape.Hexagons] {
+        for shape in PATTERN_SHAPES {
             for rim in [RimStyle.Flat, RimStyle.Rounded] {
                 let p = Profile { pattern: Pattern { enabled: true, relief, shape, depth_mm: 1.5, samples: 6, cells: 8 }, ..hollow_vase(Hollow { rim }) }
                 assert sound(p)
@@ -201,7 +201,7 @@ test "drainage holes go through the floor of any hollowed part" {
 }
 
 test "shapes that can't be hollowed say why, and still preview as solids" {
-    let planter = Profile { hollow: Hollow { enabled: true }, ..default_profiles()[1].clone() }
+    let planter = Profile { hollow: Hollow { enabled: true }, ..drawn_planter() }
     assert hollow_issue(planter) == .Some(.ClosedTop)
     let neck = outline_of([(0.0, 0.0), (30.0, 0.0), (30.0, 30.0), (2.5, 45.0), (30.0, 60.0)], Hollow {})
     let at = if hollow_issue(neck) is .Some(.TooNarrow { at_y }) { at_y } else { -1.0 }
@@ -244,7 +244,7 @@ test "the drawn cavity runs from the rim to the middle of the floor, inside the 
     assert start.distance(math.DVec2.new(22.0, 100.0)) < 0.000001
     assert end.x == 0.0 && std.f64.abs(end.y - 3.0) < 0.000001
     assert Profile.sample().cavity().is_empty()
-    assert Profile { hollow: Hollow { enabled: true }, ..default_profiles()[1].clone() }.cavity().is_empty()
+    assert Profile { hollow: Hollow { enabled: true }, ..drawn_planter() }.cavity().is_empty()
 }
 
 test "profiles saved before Hollow existed still load, as solids" {

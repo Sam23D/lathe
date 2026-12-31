@@ -15,17 +15,19 @@ test "the default profiles are a vase, a planter and a highball glass, all valid
     }
 }
 
-test "the defaults are hollow: much less material than their filled outline" {
+test "each default is drawn as its outside only, open at the top, and made hollow" {
     for p in default_profiles() {
-        let pts = p.polyline()
-        // The same outer silhouette, filled: outer wall points only, closed to the axis.
-        let max_r: f64 = 0.0
+        let end = p.anchors[p.anchors.len() - 1]
         let top: f64 = 0.0
-        for q in pts {
-            max_r = std.f64.max(max_r, q.x)
-            top = std.f64.max(top, q.y)
+        let widest: f64 = 0.0
+        for a in p.anchors {
+            top = std.f64.max(top, a.y)
+            widest = std.f64.max(widest, a.x)
         }
-        let filled = std.f64.PI * max_r * max_r * top
-        assert measure(p).volume_mm3 < 0.4 * filled
+        assert end.y == top && end.x > 10.0
+        assert p.hollow.enabled && !p.cavity().is_empty()
+        assert thinnest(Profile { drainage: Drainage {}, ..p.clone() }) >= p.hollow.wall_mm - 0.0001
+        // Much less material than a full cylinder around it.
+        assert measure(p).volume_mm3 < 0.4 * std.f64.PI * widest * widest * top
     }
 }

@@ -160,14 +160,11 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetEasing { easing } => e.profile.swirl.easing = easing
         Msg.SetPatternShape { shape } => {
             e.profile.pattern.shape = shape
-            // Each shape's natural proportion: tall diamonds, regular hexagons.
-            e.profile.pattern.ratio = match shape {
-                PatternShape.Diamonds => 1.5
-                PatternShape.Hexagons => 1.15
-            }
+            e.profile.pattern.ratio = shape.proportion()
         }
         Msg.SetRelief { relief } => e.profile.pattern.relief = relief
         Msg.SetInvert { on } => e.profile.pattern.invert = on
+        Msg.SetTipsUp { on } => e.profile.pattern.tips_up = on
         Msg.SetEdge { edge } => e.profile.pattern.edge = edge
         Msg.SetFollowSwirl { on } => e.profile.pattern.follow_swirl = on
         Msg.SetHoleLayout { layout } => e.profile.drainage.layout = layout

@@ -1,6 +1,27 @@
 /// Helpers shared by the test files.
 namespace lathe
 
+/// A planter whose inner wall and floor are part of the curve, instead of made by Hollow.
+priv fn drawn_planter() -> Profile {
+    Profile {
+        name: "Drawn planter"
+        samples: 24
+        anchors: [
+            Anchor { x: 0.0, y: 0.0 }
+            Anchor { x: 44.0, y: 0.0 }
+            Anchor { x: 46.0, y: 3.0, in_dx: -1.0, in_dy: -2.0, out_dx: 1.0, out_dy: 2.0 }
+            Anchor { x: 58.0, y: 80.0, in_dx: -2.0, in_dy: -20.0, out_dx: 1.0, out_dy: 4.0, smooth: true }
+            Anchor { x: 62.0, y: 86.0, in_dx: -1.5, in_dy: -1.0 }
+            Anchor { x: 62.0, y: 94.0 }
+            Anchor { x: 55.0, y: 94.0 }
+            Anchor { x: 52.0, y: 88.0, in_dx: 1.0, in_dy: 3.0, out_dx: -1.0, out_dy: -4.0, smooth: true }
+            Anchor { x: 42.0, y: 14.0, in_dx: 2.0, in_dy: 20.0, out_dx: -1.0, out_dy: -4.0, smooth: true }
+            Anchor { x: 36.0, y: 9.0, in_dx: 3.0, in_dy: 1.0, out_dx: -3.0 }
+            Anchor { x: 0.0, y: 9.0 }
+        ]
+    }
+}
+
 priv fn planter_editor() -> Editor { Editor.new(Profile { drainage: Drainage {}, ..default_profiles()[1].clone() }) }
 
 priv fn editor() -> Editor { Editor.new(Profile.sample()) }
@@ -168,3 +189,6 @@ priv fn random_profile(mut t: std.Tape) -> Profile {
 }
 
 priv fn random_handle(mut t: std.Tape) -> f64 { t.int_span(-150, 150).to_f64() / 10.0 }
+
+priv const TILE_SHAPES: [PatternShape; 3] = [PatternShape.Diamonds, PatternShape.Hexagons, PatternShape.Bricks]
+priv const PATTERN_SHAPES: [PatternShape; 4] = [PatternShape.Diamonds, PatternShape.Hexagons, PatternShape.Bricks, PatternShape.Scales]

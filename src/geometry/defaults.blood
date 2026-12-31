@@ -2,14 +2,15 @@
 namespace lathe
 
 /// The profiles a new collection starts with: the sample vase, a planter and a highball glass.
-/// All are hollow and print as one piece: the vase with the Hollow effect, the planter and glass
-/// with their inner walls drawn. The planter has drainage holes.
+/// Each curve is only the outside, open at the top; Hollow makes the inside. They print as one
+/// piece. The planter has drainage holes.
 pub fn default_profiles() -> Vec<Profile> {
     [
         Profile { name: "Vase", hollow: Hollow { enabled: true }, ..Profile.sample() }
         Profile {
             name: "Planter"
             samples: 24
+            hollow: Hollow { enabled: true, wall_mm: 5.0, floor_mm: 9.0 }
             drainage: Drainage { enabled: true, layout: .CentreRing, count: 6, diameter_mm: 6.0, ring: 0.6, chamfer: true, chamfer_mm: 1.0 }
             anchors: [
                 Anchor { x: 0.0, y: 0.0 }
@@ -18,26 +19,17 @@ pub fn default_profiles() -> Vec<Profile> {
                 Anchor { x: 58.0, y: 80.0, in_dx: -2.0, in_dy: -20.0, out_dx: 1.0, out_dy: 4.0, smooth: true }
                 Anchor { x: 62.0, y: 86.0, in_dx: -1.5, in_dy: -1.0 }
                 Anchor { x: 62.0, y: 94.0 }
-                Anchor { x: 55.0, y: 94.0 }
-                Anchor { x: 52.0, y: 88.0, in_dx: 1.0, in_dy: 3.0, out_dx: -1.0, out_dy: -4.0, smooth: true }
-                Anchor { x: 42.0, y: 14.0, in_dx: 2.0, in_dy: 20.0, out_dx: -1.0, out_dy: -4.0, smooth: true }
-                Anchor { x: 36.0, y: 9.0, in_dx: 3.0, in_dy: 1.0, out_dx: -3.0 }
-                Anchor { x: 0.0, y: 9.0 }
             ]
         }
         Profile {
             name: "Highball glass"
             samples: 24
+            hollow: Hollow { enabled: true, wall_mm: 2.4, floor_mm: 9.0, rim: .Rounded }
             anchors: [
                 Anchor { x: 0.0, y: 0.0 }
                 Anchor { x: 31.0, y: 0.0 }
                 Anchor { x: 33.0, y: 3.0, in_dx: -0.5, in_dy: -2.0 }
-                Anchor { x: 34.0, y: 150.0 }
-                Anchor { x: 33.3, y: 151.2, in_dx: 0.6, out_dx: -0.4 }
-                Anchor { x: 31.6, y: 150.0 }
-                Anchor { x: 30.6, y: 12.0 }
-                Anchor { x: 26.0, y: 9.0, in_dx: 1.0, in_dy: 2.0, out_dx: -2.0 }
-                Anchor { x: 0.0, y: 9.0 }
+                Anchor { x: 34.0, y: 151.2 }
             ]
         }
     ]

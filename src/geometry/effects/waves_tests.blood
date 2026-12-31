@@ -103,6 +103,7 @@ test "pointed waves give closed, outward parts with every other effect" { mixes_
 
 test "the default profiles can all have a wavy rim" {
     for p in default_profiles() { assert sound(Profile { waves: WAVY, ..p.clone() }) }
+    assert sound(Profile { waves: WAVY, ..drawn_planter() })
 }
 
 /// Checks the wall under bold waves of this shape, on walls that stand, flare and lean.

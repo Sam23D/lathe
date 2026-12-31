@@ -93,10 +93,11 @@ test "waving parts are closed and face outwards with every other effect" { sways
 
 test "corkscrews are closed and face outwards with every other effect" { sways_well(.Corkscrew) }
 
-test "the default profiles can all sway" {
+test "the default profiles, and one with a drawn inside, can all sway" {
     for p in default_profiles() {
         for kind in KINDS { assert sound(Profile { sway: Sway { enabled: true, kind }, ..p.clone() }) }
     }
+    for kind in KINDS { assert sound(Profile { sway: Sway { enabled: true, kind }, ..drawn_planter() }) }
 }
 
 /// Checks the wall as measured on the finished mesh, on walls that stand, flare, step and lean.

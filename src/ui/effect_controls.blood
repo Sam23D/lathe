@@ -115,20 +115,40 @@ priv fn swirl_controls(e: Editor, mut v: ui.View<Msg>) {
 
 priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
     let p = e.profile.pattern
+    // Scales overlap: they have no gaps to swap or widen, and always end in one crisp edge.
+    let tiles = p.shape != .Scales
     v.row("pshape", chip_row()) { mut v =>
         chip(mut v, "diamonds", "Diamonds", p.shape == .Diamonds, Msg.SetPatternShape { shape: .Diamonds })
         chip(mut v, "hexagons", "Hexagons", p.shape == .Hexagons, Msg.SetPatternShape { shape: .Hexagons })
+        chip(mut v, "bricks", "Bricks", p.shape == .Bricks, Msg.SetPatternShape { shape: .Bricks })
+        chip(mut v, "scales", "Scales", p.shape == .Scales, Msg.SetPatternShape { shape: .Scales })
     }
     v.row("relief", chip_row()) { mut v =>
         chip(mut v, "outset", "Outset", p.relief == .Outset, Msg.SetRelief { relief: .Outset })
         chip(mut v, "inset", "Inset", p.relief == .Inset, Msg.SetRelief { relief: .Inset })
-        v.spacer("g", .Fixed { pt: 8.0 }, .Fixed { pt: 0.0 })
-        chip(mut v, "invert", "Invert", p.invert, Msg.SetInvert { on: !p.invert })
+        if tiles {
+            v.spacer("g", .Fixed { pt: 8.0 }, .Fixed { pt: 0.0 })
+            chip(mut v, "invert", "Invert", p.invert, Msg.SetInvert { on: !p.invert })
+        }
     }
+    if !tiles { switch(mut v, "tips", "Tips point up", p.tips_up, Msg.SetTipsUp { on: !p.tips_up }) }
     num_row(e, mut v, .Cells)
     num_row(e, mut v, .Ratio)
-    num_row(e, mut v, .Gap)
+    if tiles { num_row(e, mut v, .Gap) }
     num_row(e, mut v, .PatternDepth)
+    if tiles { edge_controls(e, mut v) }
+    num_row(e, mut v, .Corner)
+    num_row(e, mut v, .PatternFadeBottom)
+    num_row(e, mut v, .PatternFadeTop)
+    num_row(e, mut v, .Samples)
+    if e.profile.swirl.enabled {
+        switch(mut v, "follow", "Follow swirl twist", p.follow_swirl, Msg.SetFollowSwirl { on: !p.follow_swirl })
+    }
+}
+
+/// How a tile's edges rise.
+priv fn edge_controls(e: Editor, mut v: ui.View<Msg>) {
+    let p = e.profile.pattern
     v.text("l_edge", "Edges", label_st(mut v))
     v.row("edge", chip_row()) { mut v =>
         chip(mut v, "sharp", "Sharp", p.edge == .Sharp, Msg.SetEdge { edge: .Sharp })
@@ -137,13 +157,6 @@ priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
         chip(mut v, "pillow", "Pillow", p.edge == .Pillow, Msg.SetEdge { edge: .Pillow })
     }
     if p.edge == .Bevel || p.edge == .Round { num_row(e, mut v, .EdgeWidth) }
-    num_row(e, mut v, .Corner)
-    num_row(e, mut v, .PatternFadeBottom)
-    num_row(e, mut v, .PatternFadeTop)
-    num_row(e, mut v, .Samples)
-    if e.profile.swirl.enabled {
-        switch(mut v, "follow", "Follow swirl twist", p.follow_swirl, Msg.SetFollowSwirl { on: !p.follow_swirl })
-    }
 }
 
 /// Layout, sizes, and why the holes don't fit (when they don't).
