@@ -38,6 +38,8 @@ pub extern service Files {
     fn use_console() = "lathe_use_console"
     /// Windows: centres the window on its screen. Does nothing on macOS.
     fn center_window() = "lathe_center_window"
+    /// macOS: shows the app's icon in the Dock when it isn't run as Lathe.app. Nothing on Windows.
+    fn show_icon() = "lathe_show_icon"
 }
 
 /// Why file work failed.

@@ -1,4 +1,4 @@
-// What needs AppKit: the "Export STL" save dialog, Move to Trash and Show in Finder.
+// What needs AppKit: the "Export STL" save dialog, Move to Trash, Show in Finder and the Dock icon.
 //
 // The dialog is a sheet on the editor window.
 //
@@ -22,6 +22,31 @@ static NSString *nt_str(const uint8_t *p, size_t n) {
     if (!p || n == 0) return @"";
     NSString *s = [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding];
     return s ? s : @"";
+}
+
+// The picture is compiled in, so the icon is there whatever folder the app is started from.
+#if defined(__has_embed)
+#if __has_embed("../assets/icon.png")
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const uint8_t g_icon[] = {
+#embed "../assets/icon.png"
+};
+#pragma clang diagnostic pop
+#define HAS_ICON 1
+#endif
+#endif
+
+// Shows Lathe's icon in the Dock when it was started with `blood run` or as a plain program:
+// macOS only knows the icon of Lathe.app. Compilers without #embed leave the standard icon.
+void lathe_show_icon(void) {
+#ifdef HAS_ICON
+    if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleIconFile"]) return;
+    @autoreleasepool {
+        NSImage *icon = [[NSImage alloc] initWithData:[NSData dataWithBytes:g_icon length:sizeof g_icon]];
+        if (icon) NSApp.applicationIconImage = icon;
+    }
+#endif
 }
 
 static NSWindow *editor_window(void) {

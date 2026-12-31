@@ -111,6 +111,7 @@ priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } 
     let sh = ui.Window.open(WIN_W, WIN_H, "Lathe", .Dark, ui.SurfaceMode.Standard { unified_toolbar: toolbar_in_title(), min_w_pt: WIN_W, min_h_pt: WIN_H })
     if !sh.is_open() { return 2u8 }
     defer sh.close()
+    Files.show_icon()
     // Small screens, like a laptop at 150%: draw everything smaller so the window fits.
     if sh.window_display() is .Some(d) {
         let screen = std.simd.f32x4.to_array(d.visible)

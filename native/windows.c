@@ -229,6 +229,9 @@ static HWND app_window(void) {
     return w;
 }
 
+// Only macOS needs this: Lathe.exe has its icon inside.
+void lathe_show_icon(void) {}
+
 void lathe_center_window(void) {
     HWND w = app_window();
     RECT r;
