@@ -254,3 +254,22 @@ test "profiles saved before Hollow existed still load, as solids" {
     let q = Profile { hollow: Hollow { enabled: true, wall_mm: 1.5, rim: .Rounded }, ..p }
     assert Profile.parse(std.json.encode(q)) == .Some(q)
 }
+
+test "straight inner walls are cut into short pieces, without changing the part" {
+    // Tall triangles are drawn in the wrong order in the 3D preview, and show as specks.
+    let p = Profile { hollow: Hollow { enabled: true, wall_mm: 3.0 }, ..outline_of([(0.0, 0.0), (30.0, 0.0), (30.0, 120.0)], Hollow {}) }
+    let .Ok(plan) = mesh_plan(p, Quality {}) else { assert false; return }
+    let .Some(c) = plan.inside else { assert false; return }
+    let rings: u64 = 0
+    for i in c.first + 1..plan.rings.len() {
+        assert std.f64.abs(plan.rings[i].y - plan.rings[i - 1].y) <= 5.000001
+        rings += 1
+    }
+    assert rings >= 23
+    assert sound(p)
+    // A cup with straight walls: the volume is exact for its number of sides.
+    let n = plan.n.to_f64()
+    let sides = n / 2.0 * std.f64.sin(2.0 * std.f64.PI / n)
+    let inner = plan.rings[c.first].x
+    assert rel_err(mesh_of(p).signed_volume(), sides * (900.0 * 120.0 - inner * inner * 117.0)) < 0.000001
+}

@@ -25,6 +25,9 @@ pub const MAX_FLOOR_MM: f64 = 20.0
 pub const MIN_CAVITY_MM: f64 = 1.0
 /// Steps across a rounded rim.
 priv const RIM_STEPS: u64 = 12
+/// Straight stretches of the inner wall are cut into pieces at most this fraction of the part's
+/// height tall.
+priv const WALL_PIECES: f64 = 24.0
 /// How far simplifying the inner wall may move it (mm): in exports, and in previews.
 pub const INSIDE_TOL_MM: f64 = 0.002
 pub const LIVE_INSIDE_TOL_MM: f64 = 0.03
@@ -185,6 +188,8 @@ pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Patte
     let first = out.len() - rim.len()
     if dip is .Some(d) { down = d.refine(down, quality.wave_rings()) }
     if bend is .Some(b) { down = b.refine(down, quality.sway_tol()) }
+    // The 3D preview draws triangles from far to near, which goes wrong for very tall ones.
+    down = refine_heights(down, lo, (hi - lo) / WALL_PIECES)
     let walls = if follow { swirl.refine_between(down, lo, hi, n, quality.twist_rings) } else { down }
     let scale: Vec<f64> = []
     for q in walls {
