@@ -89,9 +89,10 @@ in `package.blood`).
    `active`), and a field for it on `Profile`, defaulting to off so older files still load.
 2. **Mesh:** use it in `geometry/mesh/plan.blood` (rings, columns, triangle count) and
    `geometry/mesh/revolve.blood` (vertices). The plan's triangle count must match the mesh.
-3. **Settings:** add its sliders to `Num` in `app/settings.blood`, and the effect to `Section`,
+3. **Settings:** add its sliders to `Num` and `NUMS` in `app/settings.blood`, and the effect to `Section`,
    `SECTIONS`, `Section.name`, `Section.brief` and `Num.section` in `app/sections.blood`. Choices that aren't numbers need a
-   message in `app/messages.blood`, handled in `app/update.blood`.
+   message in `app/messages.blood`, handled in `app/update.blood`, and a name for undo in
+   `choice_change` (`app/history.blood`). Add both to `edits` in `history_tests.blood`.
 4. **Sidebar:** add its controls to `ui/effect_controls.blood`. They must fit without scrolling in
    the smallest window: put rarely used ones in `more_controls`. If it can stop the part from being
    made, say which section to open in `Problem.section` (`app/trouble.blood`).

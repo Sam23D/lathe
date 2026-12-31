@@ -17,6 +17,10 @@ pub fn draw(e: Editor, mut v: ui.View<Msg>) {
 
 /// Toolbar, drawing area with sidebar, status bar.
 priv fn main_column(e: Editor, mut v: ui.View<Msg>) {
+    // `cmd` is Ctrl on Windows. A text box being typed in has its own undo.
+    v.key(.Char { ch: 'z' }, ui.Mods { cmd: true }, Msg.Undo)
+    v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, Msg.Redo)
+    if std.os.windows() { v.key(.Char { ch: 'y' }, ui.Mods { cmd: true }, Msg.Redo) }
     toolbar(e, mut v)
     let area = Area.within(v.width(), v.height())
     let body = v.style(ui.Style { pad: ui.Insets.all(BODY_GAP) })

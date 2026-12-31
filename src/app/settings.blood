@@ -14,6 +14,17 @@ pub enum Num {
     SiliconeThickness, ShellThickness, CoreTaper,
 }
 
+/// All of them.
+pub const NUMS: [Num; 31] = [
+    Num.WallThickness, Num.FloorThickness,
+    Num.WaveCount, Num.WaveHeight, Num.WaveReach,
+    Num.SwayDistance, Num.SwayBends, Num.SwayTurns, Num.SwayDirection,
+    Num.Creases, Num.Twist, Num.SwirlDepth, Num.SwirlFadeBottom, Num.SwirlFadeTop,
+    Num.Cells, Num.Ratio, Num.Gap, Num.PatternDepth, Num.EdgeWidth, Num.Corner, Num.PatternFadeBottom, Num.PatternFadeTop, Num.Samples,
+    Num.HoleDiameter, Num.HoleCount, Num.RingPos, Num.HoleRotation, Num.ChamferSize,
+    Num.SiliconeThickness, Num.ShellThickness, Num.CoreTaper,
+]
+
 @derive(Copy, Eq, Show)
 pub enum Unit { Count, Mm, Percent, Degrees, Ratio }
 

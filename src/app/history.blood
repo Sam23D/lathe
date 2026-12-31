@@ -1,0 +1,224 @@
+/// Undo and redo, until the profile is saved or another one is opened.
+namespace lathe
+
+/// Older steps are forgotten.
+pub const MAX_UNDO: u64 = 200
+
+/// One undoable edit: the profile before and after it, and the tab it was made on.
+pub struct Step {
+    pub before: Profile
+    pub after: Profile
+    pub tab: Tab
+}
+
+@derive(Copy, Eq, Show)
+pub enum Tab { Profile, Preview, Mould }
+
+/// What makes several messages one edit: a point or slider dragged, or arrow keys on one slider.
+@derive(Copy, Eq, Show)
+pub enum Gesture {
+    None
+    Drag
+    Slide
+    Keys { num: Num }
+}
+
+pub struct History {
+    pub past: Vec<Step> = []
+    /// Undone steps, the next one to redo last.
+    pub future: Vec<Step> = []
+    /// The gesture the last step belongs to, while it can still grow.
+    pub gesture: Gesture = .None
+    /// The status line says what was undone.
+    pub told: bool = false
+}
+
+/// The gesture a message is part of.
+pub fn Msg.gesture(m: Msg) -> Gesture {
+    match m {
+        Msg.DragTo { .. } => .Drag
+        Msg.SlideStart { .. } => .Slide
+        Msg.SlideTo { .. } => .Slide
+        Msg.SetNum { num, .. } => .Keys { num }
+        _ => .None
+    }
+}
+
+/// Adds the edit that led from `before` to the current profile, or lets the last one grow.
+pub fn Editor.record(mut e: Editor, before: Profile, gesture: Gesture) {
+    if e.history.told {
+        e.history.told = false
+        e.say("", false)
+    }
+    e.history.future.clear()
+    let first = before.clone()
+    if gesture != .None && gesture == e.history.gesture {
+        if (try e.history.past.pop()).ok() is .Some(last) { first = last.before.clone() }
+    }
+    // Dragged back to where it started: nothing to undo.
+    if first == e.profile {
+        e.history.gesture = .None
+        return
+    }
+    if e.history.past.len() >= MAX_UNDO {
+        let old = std.mem.take(mut e.history.past)
+        let k: u64 = 0
+        for s in move old {
+            if k > 0 { e.history.past.push(s) }
+            k += 1
+        }
+    }
+    e.history.past.push(Step { before: first, after: e.profile.clone(), tab: e.tab() })
+    e.history.gesture = gesture
+}
+
+pub fn Editor.undo(mut e: Editor) {
+    let .Some(s) = (try e.history.past.pop()).ok() else { return }
+    e.travel(s.after, s.before, s.tab, "Undid ${change_between(s.before, s.after).name}")
+    e.history.future.push(s)
+}
+
+pub fn Editor.redo(mut e: Editor) {
+    let .Some(s) = (try e.history.future.pop()).ok() else { return }
+    e.travel(s.before, s.after, s.tab, "Redid ${change_between(s.before, s.after).name}")
+    e.history.past.push(s)
+}
+
+/// Goes from one profile to another, shows where they differ and says so.
+priv fn Editor.travel(mut e: Editor, from: Profile, to: Profile, tab: Tab, text: str) {
+    e.profile = to.clone()
+    e.drag = .None
+    e.slide = .None
+    e.menu = .None
+    e.history.gesture = .None
+    e.profile_changed()
+    let c = change_between(from, to)
+    match c.place {
+        Place.Name => {}
+        Place.Curve => {
+            e.show_tab(.Profile)
+            e.sel = if changed_point(from, to) is .Some(i) { .Some(Grab { anchor: i, part: .Point }) } else { .None }
+        }
+        // These are next to the drawing and the preview, but not the mould.
+        Place.Output => if e.mould.tab { e.show_tab(tab) }
+        Place.Effect { section } => {
+            if e.mould.tab { e.show_tab(tab) }
+            e.open_section(section)
+            if c.rare { e.more = true }
+        }
+        Place.Mould => e.show_tab(.Mould)
+    }
+    e.say(text, false)
+    e.history.told = true
+}
+
+pub fn Editor.tab(e: Editor) -> Tab { if e.mould.tab { .Mould } else if e.view.tab { .Preview } else { .Profile } }
+
+pub fn Editor.show_tab(mut e: Editor, tab: Tab) {
+    e.view.tab = tab != .Profile
+    e.mould.tab = tab == .Mould
+    e.drag = .None
+    e.menu = .None
+}
+
+/// Where a change can be seen.
+@derive(Copy, Eq, Show)
+pub enum Place {
+    Name
+    Curve
+    Output
+    Effect { section: Section }
+    Mould
+}
+
+/// The difference one edit made: what to call it ("Sway distance"), and where it shows.
+@derive(Eq, Show)
+pub struct Change {
+    pub name: str
+    pub place: Place
+    /// Behind More settings.
+    pub rare: bool = false
+}
+
+priv fn change(name: str, place: Place) -> Change { Change { name: name.clone(), place } }
+
+/// What changed between two profiles one edit apart.
+pub fn change_between(a: Profile, b: Profile) -> Change {
+    if a.name != b.name { return change("the name", .Name) }
+    if a.anchors != b.anchors { return change(curve_change(a, b), .Curve) }
+    if a.steps != b.steps { return change("steps around", .Output) }
+    if a.hollow.enabled && a.drainage.enabled && !b.hollow.enabled && !b.drainage.enabled { return change("casting it solid", .Effect { section: .Hollow }) }
+    for s in SECTIONS {
+        if a.effect_on(s) != b.effect_on(s) { return change("turning ${s.name()} ${if b.effect_on(s) { "on" } else { "off" }}", .Effect { section: s }) }
+    }
+    if choice_change(a, b) is .Some(c) { return c }
+    for n in NUMS {
+        if n.get(a) == n.get(b) { continue }
+        // Most labels also read well in a sentence.
+        let label = match n {
+            Num.WaveReach => "reach"
+            Num.ChamferSize => "chamfer size"
+            _ => std.text.ascii_lower_str(n.spec().label).replace(" (°)", "")
+        }
+        if n.group() == "mould" {
+            // Both kinds of mould have a thickness.
+            let what = if n == .SiliconeThickness { "Silicone" } else if n == .ShellThickness { "Shell" } else { "Mould" }
+            return change("$what $label", .Mould)
+        }
+        return Change { name: "${n.section().short()} $label", place: .Effect { section: n.section() }, rare: n.rare(b) }
+    }
+    change("a change", .Name)
+}
+
+/// Settings that are a choice or a switch, not a number.
+priv fn choice_change(a: Profile, b: Profile) -> Option<Change> {
+    let choices = [
+        (a.hollow.rim != b.hollow.rim, "Hollow rim", Section.Hollow)
+        (a.hollow.follow_creases != b.hollow.follow_creases, "Hollow inside", Section.Hollow)
+        (a.waves.shape != b.waves.shape, "Wavy rim shape", Section.Waves)
+        (a.waves.follow_swirl != b.waves.follow_swirl, "Wavy rim twist", Section.Waves)
+        (a.sway.kind != b.sway.kind, "Sway shape", Section.Sway)
+        (a.swirl.shape != b.swirl.shape, "Swirl shape", Section.Swirl)
+        (a.pattern.shape != b.pattern.shape, "Pattern shape", Section.Pattern)
+        (a.pattern.relief != b.pattern.relief, "Pattern relief", Section.Pattern)
+        (a.pattern.invert != b.pattern.invert, "Pattern tiles and gaps", Section.Pattern)
+        (a.pattern.tips_up != b.pattern.tips_up, "Pattern tips", Section.Pattern)
+        (a.pattern.edge != b.pattern.edge, "Pattern edges", Section.Pattern)
+        (a.pattern.follow_swirl != b.pattern.follow_swirl, "Pattern twist", Section.Pattern)
+        (a.drainage.layout != b.drainage.layout, "Drainage layout", Section.Drainage)
+        (a.drainage.chamfer != b.drainage.chamfer, "Drainage chamfer", Section.Drainage)
+    ]
+    for c in choices {
+        let (differs, name, section) = c
+        if differs { return .Some(change(name, .Effect { section })) }
+    }
+    if a.swirl.easing != b.swirl.easing { return .Some(Change { name: "Swirl easing", place: .Effect { section: .Swirl }, rare: true }) }
+    if a.mould.kind != b.mould.kind { return .Some(change("Mould kind", .Mould)) }
+    if a.mould.box_shape != b.mould.box_shape { return .Some(change("Mould box", .Mould)) }
+    if a.mould.shells != b.mould.shells { return .Some(change("Mould shells", .Mould)) }
+    .None
+}
+
+priv fn curve_change(a: Profile, b: Profile) -> str {
+    if b.anchors.len() > a.anchors.len() { return "adding a point" }
+    if b.anchors.len() < a.anchors.len() { return "deleting a point" }
+    for i in 0..a.anchors.len() {
+        let (p, q) = (a.anchors[i], b.anchors[i])
+        if p.smooth != q.smooth { return if q.smooth { "making a point smooth" } else { "making a corner" } }
+        if p.x != q.x || p.y != q.y { return "moving a point" }
+    }
+    "bending the curve"
+}
+
+/// The point of `to` that changed or came back; `.None` when one went away.
+priv fn changed_point(from: Profile, to: Profile) -> Option<u64> {
+    let (old, new) = (from.anchors.len(), to.anchors.len())
+    if new < old { return .None }
+    for i in 0..new {
+        if i >= old { return .Some(i) }
+        let (p, q) = (from.anchors[i], to.anchors[i])
+        // Inserting a point also changes its neighbours' handles: look for the new position.
+        if p.x != q.x || p.y != q.y || (new == old && p != q) { return .Some(i) }
+    }
+    .None
+}

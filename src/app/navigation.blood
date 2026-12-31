@@ -26,6 +26,7 @@ pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
     e.tools = false
     e.slide = .None
     e.exporting = false
+    e.history = History {}
     e.more = false
     e.screen = .Editor
     e.home.hover = .None

@@ -14,6 +14,8 @@ pub enum Msg {
     Release
     ToggleSmooth
     DeletePoint
+    Undo
+    Redo
     StepsDown
     StepsUp
     ZoomIn

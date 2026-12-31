@@ -1,0 +1,247 @@
+namespace lathe
+
+priv fn drag_point(mut e: Editor, i: u64, dx: f32, dy: f32) {
+    let p = screen_of(e, i)
+    let (x, y) = (p.x.to_f32(), p.y.to_f32())
+    e.apply(Msg.Press { x, y })
+    for k in 1..=5u64 {
+        let part = k.to_f32() / 5.0
+        e.apply(Msg.DragTo { x: x + dx * part, y: y + dy * part })
+    }
+    e.apply(Msg.Release)
+}
+
+priv fn drag_slider(mut e: Editor, num: Num, from: f32, to: f32) {
+    e.apply(Msg.SlideStart { num, value: from, fine: false })
+    e.apply(Msg.SlideTo { value: (from + to) / 2.0, fine: false })
+    e.apply(Msg.SlideTo { value: to, fine: false })
+    e.apply(Msg.SlideEnd)
+}
+
+test "dragging a point is one step, and undo puts everything back exactly" {
+    let e = editor()
+    let start = e.profile.clone()
+    let volume = e.info.volume_mm3
+    drag_point(mut e, 2, 40.0, 10.0)
+    let moved = e.profile.clone()
+    assert moved != start && e.dirty() && e.history.past.len() == 1
+    e.apply(Msg.Undo)
+    assert e.profile == start && e.info.volume_mm3 == volume && !e.dirty()
+    assert e.status.text == "Undid moving a point"
+    e.apply(Msg.Redo)
+    assert e.profile == moved && e.info.volume_mm3 != volume
+    assert e.status.text == "Redid moving a point"
+    // Nothing more to redo.
+    e.apply(Msg.Redo)
+    assert e.profile == moved
+}
+
+test "each slider drag is a step; arrow keys on one slider are one" {
+    let e = Editor.new(Profile { hollow: Hollow { enabled: true, wall_mm: 2.0 }, ..Profile.sample() })
+    drag_slider(mut e, .WallThickness, 3.0, 4.0)
+    drag_slider(mut e, .WallThickness, 5.0, 6.0)
+    assert e.history.past.len() == 2
+    for k in 1..=4u64 {
+        e.apply(Msg.SetNum { num: .FloorThickness, value: 4.0 + k.to_f32() })
+        // A timer in between doesn't split it.
+        e.apply(Msg.Refine { gen: 0 })
+    }
+    assert e.history.past.len() == 3
+    e.apply(Msg.Undo)
+    assert e.profile.hollow.floor_mm == Hollow {}.floor_mm
+    e.apply(Msg.Undo)
+    assert e.profile.hollow.wall_mm == 4.0
+    e.apply(Msg.Undo)
+    assert e.profile.hollow.wall_mm == 2.0
+}
+
+test "dragging back to the start leaves nothing to undo, and dragging on does" {
+    let e = Editor.new(Profile { hollow: Hollow { enabled: true, wall_mm: 2.0 }, ..Profile.sample() })
+    e.apply(Msg.SlideStart { num: .WallThickness, value: 3.0, fine: false })
+    e.apply(Msg.SlideTo { value: 2.0, fine: false })
+    assert e.history.past.is_empty()
+    e.apply(Msg.SlideTo { value: 5.0, fine: false })
+    e.apply(Msg.SlideTo { value: 6.0, fine: false })
+    e.apply(Msg.SlideEnd)
+    assert e.history.past.len() == 1
+    e.apply(Msg.Undo)
+    assert e.profile.hollow.wall_mm == 2.0
+}
+
+test "undo in the middle of a drag ends the drag" {
+    let e = editor()
+    let start = e.profile.clone()
+    let p = screen_of(e, 2)
+    let (x, y) = (p.x.to_f32(), p.y.to_f32())
+    e.apply(Msg.Press { x, y })
+    e.apply(Msg.DragTo { x: x + 20.0, y })
+    e.apply(Msg.Undo)
+    e.apply(Msg.DragTo { x: x + 30.0, y })
+    assert e.profile == start
+}
+
+test "a new edit after undo drops what could be redone, and the old message" {
+    let e = editor()
+    e.apply(Msg.StepsUp)
+    e.apply(Msg.Undo)
+    assert e.history.future.len() == 1 && !e.status.text.is_empty()
+    e.apply(Msg.StepsDown)
+    assert e.history.future.is_empty() && e.status.text.is_empty()
+    assert e.profile.steps == 64
+}
+
+/// One message for every kind of edit, all of which change something in `every_effect`.
+priv fn edits() -> Vec<Msg> {
+    let out = [
+        Msg.StepsUp
+        Msg.SetRim { rim: .Rounded }
+        Msg.SetFollowCreases { on: !Hollow {}.follow_creases }
+        Msg.SetWaveShape { shape: .Pointed }
+        Msg.SetWavesFollow { on: !Waves {}.follow_swirl }
+        Msg.SetSwayKind { kind: .Corkscrew }
+        Msg.SetShape { shape: .Facets }
+        Msg.SetEasing { easing: .EaseInOut }
+        Msg.SetPatternShape { shape: .Bricks }
+        Msg.SetRelief { relief: .Inset }
+        Msg.SetInvert { on: true }
+        Msg.SetTipsUp { on: true }
+        Msg.SetEdge { edge: .Sharp }
+        Msg.SetFollowSwirl { on: !Pattern {}.follow_swirl }
+        Msg.SetHoleLayout { layout: .Centre }
+        Msg.SetChamfer { on: !Drainage {}.chamfer }
+        Msg.SetMouldKind { kind: .Silicone }
+        Msg.SetBoxShape { shape: .Following }
+        Msg.SetShells { count: .Four }
+    ]
+    for n in NUMS {
+        let s = n.spec()
+        // Neither end is anyone's default.
+        out.push(Msg.SetNum { num: n, value: (s.min + (s.max - s.min) * 0.37).to_f32() })
+    }
+    for section in SECTIONS { out.push(Msg.EffectOn { section, on: false }) }
+    out
+}
+
+priv fn every_effect() -> Profile {
+    let p = Profile.sample()
+    for s in SECTIONS { p.set_effect(s, true) }
+    p
+}
+
+test "every setting can be undone and redone, and has its own name" {
+    let e = Editor.new(every_effect())
+    let start = e.profile.clone()
+    let names: Set<str> = Set.new()
+    for m in edits() {
+        let n = e.history.past.len()
+        e.apply(m)
+        assert e.history.past.len() == n + 1
+        let s = e.history.past[n]
+        let c = change_between(s.before, s.after)
+        assert c.name != "a change"
+        assert names.insert(c.name.clone())
+    }
+    let end = e.profile.clone()
+    let n = e.history.past.len()
+    for _ in 0..n { e.apply(Msg.Undo) }
+    assert e.profile == start && !e.dirty() && e.history.past.is_empty()
+    for _ in 0..n { e.apply(Msg.Redo) }
+    assert e.profile == end && e.history.future.is_empty()
+}
+
+test "saving and opening a profile start a new history" {
+    let e = on_home()
+    e.apply(Msg.OpenProfile { index: 0 })
+    e.apply(Msg.StepsUp)
+    e.apply(Msg.StepsUp)
+    e.apply(Msg.Undo)
+    // Asking to save isn't saving: it can still fail.
+    e.apply(Msg.Save)
+    assert e.history.past.len() == 1 && e.history.future.len() == 1
+    e.saved_as("Vase")
+    assert e.history.past.is_empty() && e.history.future.is_empty()
+    let saved = e.profile.clone()
+    e.apply(Msg.Undo)
+    assert e.profile == saved
+    e.apply(Msg.StepsDown)
+    e.apply(Msg.OpenProfile { index: 1 })
+    assert e.history.past.is_empty()
+}
+
+test "undo opens the card of the effect it changes, with its rare settings if needed" {
+    let e = Editor.new(every_effect())
+    e.apply(Msg.ToggleSection { section: .Sway })
+    drag_slider(mut e, .SwayDistance, 3.0, 5.0)
+    drag_slider(mut e, .PatternFadeTop, 20.0, 30.0)
+    e.apply(Msg.ToggleSection { section: .Hollow })
+    e.apply(Msg.Undo)
+    assert e.open == .Some(.Pattern) && e.more && e.status.text == "Undid Pattern fade top"
+    e.apply(Msg.Undo)
+    assert e.open == .Some(.Sway) && !e.more && e.status.text == "Undid Sway distance"
+}
+
+test "undo goes to the tab where the change shows" {
+    let e = Editor.new(Profile { ..default_profiles()[1].clone() })
+    drag_point(mut e, 1, 5.0, 0.0)
+    e.apply(Msg.ShowTab { preview: true })
+    drag_slider(mut e, .WallThickness, 3.0, 4.0)
+    e.apply(Msg.ShowMould)
+    drag_slider(mut e, .ShellThickness, 5.0, 6.0)
+    e.apply(Msg.ShowTab { preview: false })
+    e.apply(Msg.Undo)
+    assert e.tab() == .Mould && e.mould.facts.is_some()
+    // The mould has no effect cards: back to where this was changed.
+    e.apply(Msg.Undo)
+    assert e.tab() == .Preview && e.open == .Some(.Hollow)
+    e.apply(Msg.Undo)
+    assert e.tab() == .Profile && e.sel == .Some(Grab { anchor: 1, part: .Point })
+    // An effect also shows on the Profile tab: no need to leave it.
+    e.apply(Msg.Redo)
+    e.apply(Msg.Redo)
+    assert e.tab() == .Profile && e.open == .Some(.Hollow)
+}
+
+test "casting solid from the mould is undone in one go, without leaving it" {
+    let e = Editor.new(Profile { hollow: Hollow { enabled: true }, drainage: Drainage { enabled: true }, ..Profile.sample() })
+    e.apply(Msg.ShowMould)
+    e.apply(Msg.CastSolid)
+    e.apply(Msg.Undo)
+    assert e.profile.hollow.enabled && e.profile.drainage.enabled && e.tab() == .Mould
+    assert e.status.text == "Undid casting it solid"
+}
+
+test "a deleted point comes back selected; an added one goes away" {
+    let e = editor()
+    let start = e.profile.clone()
+    e.sel = .Some(Grab { anchor: 2, part: .Point })
+    e.apply(Msg.DeletePoint)
+    e.apply(Msg.Undo)
+    assert e.profile == start && e.sel == .Some(Grab { anchor: 2, part: .Point })
+    e.menu = .Some(ContextMenu { x: 0.0, y: 0.0, insert: .Some(CurveHit { segment: 2, t: 0.5 }) })
+    e.apply(Msg.MenuPick { item: .Insert })
+    e.apply(Msg.Undo)
+    assert e.profile == start && e.sel.is_none()
+    e.apply(Msg.Redo)
+    assert e.sel == .Some(Grab { anchor: 3, part: .Point })
+}
+
+test "a value applied by clicking elsewhere is limited, measured and a step of its own" {
+    let e = Editor.new(Profile { swirl: Swirl { enabled: true }, ..Profile.sample() })
+    let start = e.profile.clone()
+    let volume = e.info.volume_mm3
+    e.apply(Msg.BeginEdit { field: .Num { num: .Creases } })
+    e.apply(Msg.EditText { text: "9999" })
+    e.apply(Msg.StepsUp)
+    assert e.profile.swirl.creases == MAX_CREASES && e.info.volume_mm3 != volume
+    assert e.history.past.len() == 2
+    e.apply(Msg.Undo)
+    assert e.profile.swirl.creases == MAX_CREASES
+    e.apply(Msg.Undo)
+    assert e.profile == start
+}
+
+test "only the latest steps are kept" {
+    let e = editor()
+    for k in 0..MAX_UNDO + 10 { e.apply(if k % 2 == 0 { Msg.StepsUp } else { Msg.StepsDown }) }
+    assert e.history.past.len() == MAX_UNDO
+}

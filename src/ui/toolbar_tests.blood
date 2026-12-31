@@ -57,3 +57,65 @@ test "toolbar export button requests an export" {
     w.input_with(mut s, .Activate { id: toolbar_id().child("export") }, draw, on)
     assert s.pending == .Export
 }
+
+priv fn history_id(name: str) -> ui.Id { toolbar_id().child("history").child(name).child("action") }
+
+test "the undo and redo buttons work, and are only buttons when there is something to do" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    assert w.rect_of(history_id("undo")).is_none() && w.rect_of(history_id("redo")).is_none()
+    s.apply(Msg.StepsUp)
+    w = scene_for(s)
+    // A real click: the drawn arrow on top doesn't take it.
+    let r = w.rect_of(history_id("undo")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert r.w == 28.0
+    w.input_with(mut s, .Down { x: r.x + 14.0, y: r.y + 14.0 }, draw, on)
+    w.input_with(mut s, .Up { x: r.x + 14.0, y: r.y + 14.0 }, draw, on)
+    assert s.profile.steps == 128
+    redraw(mut w, s)
+    assert w.rect_of(history_id("undo")).is_none()
+    w.input_with(mut s, .Activate { id: history_id("redo") }, draw, on)
+    assert s.profile.steps == 256
+}
+
+priv fn undo_key(mut w: ui.Scene<Msg>, mut s: Editor, shift: bool) {
+    redraw(mut w, s)
+    w.input_with(mut s, .Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true, shift } }, draw, on)
+}
+
+test "the undo keys work on every tab, but not behind a dialog" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.StepsUp)
+    for tab in [Tab.Profile, Tab.Preview, Tab.Mould] {
+        s.show_tab(tab)
+        let w = scene_for(s)
+        undo_key(mut w, mut s, false)
+        assert s.profile.steps == 128
+        undo_key(mut w, mut s, true)
+        assert s.profile.steps == 256
+    }
+    s.apply(Msg.SaveAs)
+    let w = scene_for(s)
+    undo_key(mut w, mut s, false)
+    assert s.profile.steps == 256
+}
+
+test "while a value is being typed, undo is about its text" {
+    let s = Editor.new(Profile { hollow: Hollow { enabled: true }, ..Profile.sample() })
+    s.apply(Msg.StepsUp)
+    let w = scene_for(s)
+    press(mut w, mut s, field_id(.Num { num: .WallThickness }))
+    undo_key(mut w, mut s, false)
+    assert s.profile.steps == 256 && s.editing.is_some()
+}
+
+test "with a long name and every mark, the toolbar still fits the smallest window" {
+    let s = Editor.new(Profile { name: "The very long name of a planter for the balcony with the good evening light", ..Profile.sample() })
+    s.apply(Msg.StepsUp)
+    s.apply(Msg.StepsUp)
+    s.apply(Msg.Undo)
+    s.apply(Msg.ShowMould)
+    let w = scene_for(s)
+    let last = w.rect_of(toolbar_id().child("export_mould")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert last.w == 108.0 && last.x + last.w <= WIN_W
+}

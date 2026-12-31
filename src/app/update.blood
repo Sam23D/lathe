@@ -62,8 +62,10 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         _ => false
     }
     if e.editing.is_some() && !keeps_edit {
+        let before = e.profile.clone()
         let _ = e.commit_edit()
         e.editing = .None
+        e.settle(before, .None)
     }
     let keeps_menu = match msg {
         Msg.ToolsMenu { .. } => true
@@ -75,6 +77,16 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         _ => false
     }
     if !keeps_menu { e.tools = false }
+    let is_timer = match msg {
+        Msg.Refine { .. } => true
+        Msg.ExportPoll => true
+        Msg.QuitIn { .. } => true
+        Msg.Quit => true
+        _ => false
+    }
+    let gesture = msg.gesture()
+    // A new press, or anything else the user does, starts a new undo step.
+    if !is_timer && (gesture != e.history.gesture || msg is .SlideStart { .. }) { e.history.gesture = .None }
     let before = e.profile.clone()
     let gen_before = e.view.gen
     match msg {
@@ -89,6 +101,8 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.Release => e.drag = .None
         Msg.ToggleSmooth => e.toggle_smooth()
         Msg.DeletePoint => e.delete_selected()
+        Msg.Undo => e.undo()
+        Msg.Redo => e.redo()
         Msg.StepsDown => e.profile.steps = std.num.max(e.profile.steps / 2, MIN_STEPS)
         Msg.StepsUp => e.profile.steps = std.num.min(e.profile.steps * 2, MAX_STEPS)
         Msg.ZoomIn => e.scale = std.f64.min(e.scale * 1.25, 20.0)
@@ -234,11 +248,8 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.ExportMould => e.request_mould()
         Msg.WriteMould { path } => e.pending = .WriteMould { path: path.clone() }
     }
-    // Opening a profile has already done this for the new one.
-    if e.view.gen == gen_before && e.profile != before {
-        e.profile = e.profile.clamped()
-        e.profile_changed()
-    }
+    // Opening a profile, undo and redo have already done this.
+    if e.view.gen == gen_before { e.settle(before, gesture) }
     if e.mould.tab { e.build_mould() }
     if e.view.tab && !e.mould.tab && e.view.light_stale {
         let shapeless = if e.info.problem is .Some(p) { p.spoils_shape() } else { false }
@@ -249,6 +260,14 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
     // itself: a stale Refine is followed by the Refine its own change scheduled).
     if e.wants_full() && !is_refine { e.view.refine_due = true }
     if e.view.tab { e.redraw() }
+}
+
+/// After an edit: keeps the profile's settings in range, measures it and makes it undoable.
+priv fn Editor.settle(mut e: Editor, before: Profile, gesture: Gesture) {
+    if e.profile == before { return }
+    e.profile = e.profile.clamped()
+    e.profile_changed()
+    if e.profile != before { e.record(before, gesture) }
 }
 
 /// Everything derived from the profile is out of date: measure it now, rebuild meshes later.

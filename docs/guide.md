@@ -60,6 +60,10 @@ The sidebar shows:
 - **Effects:** see [below](#effects).
 - **Output:** steps around (16–512; more is rounder).
 
+The arrows in the toolbar undo and redo changes, like **Cmd+Z** and **Shift+Cmd+Z** (**Ctrl+Z** and
+**Ctrl+Y** on Windows). They go to what they change and say what it was. You can go back up to 200
+changes, until you save the profile or open another.
+
 **•••** in the toolbar has **New profile**, **Save as…** and **Help** for the tab you are on.
 
 ## 3D Preview tab
@@ -251,7 +255,7 @@ library.json           the latest 50 exports
 - The toolbar shows the profile's name; click it to rename. **Edited** means unsaved changes, and
   **Not saved** that it was never saved.
 - **Save** writes the profile, renaming its file if you renamed the profile. **Save as…** in the **•••** menu saves
-  a copy under a new name.
+  a copy under a new name. After saving you can't undo earlier changes.
 - Leaving the editor with unsaved changes asks whether to save them.
 - A damaged `library.json` is kept as `library (damaged).json`, and a new history starts.
 - A `part.json` from older versions is copied into `profiles/` the first time.

@@ -29,6 +29,30 @@ pub fn Section.name(s: Section) -> str {
     }
 }
 
+/// Its name in front of one of its settings: "Swirl depth".
+pub fn Section.short(s: Section) -> str {
+    match s {
+        Section.Swirl => "Swirl"
+        Section.Pattern => "Pattern"
+        Section.Drainage => "Drainage"
+        _ => s.name()
+    }
+}
+
+/// Whether a setting is behind More settings.
+pub fn Num.rare(n: Num, p: Profile) -> bool {
+    match n {
+        Num.SwirlFadeBottom => true
+        Num.SwirlFadeTop => true
+        Num.Corner => p.pattern.shape != .Scales
+        Num.PatternFadeBottom => true
+        Num.PatternFadeTop => true
+        Num.Samples => true
+        Num.HoleRotation => true
+        _ => false
+    }
+}
+
 /// The section a setting's controls are in.
 pub fn Num.section(n: Num) -> Section {
     match n {

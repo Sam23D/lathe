@@ -4,9 +4,17 @@ namespace lathe
 /// The name is cut off with "…" beyond this width.
 priv const NAME_W: f32 = 210.0
 
+/// The size of the undo and redo buttons.
+priv const ICON_W: f32 = 28.0
+
 priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
     v.row("toolbar", toolbar_box(mut v)) { mut v =>
         v.button_styled("home", "‹ Home", btn(mut v, .Quiet), Msg.GoHome)
+        // Before the name, so they stay put whatever its length.
+        v.row("history", ui.Box { w: .Hug, align: .Center }) { mut v =>
+            history_button(mut v, "undo", "Undo", false, !e.history.past.is_empty(), Msg.Undo)
+            history_button(mut v, "redo", "Redo", true, !e.history.future.is_empty(), Msg.Redo)
+        }
         title(e, mut v)
         v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
         v.row("tabs", chip_track(mut v)) { mut v =>
@@ -24,6 +32,32 @@ priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
         v.button_box(if e.mould.tab { "export_mould" } else { "export" }, label, .Fixed { pt: 108.0 }, .Fixed { pt: 28.0 }, btn(mut v, if ready { .Primary } else { .Off }), if e.mould.tab { Msg.ExportMould } else { Msg.Export })
     }
 }
+
+/// An arrow bending back, or forwards for `mirrored`; faint, and not a button, when there is
+/// nothing to do. Drawn, because not every system's font has these arrows.
+priv fn history_button(mut v: ui.View<Msg>, key: str, label: str, mirrored: bool, ready: bool, msg: Msg) {
+    let size = ICON_W
+    v.stack(key, ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } }) { mut v =>
+        if ready {
+            v.button_box("action", "", .Fill, .Fill, v.style(quiet()), msg.clone())
+            v.describe_label(label)
+        }
+        let ink = rgba(HP_TEXT, if ready { 1.0 } else { 0.28 })
+        v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c =>
+            let st = ui.canvas.StrokeStyle { width: 1.6, ink }
+            c.line(icon_pt(mirrored, 8.0, 11.0), icon_pt(mirrored, 16.5, 11.0), st)
+            c.line(icon_pt(mirrored, 8.0, 11.0), icon_pt(mirrored, 11.4, 7.6), st)
+            c.line(icon_pt(mirrored, 8.0, 11.0), icon_pt(mirrored, 11.4, 14.4), st)
+            let top = -0.5 * std.f32.PI
+            if mirrored { c.arc(icon_pt(mirrored, 16.5, 15.0), 4.0, -top, -3.0 * top, st) } else { c.arc(icon_pt(mirrored, 16.5, 15.0), 4.0, top, -top, st) }
+            c.line(icon_pt(mirrored, 16.5, 19.0), icon_pt(mirrored, 11.5, 19.0), st)
+        }
+        v.decorative()
+    }
+}
+
+/// A spot in the arrow's 28 × 28 pt picture.
+priv fn icon_pt(mirrored: bool, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(if mirrored { ICON_W - x } else { x }, y) }
 
 /// The profile's name in the toolbar: click to rename (Enter applies, Escape cancels), with a
 /// mark when it has unsaved changes.
@@ -71,5 +105,6 @@ priv fn help_for(e: Editor) -> (str, Vec<str>) {
         "Right-click a point to make it smooth, make it a corner, or delete it.",
         "Points near the centre line snap to it. Ends away from it are closed with flat discs.",
         "Hold Shift while dragging a slider for fine changes, or click its number to type one.",
+        "${undo_keys()}, until you save.",
     ])
 }
