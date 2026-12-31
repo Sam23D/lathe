@@ -13,6 +13,9 @@ priv fn stage(e: Editor, mut v: ui.View<Msg>) {
         if e.profile.hollow.active() {
             v.canvas_static("cavity", size) { mut c => paint_cavity(e, mut c) }
         }
+        if e.profile.waves.active() {
+            v.canvas_static("valley", size) { mut c => paint_valley(e, mut c) }
+        }
         if e.profile.swirl.active() {
             v.canvas_static("grooves", size) { mut c => paint_grooves(e, mut c) }
         }
@@ -130,6 +133,12 @@ priv fn paint_shape(e: Editor, mut c: ui.canvas.Ctx) {
 priv fn paint_cavity(e: Editor, mut c: ui.canvas.Ctx) {
     let line = e.profile.cavity()
     if line.len() > 1 { mirrored_dashes(e, mut c, line, rgba(HP_GOLD, 0.9), 7.0) }
+}
+
+/// Dashed line along the top edge at the bottom of a wave.
+priv fn paint_valley(e: Editor, mut c: ui.canvas.Ctx) {
+    let line = e.profile.valley()
+    if line.len() > 1 { mirrored_dashes(e, mut c, line, rgba(HP_TEXT, 0.7), 5.0) }
 }
 
 /// Dashed line where the groove bottoms fall (radius × (1 − depth) at each height).

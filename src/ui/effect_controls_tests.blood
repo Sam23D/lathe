@@ -136,3 +136,36 @@ test "drainage holes work on a hollowed vase" {
     assert s.info.problem.is_none()
     assert s.info.volume_mm3 < before
 }
+
+test "the Wavy rim section: switch, shape, sliders, the height that fits, and following a swirl" {
+    let s = Editor.new(Profile.sample())
+    let w = scene_for(s)
+    w.input_with(mut s, .Activate { id: side_id().child("waves").child("switch").child("on").child("action") }, draw, on)
+    assert s.profile.waves.enabled && s.sections.waves && s.info.problem.is_none()
+    redraw(mut w, s)
+    let body = side_id().child("waves_body")
+    w.input_with(mut s, .Activate { id: body.child("wshape").child("pointed") }, draw, on)
+    assert s.profile.waves.shape == .Pointed
+    s.apply(Msg.SetNum { num: .WaveCount, value: 11.6 })
+    s.apply(Msg.SetNum { num: .WaveReach, value: 10.0 })
+    s.apply(Msg.SetNum { num: .WaveHeight, value: 9.0 })
+    assert s.profile.waves.count == 12 && s.profile.waves.reach == 0.1
+    assert std.f64.abs(s.info.wave_mm - 5.0) < 0.000001
+    // The follow switch only shows with a swirl.
+    assert scene_for(s).rect_of(body.child("follow")).is_none()
+    s.apply(Msg.EffectOn { section: .Swirl, on: true })
+    w = scene_for(s)
+    // It is below the visible part of the sidebar: only what is in view can be pressed.
+    w.input_with(mut s, .Wheel { x: 850.0, y: 300.0, dy: 400.0 }, draw, on)
+    redraw(mut w, s)
+    w.input_with(mut s, .Activate { id: body.child("follow").child("action") }, draw, on)
+    assert !s.profile.waves.follow_swirl && s.info.problem.is_none()
+}
+
+test "a part without a top edge says so in the Wavy rim section and blocks export" {
+    let s = Editor.new(Profile { anchors: [Anchor { x: 0.0, y: 0.0 }, Anchor { x: 20.0, y: 0.0 }, Anchor { x: 0.0, y: 30.0 }], ..Profile.sample() })
+    s.apply(Msg.EffectOn { section: .Waves, on: true })
+    assert s.info.problem == .Some(.NoRim)
+    assert scene_for(s).rect_of(side_id().child("waves_body").child("issue")).is_some()
+    assert export_stl(s.profile).is_err()
+}

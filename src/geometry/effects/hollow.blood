@@ -70,6 +70,8 @@ pub struct Inside {
     /// Following the creases: for each ring of the inner wall, the outside's radius at that
     /// height relative to the ring's own, so its grooves are as deep. Empty for a smooth inside.
     pub scale: Vec<f64> = []
+    /// The wavy rim the wall was made for.
+    pub dip: Option<Dip> = .None
 }
 
 /// Radius multiplier of an inner ring whose outside is `scale` times as wide, where the
@@ -94,13 +96,15 @@ priv fn upward(pts: [math.DVec2]) -> Vec<math.DVec2> {
     out
 }
 
-/// Adds the rim, inner wall and floor to the outside's rings (see `Hollow.outline`). `n` and
-/// `twist_rings` are as for `Swirl.refine`; `tol` is how far the inner wall may be simplified.
+/// Adds the rim, inner wall and floor to the outside's rings (see `Hollow.outline`), for a mesh
+/// with `n` columns.
 ///
 /// At each height the inner wall sits at the largest radius that keeps a ball of the wall's
 /// thickness inside the material, so it can never cross itself, however tight the outside curves.
-pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Pattern, n: u64, twist_rings: f64, tol: f64) -> Result<(Vec<math.DVec2>, Inside), HollowIssue> {
+/// Waves are added to the finished mesh, so the wall is made thick enough to still be right then.
+pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Pattern, waves: Waves, n: u64, quality: Quality) -> Result<(Vec<math.DVec2>, Inside), HollowIssue> {
     let count = outside.len()
+    let tol = quality.inside_tol
     let end = outside[count - 1]
     if on_axis(end) { return .Err(.ClosedTop) }
     let follow = h.follow_creases && swirl.active()
@@ -144,6 +148,22 @@ pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Patte
         .Ok(pts) => pts
         .Err(issue) => return .Err(issue)
     }
+    // The waves stop far enough above the floor to leave it, and where it ends up, as they are.
+    let dip = waves.dip(lo, hi, down[down.len() - 1].y + 2.0 * cavity.thick, swirl)
+    if dip is .Some(d) {
+        let fine = d.refine(cavity.wall, 12.0)
+        cavity.leans = d.leans(fine, cavity.thick)
+        for v in [0.0f64, 0.25, 0.5, 0.75, 1.0] {
+            let line: Vec<math.DVec2> = []
+            for a in fine { line.push(math.DVec2.new(a.x, d.lower(a.y, v))) }
+            cavity.lowered.push((v, line))
+        }
+        cavity.dip = dip.clone()
+        down = match cavity.trace(floor, end.y, tol) {
+            .Ok(pts) => pts
+            .Err(issue) => return .Err(issue)
+        }
+    }
     let out = outside.to_vec()
     let rim: Vec<f64> = []
     if h.rim == .Rounded && round_rim(mut out, mut down) {
@@ -156,7 +176,8 @@ pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Patte
         }
     }
     let first = out.len() - rim.len()
-    let walls = if follow { swirl.refine_between(down, lo, hi, n, twist_rings) } else { down }
+    if dip is .Some(d) { down = d.refine(down, quality.wave_rings()) }
+    let walls = if follow { swirl.refine_between(down, lo, hi, n, quality.twist_rings) } else { down }
     let scale: Vec<f64> = []
     for q in walls {
         if follow { scale.push(radius_at(far, q.y) / q.x) }
@@ -165,7 +186,9 @@ pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Patte
     let foot = walls[walls.len() - 1]
     if follow { scale.push(radius_at(far, foot.y) / foot.x) }
     out.push(math.DVec2.new(0.0, foot.y))
-    .Ok((out, Inside { first, rim, top: walls[0].y, scale }))
+    let top = walls[0].y
+    let fitted: Option<Dip> = if dip is .Some(d) { .Some(Dip { rim: top, ..d }) } else { .None }
+    .Ok((out, Inside { first, rim, top, scale, dip: fitted }))
 }
 
 /// What the cavity must keep clear of.
@@ -177,6 +200,33 @@ priv struct Cavity {
     swirl: Swirl
     lo: f64
     hi: f64
+    /// With a wavy rim: the waves, the wall as it is at a few places from a peak to a valley, and
+    /// where it has to be thicker.
+    dip: Option<Dip> = .None
+    lowered: Vec<(f64, Vec<math.DVec2>)> = []
+    leans: Vec<Lean> = []
+}
+
+/// How far up and down waves can bring the nearest part of the wall from, in wall thicknesses.
+priv const WAVE_LOOK: f64 = 4.0
+
+/// The largest radius at height `z` that keeps the wall thick enough, in every slice.
+priv fn Cavity.clear(c: Cavity, z: f64) -> f64 {
+    let r = clear_radius(c.wall, z, c.thick)
+    let .Some(d) = c.dip else { return r }
+    if z + 2.0 * c.thick <= d.from { return r }
+    // Lowering and tilting the wall brings parts of it closer that were further up or down.
+    let near = WAVE_LOOK * c.thick
+    let factor: f64 = 1.0
+    for l in c.leans {
+        if l.lo < z + near && l.hi > z - near { factor = std.f64.max(factor, l.factor) }
+    }
+    let thick = c.thick * factor
+    for slice in c.lowered {
+        let (v, line) = slice
+        r = std.f64.min(r, clear_radius(line, d.lower(z, v), thick))
+    }
+    r
 }
 
 /// How wide the cavity is at height `z`: its narrowest radius around, given its widest.
@@ -193,7 +243,7 @@ priv fn Cavity.trace(c: Cavity, floor: f64, top: f64, tol: f64) -> Result<Vec<ma
     let before = -std.f64.MAX
     for k in 0..=steps {
         let z = if k == steps { top } else { floor + (top - floor) * k.to_f64() / steps.to_f64() }
-        let q = math.DVec2.new(clear_radius(c.wall, z, c.thick), z)
+        let q = math.DVec2.new(c.clear(z), z)
         let open = c.open(q.x, z)
         if open < MIN_CAVITY_MM {
             // Below a bottom that keeps widening, start higher. Anywhere else it's a neck.
@@ -216,7 +266,7 @@ priv fn Cavity.climb(c: Cavity, mut pts: Vec<math.DVec2>, to: math.DVec2) {
     let from = pts[pts.len() - 1]
     if std.f64.abs(to.x - from.x) > c.thick / 10.0 && to.y - from.y > 0.001 {
         let z = (from.y + to.y) / 2.0
-        c.climb(mut pts, math.DVec2.new(clear_radius(c.wall, z, c.thick), z))
+        c.climb(mut pts, math.DVec2.new(c.clear(z), z))
         c.climb(mut pts, to)
         return
     }

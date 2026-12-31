@@ -56,14 +56,9 @@ pub fn Swirl.clamped(s: Swirl) -> Swirl {
 /// True when the swirl has creases. Without them it may still twist: a pattern can follow it.
 pub fn Swirl.active(s: Swirl) -> bool { s.enabled && s.depth > 0.0 }
 
-/// Steps around, rounded up to a multiple of 2·creases so every ridge and groove centre
-/// lands on a mesh column (keeps Facets edges and Creases valleys sharp).
-pub fn Swirl.steps_for(s: Swirl, steps: u64) -> u64 {
-    let n = std.num.max(steps, 3)
-    if !s.active() { return n }
-    let unit = 2 * s.creases
-    (n + unit - 1) / unit * unit
-}
+/// Steps around come in multiples of this: 2·creases, so every ridge and groove centre lands
+/// on a mesh column (keeps Facets edges and Creases valleys sharp).
+pub fn Swirl.unit(s: Swirl) -> u64 { if s.active() { 2 * s.creases } else { 1 } }
 
 /// Twist (radians) at normalised height t.
 pub fn Swirl.twist_at(s: Swirl, t: f64) -> f64 {

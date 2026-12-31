@@ -1,5 +1,8 @@
 namespace lathe
 
+/// Columns a part with this swirl gets when `steps` are asked for.
+priv fn steps_with(s: Swirl, steps: u64) -> u64 { columns(Profile { swirl: s, steps, ..Profile.sample() }) }
+
 /// A straight-walled cylinder profile (radius 20, height 40), finely sampled so the
 /// twist has rings to work with.
 priv fn tube(swirl: Swirl) -> Profile {
@@ -41,9 +44,9 @@ test "old profile JSON without a swirl section loads with the swirl off" {
 
 test "steps round up to a multiple of twice the crease count" {
     let s = Swirl { enabled: true, creases: 7 }
-    assert s.steps_for(128) == 140
-    assert s.steps_for(14) == 14
-    assert Swirl {}.steps_for(128) == 128
+    assert steps_with(s, 128) == 140
+    assert steps_with(s, 14) == 14
+    assert steps_with(Swirl {}, 128) == 128
 }
 
 test "multipliers: ridges on the profile radius, grooves at 1 - depth" {
@@ -84,7 +87,7 @@ test "untwisted volumes match the slice-area formula" {
     for shape in [CreaseShape.Flutes, CreaseShape.Facets, CreaseShape.Creases] {
         let s = Swirl { enabled: true, shape, twist_deg: 0.0, depth: 0.2 }
         let p = tube(s)
-        let n = s.steps_for(p.steps)
+        let n = steps_with(s, p.steps)
         let area: f64 = 0.0
         for j in 0..n {
             let a0 = 2.0 * std.f64.PI * j.to_f64() / n.to_f64()
@@ -111,7 +114,7 @@ test "flutes approach the analytic area factor as steps grow" {
 test "facets put every polygon corner exactly on a mesh column" {
     let s = Swirl { enabled: true, shape: .Facets, creases: 6, twist_deg: 0.0, depth: 0.5 }
     let m = mesh_of(tube(s))
-    let n = s.steps_for(128)
+    let n = steps_with(s, 128)
     // Ring 0 starts at vertex 0; corners every n/6 columns sit at the full radius 20.
     for c in 0..6u64 {
         let v = m.verts[c * n / 6]
@@ -123,7 +126,7 @@ test "twist rotates the top ring by the twist angle" {
     let s = Swirl { enabled: true, twist_deg: 90.0, depth: 0.1 }
     let p = tube(s)
     let m = mesh_of(p)
-    let n = s.steps_for(p.steps)
+    let n = steps_with(s, p.steps)
     // Top ring is the last n ring vertices before the top cap centre.
     let top0 = m.verts[m.verts.len() - 2 - n]
     let ang = std.f64.atan2(top0.y, top0.x)
@@ -133,7 +136,7 @@ test "twist rotates the top ring by the twist angle" {
 test "twist adds rings so neighbours turn at most one column" {
     let s = Swirl { enabled: true, twist_deg: 180.0, depth: 0.1 }
     let pts = tube(s).polyline()
-    let n = s.steps_for(128)
+    let n = steps_with(s, 128)
     let rings = s.refine(pts, n, EXPORT_TWIST_RINGS)
     assert rings.len() > pts.len()
     let (lo, hi) = height_range(rings)
@@ -146,7 +149,7 @@ test "twist adds rings so neighbours turn at most one column" {
 test "live editing caps twist rings; export keeps every ring within one column" {
     let s = Swirl { enabled: true, twist_deg: 720.0, depth: 0.1, easing: .EaseInOut }
     let pts = tube(s).polyline()
-    let n = s.steps_for(256)
+    let n = steps_with(s, 256)
     let live = s.refine(pts, n, LIVE_TWIST_RINGS)
     assert live.len() <= pts.len() + 400
     let full = s.refine(pts, n, EXPORT_TWIST_RINGS)
@@ -171,7 +174,7 @@ test "end fades flatten the creases at the bottom and top" {
     assert s.depth_at(0.125) > 0.0 && s.depth_at(0.125) < 0.2
     // A faded base ring is a perfect circle.
     let m = mesh_of(tube(s))
-    let n = s.steps_for(128)
+    let n = steps_with(s, 128)
     for j in 0..n {
         let v = m.verts[j]
         assert std.f64.abs(std.f64.hypot(v.x, v.y) - 20.0) < 0.000000001

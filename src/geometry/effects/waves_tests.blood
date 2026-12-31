@@ -1,0 +1,224 @@
+namespace lathe
+
+priv const WAVY: Waves = Waves { enabled: true }
+
+/// The sample vase with a wavy rim.
+priv fn wavy(w: Waves) -> Profile { Profile { steps: 96, samples: 12, waves: Waves { enabled: true, ..w }, ..Profile.sample() } }
+
+/// Heights of the outside's top ring, in order around.
+priv fn rim_heights(p: Profile) -> Vec<f64> {
+    let .Ok(plan) = mesh_plan(p, Quality {}) else { return [] }
+    let m = plan.build()
+    let last = if plan.inside is .Some(c) { c.first - 1 } else { plan.rings.len() - 1 }
+    let start: u64 = 0
+    for i in 0..last { start += if on_axis(plan.rings[i]) { 1 } else { plan.n } }
+    let out: Vec<f64> = []
+    for j in 0..plan.n { out.push(m.verts[start + j].z) }
+    out
+}
+
+priv fn lowest(xs: [f64]) -> f64 {
+    let x = xs[0]
+    for y in xs { x = std.f64.min(x, y) }
+    x
+}
+
+priv fn highest(xs: [f64]) -> f64 {
+    let x = xs[0]
+    for y in xs { x = std.f64.max(x, y) }
+    x
+}
+
+test "the rim dips by the height asked for, once per wave, and never rises above the drawing" {
+    for shape in [WaveShape.Soft, WaveShape.Scalloped, WaveShape.Pointed] {
+        for hollow in [Hollow {}, Hollow { enabled: true }] {
+            let p = Profile { hollow, ..wavy(Waves { shape, count: 5, height_mm: 7.5 }) }
+            assert sound(p)
+            let zs = rim_heights(p)
+            assert std.f64.abs(highest(zs) - 100.0) < 0.000001
+            assert std.f64.abs(lowest(zs) - 92.5) < 0.000001
+            let peaks: u64 = 0
+            for j in 0..zs.len() {
+                if zs[j] > zs[(j + 1) % zs.len()] && zs[j] > zs[(j + zs.len() - 1) % zs.len()] { peaks += 1 }
+            }
+            assert peaks == 5
+            assert std.f64.abs(measure(p).height_mm - 100.0) < 0.000001
+        }
+    }
+}
+
+test "only the top of the part changes, as far down as the waves reach" {
+    let p = wavy(Waves { reach: 0.25 })
+    for v in mesh_of(p).verts {
+        // Still on the drawn outside below 75 mm: the belly is 34 mm wide at 38 mm.
+        if v.z < 74.0 && v.z > 37.999 && v.z < 38.001 { assert std.f64.abs(std.f64.hypot(v.x, v.y) - 34.0) < 0.001 }
+    }
+    let .Some(d) = WAVY.dip(0.0, 100.0, 0.0, Swirl {}) else { assert false; return }
+    assert d.from == 70.0 && d.height == 6.0
+    assert d.lower(70.0, 1.0) == 70.0 && d.lower(20.0, 1.0) == 20.0
+    assert d.lower(100.0, 1.0) == 94.0 && d.lower(100.0, 0.0) == 100.0
+}
+
+test "waves never fold the wall over, however tall and short they are" {
+    for w in [Waves { enabled: true, height_mm: 40.0, reach: 0.05 }, Waves { enabled: true, height_mm: 40.0, reach: 1.0 }, WAVY] {
+        let .Some(d) = w.dip(0.0, 60.0, 5.0, Swirl {}) else { assert false; return }
+        for v in [0.3f64, 1.0] {
+            let before = d.lower(0.0, v)
+            for k in 1..=600u64 {
+                let z = d.lower(k.to_f64() / 10.0, v)
+                // At least a quarter of every slice is left.
+                assert z - before > 0.0249
+                before = z
+            }
+        }
+    }
+    // The limit is reported, so the sidebar can show it.
+    assert std.f64.abs(measure(wavy(Waves { height_mm: 40.0, reach: 0.1 })).wave_mm - 5.0) < 0.000001
+    assert measure(wavy(Waves {})).wave_mm == 6.0
+    assert measure(Profile.sample()).wave_mm == 0.0
+}
+
+/// Checks waves of this shape together with every other effect.
+priv fn mixes_well(shape: WaveShape) {
+    let holes = Drainage { enabled: true, diameter_mm: 3.0, ring: 0.5 }
+    let checked: u64 = 0
+    for hollow in [Hollow {}, Hollow { enabled: true, rim: .Rounded }, Hollow { enabled: true, follow_creases: true }] {
+        for swirl in [Swirl {}, Swirl { enabled: true, twist_deg: 200.0, depth: 0.15 }, Swirl { enabled: true, depth: 0.0, twist_deg: -90.0 }] {
+            for pattern in [Pattern {}, Pattern { enabled: true, samples: 6 }, Pattern { enabled: true, samples: 6, relief: .Inset, follow_swirl: true }] {
+                for follow_swirl in [true, false] {
+                    let p = Profile { hollow, swirl, pattern: pattern.clone(), drainage: if hollow.enabled { holes } else { Drainage {} }, ..wavy(Waves { shape, follow_swirl, height_mm: 12.0, reach: 0.4 }) }
+                    assert sound(p)
+                    assert std.f64.abs(measure(p).height_mm - 100.0) < 0.01
+                    checked += 1
+                }
+            }
+        }
+    }
+    assert checked == 54
+}
+
+test "soft waves give closed, outward parts with every other effect" { mixes_well(.Soft) }
+
+test "pointed waves give closed, outward parts with every other effect" { mixes_well(.Pointed) }
+
+test "the default profiles can all have a wavy rim" {
+    for p in default_profiles() { assert sound(Profile { waves: WAVY, ..p.clone() }) }
+}
+
+/// Checks the wall under bold waves of this shape, on walls that stand, flare and lean.
+priv fn keeps_wall(shape: WaveShape) {
+    let bold = Waves { enabled: true, count: 6, height_mm: 14.0, reach: 0.5 }
+    let shapes: Vec<Vec<(f64, f64)>> = [
+        // Straight, a bowl, a wide flared lip, a neck under a flare, and one leaning inwards.
+        [(0.0, 0.0), (30.0, 0.0), (30.0, 60.0)]
+        [(0.0, 0.0), (15.0, 0.0), (45.0, 40.0)]
+        [(0.0, 0.0), (20.0, 0.0), (20.0, 50.0), (45.0, 60.0)]
+        [(0.0, 0.0), (28.0, 0.0), (14.0, 45.0), (32.0, 70.0)]
+        [(0.0, 0.0), (40.0, 0.0), (22.0, 50.0)]
+    ]
+    for pts in shapes {
+        let p = Profile { waves: Waves { shape, ..bold }, ..outline_of(pts, Hollow { rim: if shape == .Soft { .Rounded } else { .Flat }, floor_mm: 3.0 }) }
+        assert sound(p)
+        assert thinnest(p) >= 2.0
+    }
+}
+
+test "the wall stays as thick as asked under soft waves, also where it flares" { keeps_wall(.Soft) }
+
+test "the wall stays as thick as asked under scalloped waves" { keeps_wall(.Scalloped) }
+
+test "the wall stays as thick as asked under pointed waves" { keeps_wall(.Pointed) }
+
+test "the wall stays thick enough with creases and a twist too" {
+    for follow_creases in [false, true] {
+        for follow_swirl in [false, true] {
+            for twist in [0.0f64, 90.0] {
+                let swirl = Swirl { enabled: true, creases: 6, depth: 0.12, twist_deg: twist }
+                let p = Profile { steps: 72, samples: 6, swirl, hollow: Hollow { enabled: true, follow_creases }, ..wavy(Waves { count: 6, follow_swirl, height_mm: 10.0, reach: 0.4 }) }
+                assert sound(p)
+                assert thinnest(p) >= 2.0 - 0.0001
+            }
+        }
+    }
+}
+
+test "floors and drainage holes stay where they are" {
+    let p = Profile { hollow: Hollow { enabled: true }, drainage: Drainage { enabled: true, diameter_mm: 4.0 }, ..wavy(Waves { reach: 1.0, height_mm: 40.0 }) }
+    assert sound(p)
+    let level: u64 = 0
+    for v in mesh_of(p).verts {
+        // Inside the floor's edge there is nothing but the floor.
+        if std.f64.hypot(v.x, v.y) < 15.0 && v.z < 20.0 {
+            assert std.f64.abs(v.z) < 0.000001 || std.f64.abs(v.z - 3.0) < 0.000001
+            level += 1
+        }
+    }
+    assert level > 100
+}
+
+test "a flat top drawn to the centre line is the same as one left open" {
+    let open = wavy(Waves {})
+    let closed = Profile { anchors: [], ..open.clone() }
+    for a in open.anchors { closed.anchors.push(a) }
+    closed.anchors.push(Anchor { x: 0.0, y: 100.0 })
+    assert sound(closed)
+    assert rel_err(mesh_of(closed).signed_volume(), mesh_of(open).signed_volume()) < 0.000001
+}
+
+test "a domed top has no rim: the reason is given, and it still previews" {
+    let dome = Profile { waves: WAVY, anchors: [Anchor { x: 0.0, y: 0.0 }, Anchor { x: 20.0, y: 0.0 }, Anchor { x: 0.0, y: 30.0 }], ..Profile.sample() }
+    assert measure(dome).problem == .Some(.NoRim)
+    assert build_preview(dome).is_some()
+    assert !Problem.NoRim.spoils_shape()
+    assert dome.valley().is_empty()
+}
+
+test "with a swirl the waves meet its creases at the rim" {
+    // As many waves as creases: every ridge ends in a peak, every groove in a valley.
+    for follow_swirl in [true, false] {
+        let p = Profile { swirl: Swirl { enabled: true, creases: 6, twist_deg: 75.0, depth: 0.2 }, ..wavy(Waves { count: 6, follow_swirl }) }
+        let off: f64 = 0.0
+        let tips: u64 = 0
+        for v in mesh_of(p).verts {
+            let r = std.f64.hypot(v.x, v.y)
+            if v.z > 99.9999 && r > 1.0 {
+                tips += 1
+                off = std.f64.max(off, std.f64.abs(r - 22.0))
+            }
+        }
+        assert tips == 6 && off < 0.001
+    }
+}
+
+test "tips and notches get their own columns" {
+    for count in [1u64, 5, 7, 32] {
+        for swirl in [Swirl {}, Swirl { enabled: true, creases: 8 }] {
+            let p = Profile { swirl, ..wavy(Waves { count, shape: .Pointed }) }
+            let (_, n) = rings_of(p)
+            assert n % (2 * count) == 0 && n >= 12 * count
+            if swirl.enabled { assert n % 16 == 0 }
+        }
+    }
+    assert columns(Profile.sample()) == 128
+}
+
+test "the guide shows the bottom of a wave, on hollow and solid parts" {
+    let line = wavy(Waves {}).valley()
+    assert std.f64.abs(line[0].y - 70.0) < 2.0
+    assert line[line.len() - 1] == math.DVec2.new(0.0, 100.0)
+    assert line[line.len() - 2].distance(math.DVec2.new(22.0, 94.0)) < 0.000001
+    let cup = Profile { hollow: Hollow { enabled: true }, ..wavy(Waves {}) }.valley()
+    let ys: Vec<f64> = []
+    for q in cup { ys.push(q.y) }
+    assert std.f64.abs(highest(ys) - 94.0) < 0.000001
+    assert cup[cup.len() - 1].x > 5.0
+    assert Profile.sample().valley().is_empty()
+}
+
+test "profiles saved before wavy rims existed still load, and new ones round-trip" {
+    let old = "{\"name\":\"Old\",\"anchors\":[{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":20,\"y\":50}]}"
+    let p = Profile.parse(old) ?? Profile.sample()
+    assert p.name == "Old" && !p.waves.enabled
+    let q = Profile { waves: Waves { enabled: true, shape: .Scalloped, count: 3, follow_swirl: false }, ..p }
+    assert Profile.parse(std.json.encode(q)) == .Some(q)
+}

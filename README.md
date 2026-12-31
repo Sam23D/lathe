@@ -24,6 +24,7 @@
 
 - **Draw** the outline with Bézier curves, in millimetres, and see the exact solid in 3D.
 - **Hollow** it into a pot, cup or vase with an even wall.
+- **Shape the rim** with soft, scalloped or pointed waves.
 - **Decorate** it with twisting creases, or raised and sunken tiles.
 - **Drain** it with holes through the floor, for planters.
 - **Collect** your profiles with 3D thumbnails, and reopen any past export with its settings.

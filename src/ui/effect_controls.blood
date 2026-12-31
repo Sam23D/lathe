@@ -5,6 +5,8 @@ namespace lathe
 priv fn effects(e: Editor, mut v: ui.View<Msg>) {
     v.text("h_fx", "Effects", heading_st(mut v))
     effect(e, mut v, .Hollow, "Hollow") { mut v => hollow_controls(e, mut v) }
+    divider(mut v, "rule_waves")
+    effect(e, mut v, .Waves, "Wavy rim") { mut v => wave_controls(e, mut v) }
     divider(mut v, "rule_swirl")
     effect(e, mut v, .Swirl, "Swirl creases") { mut v => swirl_controls(e, mut v) }
     divider(mut v, "rule_pat")
@@ -46,6 +48,27 @@ priv fn hollow_controls(e: Editor, mut v: ui.View<Msg>) {
     }
     if e.profile.swirl.enabled {
         switch(mut v, "follow", "Inside follows the creases", h.follow_creases, Msg.SetFollowCreases { on: !h.follow_creases })
+    }
+}
+
+/// Shape, sizes, and why there is no rim to make wavy (when there isn't).
+priv fn wave_controls(e: Editor, mut v: ui.View<Msg>) {
+    let w = e.profile.waves
+    if w.enabled && e.info.problem is .Some(Problem.NoRim) {
+        v.text("issue", Problem.NoRim.message(), text_st(mut v, 12.0, false, HP_ERROR))
+    }
+    v.row("wshape", chip_row()) { mut v =>
+        chip(mut v, "soft", "Soft", w.shape == .Soft, Msg.SetWaveShape { shape: .Soft })
+        chip(mut v, "scalloped", "Scalloped", w.shape == .Scalloped, Msg.SetWaveShape { shape: .Scalloped })
+        chip(mut v, "pointed", "Pointed", w.shape == .Pointed, Msg.SetWaveShape { shape: .Pointed })
+    }
+    num_row(e, mut v, .WaveCount)
+    // Waves that fade out quickly can't be as tall: say what they really are.
+    let limited = w.enabled && e.info.wave_mm > 0.0 && w.height_mm - e.info.wave_mm > 0.05
+    num_row_noted(e, mut v, .WaveHeight, if limited { " (${fmt_mm(e.info.wave_mm)} fits)" } else { "" })
+    num_row(e, mut v, .WaveReach)
+    if e.profile.swirl.enabled {
+        switch(mut v, "follow", "Follow swirl twist", w.follow_swirl, Msg.SetWavesFollow { on: !w.follow_swirl })
     }
 }
 

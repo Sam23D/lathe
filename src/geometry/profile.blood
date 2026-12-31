@@ -32,6 +32,8 @@ pub struct Profile {
     /// Drainage holes through the floor; off by default.
     pub drainage: Drainage = Drainage {}
     pub hollow: Hollow = Hollow {}
+    /// Waves around the top edge; off by default.
+    pub waves: Waves = Waves {}
 }
 
 pub const MAX_STEPS_AROUND: u64 = 4096
@@ -46,6 +48,7 @@ pub fn Profile.clamped(p: Profile) -> Profile {
         pattern: p.pattern.clamped()
         drainage: p.drainage.clamped()
         hollow: p.hollow.clamped()
+        waves: p.waves.clamped()
         ..p.clone()
     }
 }

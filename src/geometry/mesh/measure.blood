@@ -11,6 +11,8 @@ pub struct Build {
     pub diameter_mm: f64 = 0.0
     /// False when volume and diameter come from a coarser mesh (close estimates).
     pub exact: bool = true
+    /// How deep a wavy rim's waves really are (they can be limited).
+    pub wave_mm: f64 = 0.0
 }
 
 /// Exports up to this size are built outright on every edit (under 10 ms).
@@ -23,7 +25,7 @@ pub fn measure(p: Profile) -> Build {
         .Ok(plan) => plan
         .Err(problem) => return Build { problem: .Some(problem) }
     }
-    let info = Build { triangles: plan.triangles() }
+    let info = Build { triangles: plan.triangles(), wave_mm: if plan.dip is .Some(d) { d.height } else { 0.0 } }
     let draft = Quality { tris: DRAFT_TRIS, pattern_tris: DRAFT_TRIS, twist_rings: LIVE_TWIST_RINGS }
     let light = if info.triangles <= DRAFT_TRIS { Option.None<MeshPlan> } else { mesh_plan(p, draft).ok() }
     info.refine(if light is .Some(coarse) { coarse.build() } else { plan.build() })

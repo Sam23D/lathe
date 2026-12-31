@@ -77,6 +77,9 @@ pub enum Msg {
     /// Hollow settings.
     SetRim { rim: RimStyle }
     SetFollowCreases { on: bool }
+    /// Wavy rim settings.
+    SetWaveShape { shape: WaveShape }
+    SetWavesFollow { on: bool }
     /// Drainage settings.
     SetHoleLayout { layout: HoleLayout }
     SetChamfer { on: bool }

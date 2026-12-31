@@ -64,7 +64,10 @@ priv fn thinnest(p: Profile) -> f64 {
     let outer: Vec<(u32, u32, u32)> = []
     for t in m.tris {
         let (i, j, k) = t
-        if i.to_u64() < split && j.to_u64() < split && k.to_u64() < split { outer.push(t) }
+        if i.to_u64() >= split || j.to_u64() >= split || k.to_u64() >= split { continue }
+        // Only what can be nearest to that quarter: skip the far side, except close to the axis.
+        let a = m.verts[i.to_u64()]
+        if a.x + a.y > -5.0 { outer.push(t) }
     }
     let best = 3.0 * (p.hollow.wall_mm + p.hollow.floor_mm)
     for v in from..m.verts.len() {

@@ -10,6 +10,7 @@ namespace lathe
 pub fn MeshPlan.build(plan: MeshPlan) -> Mesh {
     let m = revolve_body(plan)
     if plan.floor is .Some((f, holes)) { add_floor(mut m, plan.n, f, holes) }
+    if plan.dip is .Some(d) { d.apply(mut m) }
     // Winding so far depends on which way the profile was drawn: make the normals point out.
     if m.signed_volume() < 0.0 { flip_from(mut m, 0) }
     m
@@ -154,11 +155,14 @@ priv fn patterned_ring(mut m: Mesh, mut hv: Vec<f64>, plan: MeshPlan, wall: Wall
     let depth0 = swirl.depth_at(t0)
     let reach0 = plan.pattern.reach(p.x, wall.factor[i], t0)
     let turn_u = plan.pattern.cells.to_f64() / (2.0 * std.f64.PI)
+    // Along the rim, the columns at the tips and notches of the waves stay where they are.
+    let edge: Option<Dip> = if i == last || p.y >= hi - AXIS_EPS { plan.dip } else { .None }
     for j in 0..n {
         let a = column_angle(j, n)
         let phi = if follow { a } else { a + twist0 }
         let (sd, grad) = plan.pattern.probe(wall.lay, tile, phi * turn_u, arc[i])
-        let (dx, ds) = plan.pattern.snap(tile, sd, grad, col, lim_s, min_width)
+        let fixed = if edge is .Some(d) { d.marks(j, n) } else { false }
+        let (dx, ds) = if fixed { (0.0f64, 0.0f64) } else { plan.pattern.snap(tile, sd, grad, col, lim_s, min_width) }
         let phi2 = phi + dx / p.x
         let (x, y, off, twist, depth) = if ds == 0.0 {
             let sd2 = if dx == 0.0 { sd } else { plan.pattern.distance(wall.lay, tile, phi2 * turn_u, arc[i]) }

@@ -1,0 +1,253 @@
+/// Wavy rim: waves around the top edge that fade out down the wall.
+namespace lathe
+
+/// The outline of the top edge, seen from the side.
+@derive(Copy, Eq, Show, std.Json)
+pub enum WaveShape {
+    /// Smooth hills and valleys (a sine wave).
+    Soft
+    /// Rounded lobes with sharp notches between them.
+    Scalloped
+    /// Straight sides and sharp tips, like a crown.
+    Pointed
+}
+
+/// Waves that dip below the drawn rim, so the part never gets taller than drawn. They are
+/// `height_mm` deep at the rim and fade to nothing over the top `reach` of the part's height.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Waves {
+    pub enabled: bool = false
+    pub shape: WaveShape = .Soft
+    pub count: u64 = 8
+    pub height_mm: f64 = 6.0
+    pub reach: f64 = 0.30
+    /// With a swirl on, the waves lean with its twist and line up with its creases.
+    pub follow_swirl: bool = true
+}
+
+pub const MIN_WAVES: u64 = 1
+pub const MAX_WAVES: u64 = 32
+pub const MIN_WAVE_MM: f64 = 0.2
+pub const MAX_WAVE_MM: f64 = 40.0
+pub const MIN_REACH: f64 = 0.05
+pub const MAX_REACH: f64 = 1.0
+/// Waves are at most this fraction of the distance they fade out over. The fade's steepest
+/// slope is 1.5, so at least a quarter of any height is left at the bottom of a wave.
+priv const STEEPEST: f64 = 0.5
+/// Fewest columns per wave.
+priv const COLUMNS_PER_WAVE: u64 = 12
+/// Sharing columns with creases or tiles may take steps of up to this many.
+priv const MAX_WAVE_COLUMNS: u64 = 1024
+/// Heights closer than this are level (mm).
+priv const LEVEL_MM: f64 = 0.000001
+
+pub fn Waves.active(w: Waves) -> bool { w.enabled }
+
+pub fn Waves.clamped(w: Waves) -> Waves {
+    Waves {
+        count: std.num.clamp(w.count, MIN_WAVES, MAX_WAVES)
+        height_mm: clampf(w.height_mm, MIN_WAVE_MM, MAX_WAVE_MM)
+        reach: clampf(w.reach, MIN_REACH, MAX_REACH)
+        ..w
+    }
+}
+
+/// How low the edge is at phase `u` (radians; 2π per wave): 0 at a peak (u = 0), 1 in a valley.
+pub fn Waves.dip_at(w: Waves, u: f64) -> f64 {
+    match w.shape {
+        WaveShape.Soft => (1.0 - std.f64.cos(u)) / 2.0
+        WaveShape.Scalloped => 1.0 - std.f64.abs(std.f64.cos(u / 2.0))
+        WaveShape.Pointed => {
+            let turn = u / (2.0 * std.f64.PI)
+            2.0 * std.f64.abs(turn - std.f64.round(turn))
+        }
+    }
+}
+
+/// Fewest steps around for these waves, given what is wanted anyway.
+pub fn Waves.steps_for(w: Waves, steps: u64) -> u64 {
+    if w.active() { std.num.max(steps, COLUMNS_PER_WAVE * w.count) } else { steps }
+}
+
+/// `unit` made a multiple of half a wave, so every tip and notch gets a column; as it was when
+/// that would take too many columns.
+pub fn Waves.share(w: Waves, unit: u64) -> u64 {
+    if !w.active() { return unit }
+    let both = lcm(unit, 2 * w.count)
+    if both <= MAX_WAVE_COLUMNS { both } else { unit }
+}
+
+/// The curve with a top that waves can shape: a flat top drawn all the way to the axis ends at
+/// its edge instead (the mesh closes it again). `.None` when the highest point is on the axis,
+/// so there is no edge.
+pub fn Waves.open_top(w: Waves, pts: [math.DVec2]) -> Option<Vec<math.DVec2>> {
+    let (_, hi) = height_range(pts)
+    let from: u64 = 0
+    let to = pts.len()
+    if on_axis(pts[0]) {
+        loop {
+            if from + 2 >= to || pts[from].y < hi - LEVEL_MM || pts[from + 1].y < hi - LEVEL_MM { break }
+            from += 1
+        }
+    }
+    if on_axis(pts[to - 1]) {
+        loop {
+            if to <= from + 2 || pts[to - 1].y < hi - LEVEL_MM || pts[to - 2].y < hi - LEVEL_MM { break }
+            to -= 1
+        }
+    }
+    let out = pts[from..to].to_vec()
+    if tip(out[0], hi) || tip(out[out.len() - 1], hi) { .None } else { .Some(out) }
+}
+
+priv fn tip(p: math.DVec2, hi: f64) -> bool { on_axis(p) && p.y >= hi - LEVEL_MM }
+
+/// The waves fitted to a part.
+///
+/// Every point of the solid moves down (straight, or along the swirl's twist) by an amount that
+/// shrinks to zero at `from`, slowly enough that points never pass each other. The move is
+/// one-to-one, so a valid part stays valid whatever the settings.
+pub struct Dip {
+    pub waves: Waves
+    /// Height where the waves start, and the part's top.
+    pub from: f64
+    pub top: f64
+    /// How deep they are at the top: `Waves.height_mm`, or less where they have to fade quickly.
+    pub height: f64
+    /// Height of the outside's top edge: lower than `top` under a rounded rim, which doesn't twist.
+    pub rim: f64
+    /// The part's lowest point and twist.
+    priv lo: f64
+    priv swirl: Swirl
+}
+
+/// The waves for a part from `lo` to `hi` that must stay as it is up to `bed` (its floor).
+/// `.None` when nothing is left above that.
+pub fn Waves.dip(w: Waves, lo: f64, hi: f64, bed: f64, swirl: Swirl) -> Option<Dip> {
+    if !w.active() { return .None }
+    let from = std.f64.max(hi - w.reach * (hi - lo), bed)
+    let height = std.f64.min(w.height_mm, STEEPEST * (hi - from))
+    if height <= LEVEL_MM { return .None }
+    .Some(Dip { waves: w, from, top: hi, height, rim: hi, lo, swirl })
+}
+
+/// `Waves.dip` for rings that aren't hollowed: anything the curve ends on below the top stays level.
+pub fn Waves.dip_on(w: Waves, rings: [math.DVec2], swirl: Swirl) -> Option<Dip> {
+    let (lo, hi) = height_range(rings)
+    let bed = lo
+    for end in [rings[0], rings[rings.len() - 1]] {
+        if tip(end, hi) { return .None }
+        if end.y < hi - LEVEL_MM { bed = std.f64.max(bed, end.y) }
+    }
+    w.dip(lo, hi, bed, swirl)
+}
+
+/// Where height `z` ends up, at `v` of the way from a peak (0) to a valley (1).
+pub fn Dip.lower(d: Dip, z: f64, v: f64) -> f64 {
+    if z <= d.from { return z }
+    z - d.height * ramp((z - d.from) / (d.top - d.from)) * v
+}
+
+/// A wave's tip or notch belongs at column `j` of a mesh with `n` columns.
+pub fn Dip.marks(d: Dip, j: u64, n: u64) -> bool {
+    let half = 2 * d.waves.count
+    n % half == 0 && j % (n / half) == 0
+}
+
+/// The twist at height `z`.
+priv fn Dip.turn(d: Dip, z: f64) -> f64 { d.swirl.twist_at(norm_height(std.f64.min(z, d.rim), d.lo, d.top)) }
+
+priv fn Dip.follows(d: Dip) -> bool { d.waves.follow_swirl && d.swirl.enabled }
+
+/// Moves a finished mesh's points into the waves.
+///
+/// Following the swirl, a point slides down along the twist: it ends up at the same place
+/// between two creases, at its new height. Otherwise it moves straight down, with the waves
+/// placed so that they meet the creases at the rim.
+pub fn Dip.apply(d: Dip, mut m: Mesh) {
+    let k = d.waves.count.to_f64()
+    let rim = d.turn(d.rim)
+    let follow = d.follows()
+    for i in 0..m.verts.len() {
+        let p = m.verts[i]
+        if p.z <= d.from || p.x * p.x + p.y * p.y <= AXIS_EPS * AXIS_EPS { continue }
+        let turn = if follow { d.turn(p.z) } else { rim }
+        let z = d.lower(p.z, d.waves.dip_at(k * (std.f64.atan2(p.y, p.x) - turn)))
+        let to = math.DVec3.new(p.x, p.y, z)
+        if follow {
+            let (s, c) = std.f64.sin_cos(d.turn(z) - turn)
+            to = math.DVec3.new(p.x * c - p.y * s, p.x * s + p.y * c, z)
+        }
+        let _ = m.verts.replace(i, to) catch { NotFound => p }
+    }
+}
+
+/// Adds points so the fade is smooth: about `pieces` of them from where it starts to the top.
+pub fn Dip.refine(d: Dip, pts: [math.DVec2], pieces: f64) -> Vec<math.DVec2> {
+    let step = (d.top - d.from) / pieces
+    let out: Vec<math.DVec2> = [pts[0]]
+    for i in 1..pts.len() {
+        let a = pts[i - 1]
+        let b = pts[i]
+        let rise = b.y - a.y
+        if std.f64.max(a.y, b.y) > d.from + LEVEL_MM && std.f64.abs(rise) > step {
+            // Only the part of this piece that is above `from`.
+            let cut = clampf((d.from - a.y) / rise, 0.0, 1.0)
+            let s: f64 = if rise > 0.0 { cut } else { 0.0 }
+            let e: f64 = if rise < 0.0 && b.y < d.from { cut } else { 1.0 }
+            let n = (std.f64.abs(rise) * (e - s) / step).ceil().to_u64()
+            for j in 0..=n {
+                let t = s + (e - s) * j.to_f64() / std.f64.max(n.to_f64(), 1.0)
+                // Not on top of the piece's own ends.
+                if t * std.f64.abs(rise) > step / 20.0 && (1.0 - t) * std.f64.abs(rise) > step / 20.0 { out.push(a.lerp(b, t)) }
+            }
+        }
+        out.push(b)
+    }
+    out
+}
+
+/// Between these heights, a wall must be `factor` times as thick, measured in a slice through the
+/// axis, to be as thick as asked straight through.
+@derive(Copy)
+pub struct Lean {
+    pub lo: f64
+    pub hi: f64
+    pub factor: f64
+}
+
+/// Where the sides of the waves cut a sloping wall at an angle, and by how much. Upright walls
+/// aren't listed: the waves leave them as thick as they are. `wall` needs points all the way up
+/// the waves (see `refine`); `thick` is the wall's thickness.
+pub fn Dip.leans(d: Dip, wall: [math.DVec2], thick: f64) -> Vec<Lean> {
+    let out: Vec<Lean> = []
+    let k = d.waves.count.to_f64()
+    let du = 0.001
+    let span = d.top - d.from
+    for i in 1..wall.len() {
+        let a = wall[i - 1]
+        let b = wall[i]
+        let lo = std.f64.min(a.y, b.y)
+        let hi = std.f64.max(a.y, b.y)
+        if hi <= d.from + LEVEL_MM || std.f64.abs(a.x - b.x) < LEVEL_MM { continue }
+        let slope = std.f64.min(std.f64.abs(b.x - a.x) / std.f64.max(hi - lo, LEVEL_MM), 1000.0)
+        let t = clampf(((lo + hi) / 2.0 - d.from) / span, 0.0, 1.0)
+        let deep = d.height * ramp((hi - d.from) / span)
+        let fade = d.height * 6.0 * t * (1.0 - t) / span
+        let r = std.f64.max(std.f64.min(a.x, b.x) - 1.5 * thick, 0.5)
+        let twist = if d.follows() { std.f64.abs(d.turn(hi) - d.turn(lo)) / std.f64.max(hi - lo, LEVEL_MM) } else { 0.0 }
+        let factor: f64 = 1.0
+        for q in 0..16u64 {
+            let u = std.f64.PI * (q.to_f64() + 0.5) / 16.0
+            let v = d.waves.dip_at(u)
+            let side = deep * k * std.f64.abs(d.waves.dip_at(u + du) - v) / du
+            // How the wall slopes in the slice, then with the waves' sides as well.
+            let g = slope / (1.0 - fade * v)
+            let up = g * (1.0 + side * twist)
+            let around = g * side / r
+            factor = std.f64.max(factor, std.f64.sqrt((1.0 + up * up + around * around) / (1.0 + g * g)))
+        }
+        out.push(Lean { lo, hi, factor })
+    }
+    out
+}

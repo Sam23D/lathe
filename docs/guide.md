@@ -1,8 +1,8 @@
 # Guide
 
 [Home](#home) · [Profile tab](#profile-tab) · [3D Preview tab](#3d-preview-tab) ·
-[Effects](#effects) ([Hollow](#hollow), [Swirl](#swirl-creases), [Pattern](#surface-pattern),
-[Drainage](#drainage-holes)) · [Saving](#saving) · [Exporting](#exporting) ·
+[Effects](#effects) ([Hollow](#hollow), [Wavy rim](#wavy-rim), [Swirl](#swirl-creases),
+[Pattern](#surface-pattern), [Drainage](#drainage-holes)) · [Saving](#saving) · [Exporting](#exporting) ·
 [Command line](#command-line) · [Examples](#examples)
 
 On Windows, the menus say *File Explorer* and *Recycle Bin* where this guide says Finder and Trash.
@@ -41,8 +41,8 @@ faint left half mirrors the outline.
 An end on the centre line closes to a point; an end off it gets a flat cap. If the curve can't make a
 solid (it crosses the centre line or itself), it turns red and the status bar says why.
 
-Dashed lines show what effects do: the inside of a hollow part, groove depth inside the curve, and
-pattern depth next to it.
+Dashed lines show what effects do: the inside of a hollow part, the bottom of a wavy rim's waves,
+groove depth inside the curve, and pattern depth next to it.
 
 The sidebar shows:
 
@@ -85,6 +85,26 @@ Turns the shape into a pot, cup or vase. Draw only the outside; the inner wall, 
   until it fits.
 - The wall is measured behind tiles and grooves, so they don't thin it.
 - Following steep creases needs a thicker wall between them to keep its thickness.
+
+### Wavy rim
+
+Waves around the top edge that fade out down the wall. They dip below the rim you drew, so the part
+never gets taller.
+
+| Setting | Range |
+|---|---|
+| Shape | *Soft* (rolling waves), *Scalloped* (round lobes, sharp notches), *Pointed* (a crown) |
+| Waves | 1–32. One soft wave tilts the rim |
+| Height | 0.2–40 mm, from the top of a wave to the bottom |
+| Reaches down | 5–100% of the part's height. More makes a gentler fade |
+| Follow swirl twist | With a swirl on, waves lean with the creases. Off, they go straight down |
+
+- Use as many waves as creases to end every ridge in a peak.
+- Waves can be at most half as tall as the distance they fade over. When yours are taller, the
+  section shows the height that fits, and that is what you get.
+- Floors and drainage holes stay as they are, and a hollow part's wall keeps its thickness.
+- The part needs a top edge: a curve that ends in a point on the centre line can't have one, and
+  export is blocked.
 
 ### Swirl creases
 
@@ -194,3 +214,4 @@ it into `Documents/Lathe/profiles`.
 | `vase-hollow.json` | The vase, hollowed with a rounded rim |
 | `planter.json` | A hollow planter with drainage holes |
 | `highball.json` | A hollow glass |
+| `bowl-wavy.json` | A ruffled bowl with a wavy rim |
