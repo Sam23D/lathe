@@ -1,0 +1,73 @@
+/// What lies over a drawing area: notes, view buttons, problems, and messages where there is
+/// nothing to draw.
+namespace lathe
+
+/// A drawing area's size in this window. The app works in positions for the smallest window; a
+/// larger one adds the same room left and right, and all extra height on top.
+@derive(Copy)
+pub struct Area {
+    w: f32
+    h: f32
+}
+
+/// The drawing area next to the sidebar, in a window this large.
+pub fn Area.within(w: f32, h: f32) -> Area {
+    Area { w: std.f32.max(w - SIDE_W - 3.0 * BODY_GAP, CANVAS_W), h: std.f32.max(h - TOOLBAR_H - STATUS_H - 2.0 * BODY_GAP, CANVAS_H) }
+}
+
+/// Where the smallest window's top left corner is in this area.
+pub fn Area.origin(a: Area) -> math.DVec2 { math.DVec2.new(((a.w - CANVAS_W) / 2.0).to_f64(), (a.h - CANVAS_H).to_f64()) }
+
+pub fn Area.size(a: Area) -> ui.Size { ui.Size { w: a.w, h: a.h } }
+
+pub fn Area.fill(a: Area, style: ui.StyleId) -> ui.Box { ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style } }
+
+priv fn stage_st(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 10.0, border_w: 1.0, border: .Some(rgb(HP_LINE)), clip_children: true })
+}
+
+/// Small text in the lower left corner.
+priv fn stage_note(mut v: ui.View<Msg>, text: str) {
+    v.col("note", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { pad: ui.Insets { left: 12.0, top: 0.0, right: 200.0, bottom: 12.0, specified: true } }) }) { mut v =>
+        v.text("t", text, text_st(mut v, 11.0, false, HP_MUTED))
+    }
+}
+
+/// Buttons for the view, in the lower right corner.
+priv fn stage_controls(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.col("controls", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(10.0) }) }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(rgb(HP_BROWN)), border_w: 1.0, border: .Some(rgb(HP_LINE)), radius: 8.0, pad: ui.Insets.all(2.0) })
+        v.row("bar", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: st }) { mut v => body(mut v) }
+    }
+}
+
+priv fn float_btn(mut v: ui.View<Msg>) -> ui.StyleId { ghost_btn(mut v, 12.0, false, ui.Insets.xy(10.0, 4.0)) }
+
+/// A problem with what is drawn, across the top.
+priv fn banner(t: Trouble, mut v: ui.View<Msg>) {
+    v.col("banner", ui.Box { w: .Fill, style: v.style(ui.Style { pad: ui.Insets.all(12.0) }) }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(rgb(HP_BROWN), rgb(HP_ERROR), 0.12)), border_w: 1.0, border: .Some(rgb(HP_ERROR)), radius: 9.0, pad: ui.Insets.xy(12.0, 8.0) })
+        v.row("box", ui.Box { w: .Fill, gap: 10.0, align: .Center, style: st }) { mut v =>
+            v.text("mark", "!", text_st(mut v, 14.0, true, HP_ERROR))
+            v.col("words", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                v.text("t", t.text, text_st(mut v, 13.0, true, HP_TEXT))
+                v.text("s", "Export is off until this is fixed.", label_st(mut v))
+            }
+            if t.fix is .Some(f) { v.button_styled("fix", f.label, btn(mut v, .Outline), f.msg.clone()) }
+        }
+    }
+}
+
+/// A short headline, one sentence and the buttons that help, where there is nothing else to show.
+priv fn message(mut v: ui.View<Msg>, title: str, text: str, error: bool, buttons: |mut ui.View<Msg>| -> ()) {
+    v.col("message", ui.Box { w: .Fixed { pt: 400.0 }, gap: 8.0, align: .Center }) { mut v =>
+        if error {
+            let st = v.style(ui.Style { bg: .Some(rgba(HP_ERROR, 0.16)), corners: .Circle })
+            v.col("icon", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center, style: st }) { mut v => v.text("mark", "!", text_st(mut v, 18.0, true, HP_ERROR)) }
+        }
+        v.text("title", title, text_st(mut v, 16.0, true, HP_TEXT))
+        v.text("text", text, v.style(ui.Style { font: ui.Font.sized(13.0, 0u8), color: .Some(rgb(HP_MUTED)), text_align: .Some(.Center) }))
+        v.spacer("gap", .Fixed { pt: 0.0 }, .Fixed { pt: 4.0 })
+        v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v => buttons(mut v) }
+    }
+}

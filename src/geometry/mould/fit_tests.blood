@@ -198,7 +198,7 @@ test "stiff: the check does notice shells that catch, and so does the mould" {
 /// silicone is as thick and as much as reported.
 priv fn silicone_fits(shape: Profile) {
     for box_shape in [BoxShape.Straight, BoxShape.Following] {
-        let p = Profile { mould: Mould { box_shape }, ..castable(shape) }
+        let p = Profile { mould: Mould { kind: .Silicone, box_shape }, ..castable(shape) }
         let .Ok(set) = mould_of(p) else { assert false; return }
         let .Ok(part) = cast_part(p, Quality {}, 0.0) else { assert false; return }
         for piece in set.pieces { assert piece.mesh.is_closed() && piece.mesh.signed_volume() > 0.0 }

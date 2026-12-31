@@ -18,6 +18,11 @@ pub enum Msg {
     StepsUp
     ZoomIn
     ZoomOut
+    /// Zoom so the whole curve fits a drawing area this large.
+    Fit { w: f32, h: f32 }
+    /// The toolbar's ••• menu, and Help.
+    ToolsMenu { open: bool }
+    ShowHelp
     Reset
     Save
     Export
@@ -36,6 +41,15 @@ pub enum Msg {
     /// moved (it sends continuous values; they are rounded to its step and clamped).
     EffectOn { section: Section, on: bool }
     ToggleSection { section: Section }
+    /// Goes to the effect whose settings cause a problem.
+    FixSection { section: Section }
+    /// Shows or hides the open effect's rarely used settings.
+    ToggleMore
+    /// A slider drag: pressed at `value` (Shift keeps the current one), moved there, let go. With
+    /// Shift (`fine`) it moves a tenth as far, in finer steps.
+    SlideStart { num: Num, value: f32, fine: bool }
+    SlideTo { value: f32, fine: bool }
+    SlideEnd
     SetNum { num: Num, value: f32 }
     /// Swirl settings.
     SetShape { shape: CreaseShape }
@@ -59,6 +73,10 @@ pub enum Msg {
     OpenProfile { index: u64 }
     OpenExport { index: u64 }
     NewProfile
+    /// Home: read the collection again, show its folder, and add the default profiles.
+    Reload
+    RevealCollection
+    AddDefaults
     /// Home right-click menus.
     HomeContext { target: HomeTarget, x: f32, y: f32 }
     /// Home's search box and sort order.
@@ -89,6 +107,8 @@ pub enum Msg {
     SetMouldKind { kind: MouldKind }
     SetBoxShape { shape: BoxShape }
     SetShells { count: ShellCount }
+    /// Turns off what makes the part hollow.
+    CastSolid
     /// Drainage settings.
     SetHoleLayout { layout: HoleLayout }
     SetChamfer { on: bool }
@@ -120,6 +140,8 @@ pub enum Pending {
     WriteMould { path: str }
     /// Reload Home's lists from disk.
     LoadHome
+    AddDefaults
+    RevealCollection
     /// Collection changes from Home.
     Rename { file: str, name: str }
     Duplicate { file: str }

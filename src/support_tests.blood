@@ -108,7 +108,7 @@ priv fn press(mut w: ui.Scene<Msg>, mut s: Editor, id: ui.Id) {
 }
 
 /// Window position of the drawing area: below the toolbar, inside the body padding.
-priv fn stage_origin() -> (f32, f32) { (16.0, 52.0 + 16.0) }
+priv fn stage_origin() -> (f32, f32) { (BODY_GAP, TOOLBAR_H + BODY_GAP) }
 
 priv fn toolbar_id() -> ui.Id { ui.key("root").child("main").child("toolbar") }
 

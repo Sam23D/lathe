@@ -1,0 +1,77 @@
+/// What is wrong with a profile or its mould, said once, with the button that helps.
+namespace lathe
+
+/// A problem as the drawing area shows it.
+@derive(Eq, Show)
+pub struct Trouble {
+    pub text: str
+    /// A button that helps: its label and what it does.
+    pub fix: Option<Fix> = .None
+}
+
+@derive(Eq, Show)
+pub struct Fix {
+    pub label: str
+    pub msg: Msg
+}
+
+priv fn fix(label: str, move msg: Msg) -> Option<Fix> { .Some(Fix { label: label.clone(), msg }) }
+
+/// The effect whose settings cause a problem; `.None` when it is the curve.
+pub fn Problem.section(p: Problem) -> Option<Section> {
+    match p {
+        Problem.Drainage { .. } => .Some(.Drainage)
+        Problem.Hollow { .. } => .Some(.Hollow)
+        Problem.NoRim => .Some(.Waves)
+        Problem.PatternTooDeep { .. } => .Some(.Pattern)
+        Problem.TooDetailed { .. } => .Some(.Pattern)
+        _ => .None
+    }
+}
+
+/// Where on the curve a problem is: its height, and its radius if known.
+pub fn Problem.place(p: Problem) -> Option<(Option<f64>, f64)> {
+    match p {
+        Problem.NegativeRadius { at_y } => .Some((.None, at_y))
+        Problem.TouchesAxis { at_y } => .Some((.Some(0.0), at_y))
+        Problem.SelfIntersects { at_x, at_y } => .Some((.Some(at_x), at_y))
+        Problem.PatternTooDeep { at_y } => .Some((.None, at_y))
+        _ => .None
+    }
+}
+
+/// The spot to mark on the Profile tab, also for what stops a mould.
+pub fn Editor.trouble_place(e: Editor) -> Option<(Option<f64>, f64)> {
+    if e.info.problem is .Some(p) { return p.place() }
+    if e.mould.gen != e.view.gen { return .None }
+    match e.mould.issue {
+        Option.Some(MouldIssue.Narrows { at_y }) => .Some((.None, at_y))
+        Option.Some(MouldIssue.Overhangs { at_y }) => .Some((.None, at_y))
+        _ => .None
+    }
+}
+
+/// The profile's problem, if it has one.
+pub fn Editor.trouble(e: Editor) -> Option<Trouble> {
+    let .Some(p) = e.info.problem else { return .None }
+    let help = match p.section() {
+        Option.Some(s) => if e.mould.tab { fix("Go to the effects", .FixSection { section: s }) } else if e.open == .Some(s) { Option.None<Fix> } else { fix("Open ${s.name()}", .FixSection { section: s }) }
+        Option.None => if e.view.tab { fix("Go to the curve", .ShowTab { preview: false }) } else { Option.None<Fix> }
+    }
+    .Some(Trouble { text: p.message(), fix: help })
+}
+
+/// Why there is no mould, if there isn't one.
+pub fn Editor.mould_trouble(e: Editor) -> Option<Trouble> {
+    let .Some(i) = e.mould.issue else { return .None }
+    let help = match i {
+        MouldIssue.Part { .. } => return e.trouble()
+        MouldIssue.NoBase => fix("Go to the curve", .ShowTab { preview: false })
+        // Only Hollow's own inside can be switched off; a drawn one is part of the curve.
+        MouldIssue.Narrows { .. } => if e.profile.hollow.active() { fix("Cast it solid", .CastSolid) } else { Option.None<Fix> }
+        MouldIssue.NotClosed => Option.None<Fix>
+        MouldIssue.TooTapered => fix("Remove the taper", .SetNum { num: .CoreTaper, value: 0.0 })
+        _ => fix("Use silicone", .SetMouldKind { kind: .Silicone })
+    }
+    .Some(Trouble { text: i.message(), fix: help })
+}

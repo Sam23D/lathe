@@ -19,6 +19,27 @@ pub struct TypedEdit {
     pub error: bool = false
 }
 
+/// A slider being dragged: where the pointer was last, in the slider's units, and the value so far
+/// before rounding.
+@derive(Copy, Eq, Show)
+pub struct Slide {
+    pub num: Num
+    pub pointer: f32
+    pub value: f64
+}
+
+/// How much slower a slider moves with Shift.
+priv const FINE: f64 = 0.1
+
+/// Moves the dragged slider's value along with the pointer.
+pub fn Editor.slide_to(mut e: Editor, pointer: f32, fine: bool) {
+    let .Some(s) = e.slide else { return }
+    let spec = s.num.spec()
+    let value = clampf(s.value + (pointer - s.pointer).to_f64() * (if fine { FINE } else { 1.0 }), spec.min, spec.max)
+    e.slide = .Some(Slide { num: s.num, pointer, value })
+    s.num.put(mut e.profile, round_to(value, if fine { std.f64.min(spec.unit.typed_step(), spec.step) } else { spec.step }))
+}
+
 /// A field's current value as typed text, in the units the sidebar shows (no unit suffix).
 pub fn Editor.field_text(e: Editor, f: Field) -> str {
     match f {

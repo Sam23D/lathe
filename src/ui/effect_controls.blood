@@ -1,52 +1,59 @@
 /// The Effects part of the sidebar.
 namespace lathe
 
-/// The effects: a collapsible section each.
+/// The effects, a card each. One shows its controls at a time.
 priv fn effects(e: Editor, mut v: ui.View<Msg>) {
-    v.text("h_fx", "Effects", heading_st(mut v))
-    effect(e, mut v, .Hollow, "Hollow") { mut v => hollow_controls(e, mut v) }
-    divider(mut v, "rule_waves")
-    effect(e, mut v, .Waves, "Wavy rim") { mut v => wave_controls(e, mut v) }
-    divider(mut v, "rule_sway")
-    effect(e, mut v, .Sway, "Sway") { mut v => sway_controls(e, mut v) }
-    divider(mut v, "rule_swirl")
-    effect(e, mut v, .Swirl, "Swirl creases") { mut v => swirl_controls(e, mut v) }
-    divider(mut v, "rule_pat")
-    effect(e, mut v, .Pattern, "Surface pattern") { mut v => pattern_controls(e, mut v) }
-    divider(mut v, "rule_drain")
-    effect(e, mut v, .Drainage, "Drainage holes") { mut v => drain_controls(e, mut v) }
+    effect(e, mut v, .Hollow) { mut v => hollow_controls(e, mut v) }
+    effect(e, mut v, .Waves) { mut v => wave_controls(e, mut v) }
+    effect(e, mut v, .Sway) { mut v => sway_controls(e, mut v) }
+    effect(e, mut v, .Swirl) { mut v => swirl_controls(e, mut v) }
+    effect(e, mut v, .Pattern) { mut v => pattern_controls(e, mut v) }
+    effect(e, mut v, .Drainage) { mut v => drain_controls(e, mut v) }
 }
 
-/// One effect. The name (with a chevron) shows or hides its controls; only the switch on the
-/// right turns the effect on or off. Controls are dimmed, but still work, while it is off.
-priv fn effect(e: Editor, mut v: ui.View<Msg>, s: Section, title: str, controls: |mut ui.View<Msg>| -> ()) {
-    let open = e.sections.shows(s)
+/// One effect. Its name shows or hides the controls; only the switch on the right turns it on or
+/// off. Controls are dimmed, but still work, while it is off. A closed card says what is set.
+priv fn effect(e: Editor, mut v: ui.View<Msg>, s: Section, controls: |mut ui.View<Msg>| -> ()) {
+    let open = e.open == .Some(s)
     let on = e.profile.effect_on(s)
-    // Same vertical padding as the switch, so the title centres on the track.
-    let st = ghost_btn(mut v, 13.0, true, ui.Insets { left: 0.0, top: 12.0, right: 6.0, bottom: 12.0, specified: true })
-    v.row(s.key(), ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center }) { mut v =>
-        v.button_box("title", "${if open { "▾" } else { "▸" }}  $title", .Fill, .Fill, st, Msg.ToggleSection { section: s })
-        v.col("switch", ui.Box { w: .Fixed { pt: 64.0 }, h: .Fill }) { mut v =>
-            switch(mut v, "on", "", on, Msg.EffectOn { section: s, on: !on })
+    let wrong = if e.info.problem is .Some(p) { on && p.section() == .Some(s) } else { false }
+    v.col(s.key(), ui.Box { w: .Fill, style: card_st(mut v, open, ui.Insets.zero()) }) { mut v =>
+        v.stack("head", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 } }) { mut v =>
+            let st = v.style(ui.Style { pad: ui.Insets { left: CARD_PAD, top: 11.0, right: 0.0, bottom: 11.0, specified: true }, radius: 10.0, bg: .Some(rgba(HP_TEXT, 0.0)), hover_bg: .Some(rgba(HP_TEXT, 0.05)), color: .Some(rgb(HP_TEXT)), font: ui.Font.sized(13.0, 1u8), text_align: .Some(.Left) })
+            v.button_box("title", "${if open { "▾" } else { "▸" }}  ${s.name()}", .Fill, .Fill, st, Msg.ToggleSection { section: s })
+            v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets { left: 150.0, top: 0.0, right: CARD_PAD, bottom: 0.0, specified: true } }) }) { mut v =>
+                let brief = if wrong { "Needs attention" } else if on && !open { s.brief(e.profile) } else { "" }
+                let look = v.style(ui.Style { font: ui.Font { size_pt: 11.0, tabular_digits: true }, color: .Some(rgb(if wrong { HP_ERROR } else { HP_MUTED })), text_align: .Some(.Right) })
+                if brief.is_empty() { v.spacer("grow", .Fill, .Fixed { pt: 0.0 }) } else { one_line(mut v, "brief", brief, look, 15.0) }
+                v.col("switch", ui.Box { w: .Fixed { pt: TRACK_W }, h: .Fill }) { mut v => switch(mut v, "on", "", on, Msg.EffectOn { section: s, on: !on }) }
+            }
+        }
+        if open {
+            v.rect("rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(rgb(HP_LINE)) }) })
+            let dim = v.style(ui.Style { opacity: if on { 1.0 } else { 0.5 }, pad: ui.Insets { left: CARD_PAD, top: 8.0, right: CARD_PAD, bottom: 8.0, specified: true } })
+            v.col("body", ui.Box { w: .Fill, gap: ROW_GAP, style: dim }) { mut v => controls(mut v) }
         }
     }
-    if !open { return }
-    let dim = v.style(ui.Style { opacity: if on { 1.0 } else { 0.45 } })
-    v.col("${s.key()}_body", ui.Box { w: .Fill, gap: 8.0, style: dim }) { mut v => controls(mut v) }
+}
+
+/// Settings few people need, behind a button.
+priv fn more_controls(e: Editor, mut v: ui.View<Msg>, count: u64, controls: |mut ui.View<Msg>| -> ()) {
+    if e.more { controls(mut v) }
+    v.button_styled("more", if e.more { "Fewer settings" } else { "More settings ($count)" }, v.style(ui.Style { color: .Some(rgb(HP_MUTED)), pad: ui.Insets.xy(6.0, 4.0), text_align: .Some(.Left), ..quiet() }), Msg.ToggleMore)
 }
 
 /// Rim, thicknesses, and why the shape can't be hollowed (when it can't).
 priv fn hollow_controls(e: Editor, mut v: ui.View<Msg>) {
     let h = e.profile.hollow
     if h.enabled && e.info.problem is .Some(Problem.Hollow { issue }) {
-        v.text("issue", issue.message(), text_st(mut v, 12.0, false, HP_ERROR))
+        notice(mut v, "issue", issue.message(), true)
     }
     num_row(e, mut v, .WallThickness)
     num_row(e, mut v, .FloorThickness)
-    v.row("rim", chip_row()) { mut v =>
-        v.text("l", "Rim  ", label_st(mut v))
-        chip(mut v, "flat", "Flat", h.rim == .Flat, Msg.SetRim { rim: .Flat })
-        chip(mut v, "rounded", "Rounded", h.rim == .Rounded, Msg.SetRim { rim: .Rounded })
+    v.row("rim", seg_row()) { mut v =>
+        seg_label(mut v, "Rim")
+        seg(mut v, "flat", "Flat", h.rim == .Flat, Msg.SetRim { rim: .Flat })
+        seg(mut v, "rounded", "Rounded", h.rim == .Rounded, Msg.SetRim { rim: .Rounded })
     }
     if e.profile.swirl.enabled {
         switch(mut v, "follow", "Inside follows the creases", h.follow_creases, Msg.SetFollowCreases { on: !h.follow_creases })
@@ -57,17 +64,17 @@ priv fn hollow_controls(e: Editor, mut v: ui.View<Msg>) {
 priv fn wave_controls(e: Editor, mut v: ui.View<Msg>) {
     let w = e.profile.waves
     if w.enabled && e.info.problem is .Some(Problem.NoRim) {
-        v.text("issue", Problem.NoRim.message(), text_st(mut v, 12.0, false, HP_ERROR))
+        notice(mut v, "issue", Problem.NoRim.message(), true)
     }
-    v.row("wshape", chip_row()) { mut v =>
-        chip(mut v, "soft", "Soft", w.shape == .Soft, Msg.SetWaveShape { shape: .Soft })
-        chip(mut v, "scalloped", "Scalloped", w.shape == .Scalloped, Msg.SetWaveShape { shape: .Scalloped })
-        chip(mut v, "pointed", "Pointed", w.shape == .Pointed, Msg.SetWaveShape { shape: .Pointed })
+    v.row("wshape", seg_row()) { mut v =>
+        seg(mut v, "soft", "Soft", w.shape == .Soft, Msg.SetWaveShape { shape: .Soft })
+        seg(mut v, "scalloped", "Scalloped", w.shape == .Scalloped, Msg.SetWaveShape { shape: .Scalloped })
+        seg(mut v, "pointed", "Pointed", w.shape == .Pointed, Msg.SetWaveShape { shape: .Pointed })
     }
     num_row(e, mut v, .WaveCount)
     // Waves that fade out quickly can't be as tall: say what they really are.
     let limited = w.enabled && e.info.wave_mm > 0.0 && w.height_mm - e.info.wave_mm > 0.05
-    num_row_noted(e, mut v, .WaveHeight, if limited { " (${fmt_mm(e.info.wave_mm)} fits)" } else { "" })
+    num_row_noted(e, mut v, .WaveHeight, if limited { "Only ${fmt_mm(e.info.wave_mm)} mm fits, so that is used" } else { "" })
     num_row(e, mut v, .WaveReach)
     if e.profile.swirl.enabled {
         switch(mut v, "follow", "Follow swirl twist", w.follow_swirl, Msg.SetWavesFollow { on: !w.follow_swirl })
@@ -78,16 +85,16 @@ priv fn wave_controls(e: Editor, mut v: ui.View<Msg>) {
 priv fn sway_controls(e: Editor, mut v: ui.View<Msg>) {
     let s = e.profile.sway
     if s.enabled && e.info.problem.is_none() && e.info.tips {
-        v.text("tips", "It would tip over: its weight isn't above its base. Move it less far, or make the base wider", text_st(mut v, 12.0, false, HP_LIGHT_GOLD))
+        notice(mut v, "tips", "It would tip over: its weight isn't above its base. Move it less far, or make the base wider", false)
     }
-    v.row("kind", chip_row()) { mut v =>
-        chip(mut v, "lean", "Lean", s.kind == .Lean, Msg.SetSwayKind { kind: .Lean })
-        chip(mut v, "wave", "Wave", s.kind == .Wave, Msg.SetSwayKind { kind: .Wave })
-        chip(mut v, "corkscrew", "Corkscrew", s.kind == .Corkscrew, Msg.SetSwayKind { kind: .Corkscrew })
+    v.row("kind", seg_row()) { mut v =>
+        seg(mut v, "lean", "Lean", s.kind == .Lean, Msg.SetSwayKind { kind: .Lean })
+        seg(mut v, "wave", "Wave", s.kind == .Wave, Msg.SetSwayKind { kind: .Wave })
+        seg(mut v, "corkscrew", "Corkscrew", s.kind == .Corkscrew, Msg.SetSwayKind { kind: .Corkscrew })
     }
     // Nothing leans more than 45°: say how far that really is.
     let limited = s.enabled && e.info.sway_mm > 0.0 && s.distance_mm - e.info.sway_mm > 0.05
-    num_row_noted(e, mut v, .SwayDistance, if limited { " (${fmt_mm(e.info.sway_mm)} fits)" } else { "" })
+    num_row_noted(e, mut v, .SwayDistance, if limited { "Only ${fmt_mm(e.info.sway_mm)} mm fits, so that is used" } else { "" })
     if s.kind == .Wave { num_row(e, mut v, .SwayBends) }
     if s.kind == .Corkscrew { num_row(e, mut v, .SwayTurns) }
     num_row(e, mut v, .SwayDirection)
@@ -95,66 +102,65 @@ priv fn sway_controls(e: Editor, mut v: ui.View<Msg>) {
 
 priv fn swirl_controls(e: Editor, mut v: ui.View<Msg>) {
     let s = e.profile.swirl
-    v.row("shape", chip_row()) { mut v =>
-        chip(mut v, "flutes", "Flutes", s.shape == .Flutes, Msg.SetShape { shape: .Flutes })
-        chip(mut v, "facets", "Facets", s.shape == .Facets, Msg.SetShape { shape: .Facets })
-        chip(mut v, "creases", "Creases", s.shape == .Creases, Msg.SetShape { shape: .Creases })
+    v.row("shape", seg_row()) { mut v =>
+        seg(mut v, "flutes", "Flutes", s.shape == .Flutes, Msg.SetShape { shape: .Flutes })
+        seg(mut v, "facets", "Facets", s.shape == .Facets, Msg.SetShape { shape: .Facets })
+        seg(mut v, "creases", "Creases", s.shape == .Creases, Msg.SetShape { shape: .Creases })
     }
     num_row(e, mut v, .Creases)
     num_row(e, mut v, .Twist)
     let flat_at = Unit.Percent.show(100.0 * (1.0 - std.f64.cos(std.f64.PI / s.creases.to_f64())))
-    num_row_noted(e, mut v, .SwirlDepth, if s.shape == .Facets { " (flat at $flat_at)" } else { "" })
-    v.row("easing", chip_row()) { mut v =>
-        v.text("l", "Twist easing  ", label_st(mut v))
-        chip(mut v, "lin", "Linear", s.easing == .Linear, Msg.SetEasing { easing: .Linear })
-        chip(mut v, "ease", "Ease in-out", s.easing == .EaseInOut, Msg.SetEasing { easing: .EaseInOut })
+    num_row_noted(e, mut v, .SwirlDepth, if s.shape == .Facets { "Faces are flat at $flat_at" } else { "" })
+    more_controls(e, mut v, 3) { mut v =>
+        v.row("easing", seg_row()) { mut v =>
+            seg_label(mut v, "Easing")
+            seg(mut v, "lin", "Linear", s.easing == .Linear, Msg.SetEasing { easing: .Linear })
+            seg(mut v, "ease", "Ease in-out", s.easing == .EaseInOut, Msg.SetEasing { easing: .EaseInOut })
+        }
+        num_row(e, mut v, .SwirlFadeBottom)
+        num_row(e, mut v, .SwirlFadeTop)
     }
-    num_row(e, mut v, .SwirlFadeBottom)
-    num_row(e, mut v, .SwirlFadeTop)
 }
 
 priv fn pattern_controls(e: Editor, mut v: ui.View<Msg>) {
     let p = e.profile.pattern
     // Scales overlap: they have no gaps to swap or widen, and always end in one crisp edge.
     let tiles = p.shape != .Scales
-    v.row("pshape", chip_row()) { mut v =>
-        chip(mut v, "diamonds", "Diamonds", p.shape == .Diamonds, Msg.SetPatternShape { shape: .Diamonds })
-        chip(mut v, "hexagons", "Hexagons", p.shape == .Hexagons, Msg.SetPatternShape { shape: .Hexagons })
-        chip(mut v, "bricks", "Bricks", p.shape == .Bricks, Msg.SetPatternShape { shape: .Bricks })
-        chip(mut v, "scales", "Scales", p.shape == .Scales, Msg.SetPatternShape { shape: .Scales })
+    v.row("pshape", seg_row()) { mut v =>
+        seg(mut v, "diamonds", "Diamonds", p.shape == .Diamonds, Msg.SetPatternShape { shape: .Diamonds })
+        seg(mut v, "hexagons", "Hexagons", p.shape == .Hexagons, Msg.SetPatternShape { shape: .Hexagons })
+        seg(mut v, "bricks", "Bricks", p.shape == .Bricks, Msg.SetPatternShape { shape: .Bricks })
+        seg(mut v, "scales", "Scales", p.shape == .Scales, Msg.SetPatternShape { shape: .Scales })
     }
-    v.row("relief", chip_row()) { mut v =>
-        chip(mut v, "outset", "Outset", p.relief == .Outset, Msg.SetRelief { relief: .Outset })
-        chip(mut v, "inset", "Inset", p.relief == .Inset, Msg.SetRelief { relief: .Inset })
-        if tiles {
-            v.spacer("g", .Fixed { pt: 8.0 }, .Fixed { pt: 0.0 })
-            chip(mut v, "invert", "Invert", p.invert, Msg.SetInvert { on: !p.invert })
-        }
+    v.row("relief", seg_row()) { mut v =>
+        seg(mut v, "outset", "Outset", p.relief == .Outset, Msg.SetRelief { relief: .Outset })
+        seg(mut v, "inset", "Inset", p.relief == .Inset, Msg.SetRelief { relief: .Inset })
     }
-    if !tiles { switch(mut v, "tips", "Tips point up", p.tips_up, Msg.SetTipsUp { on: !p.tips_up }) }
+    if tiles { switch(mut v, "invert", "Swap tiles and gaps", p.invert, Msg.SetInvert { on: !p.invert }) } else { switch(mut v, "tips", "Tips point up", p.tips_up, Msg.SetTipsUp { on: !p.tips_up }) }
     num_row(e, mut v, .Cells)
     num_row(e, mut v, .Ratio)
     if tiles { num_row(e, mut v, .Gap) }
     num_row(e, mut v, .PatternDepth)
-    if tiles { edge_controls(e, mut v) }
-    num_row(e, mut v, .Corner)
-    num_row(e, mut v, .PatternFadeBottom)
-    num_row(e, mut v, .PatternFadeTop)
-    num_row(e, mut v, .Samples)
+    if tiles { edge_controls(e, mut v) } else { num_row(e, mut v, .Corner) }
     if e.profile.swirl.enabled {
         switch(mut v, "follow", "Follow swirl twist", p.follow_swirl, Msg.SetFollowSwirl { on: !p.follow_swirl })
+    }
+    more_controls(e, mut v, if tiles { 4 } else { 3 }) { mut v =>
+        if tiles { num_row(e, mut v, .Corner) }
+        num_row(e, mut v, .PatternFadeBottom)
+        num_row(e, mut v, .PatternFadeTop)
+        num_row(e, mut v, .Samples)
     }
 }
 
 /// How a tile's edges rise.
 priv fn edge_controls(e: Editor, mut v: ui.View<Msg>) {
     let p = e.profile.pattern
-    v.text("l_edge", "Edges", label_st(mut v))
-    v.row("edge", chip_row()) { mut v =>
-        chip(mut v, "sharp", "Sharp", p.edge == .Sharp, Msg.SetEdge { edge: .Sharp })
-        chip(mut v, "bevel", "Bevel", p.edge == .Bevel, Msg.SetEdge { edge: .Bevel })
-        chip(mut v, "round", "Round", p.edge == .Round, Msg.SetEdge { edge: .Round })
-        chip(mut v, "pillow", "Pillow", p.edge == .Pillow, Msg.SetEdge { edge: .Pillow })
+    v.row("edge", seg_row()) { mut v =>
+        seg(mut v, "sharp", "Sharp", p.edge == .Sharp, Msg.SetEdge { edge: .Sharp })
+        seg(mut v, "bevel", "Bevel", p.edge == .Bevel, Msg.SetEdge { edge: .Bevel })
+        seg(mut v, "round", "Round", p.edge == .Round, Msg.SetEdge { edge: .Round })
+        seg(mut v, "pillow", "Pillow", p.edge == .Pillow, Msg.SetEdge { edge: .Pillow })
     }
     if p.edge == .Bevel || p.edge == .Round { num_row(e, mut v, .EdgeWidth) }
 }
@@ -162,40 +168,41 @@ priv fn edge_controls(e: Editor, mut v: ui.View<Msg>) {
 /// Layout, sizes, and why the holes don't fit (when they don't).
 priv fn drain_controls(e: Editor, mut v: ui.View<Msg>) {
     let d = e.profile.drainage
-    v.row("layout", chip_row()) { mut v =>
-        chip(mut v, "centre", "Centre", d.layout == .Centre, Msg.SetHoleLayout { layout: .Centre })
-        chip(mut v, "ring", "Ring", d.layout == .Ring, Msg.SetHoleLayout { layout: .Ring })
-        chip(mut v, "both", "Centre + ring", d.layout == .CentreRing, Msg.SetHoleLayout { layout: .CentreRing })
+    v.row("layout", seg_row()) { mut v =>
+        seg(mut v, "centre", "Centre", d.layout == .Centre, Msg.SetHoleLayout { layout: .Centre })
+        seg(mut v, "ring", "Ring", d.layout == .Ring, Msg.SetHoleLayout { layout: .Ring })
+        seg(mut v, "both", "Centre + ring", d.layout == .CentreRing, Msg.SetHoleLayout { layout: .CentreRing })
     }
     if d.enabled && e.info.problem is .Some(Problem.Drainage { issue }) {
-        v.text("issue", issue.message(), text_st(mut v, 12.0, false, HP_ERROR))
+        notice(mut v, "issue", issue.message(), true)
     }
     num_row(e, mut v, .HoleDiameter)
     if d.layout != .Centre {
         num_row(e, mut v, .HoleCount)
         num_row(e, mut v, .RingPos)
-        num_row(e, mut v, .HoleRotation)
     }
     switch(mut v, "chamfer", "Chamfer the bottom edge", d.chamfer, Msg.SetChamfer { on: !d.chamfer })
     if d.chamfer { num_row(e, mut v, .ChamferSize) }
+    if d.layout != .Centre { more_controls(e, mut v, 1) { mut v => num_row(e, mut v, .HoleRotation) } }
 }
 
 priv fn num_row(e: Editor, mut v: ui.View<Msg>, n: Num) { num_row_noted(e, mut v, n, "") }
 
-/// A setting's label, value and slider. Click the value to type one: Enter or Tab applies it,
-/// Escape cancels, and doing anything else applies it too. `note` follows the value.
+/// A setting on one line: name, slider and value. Click the value to type one: Enter or Tab applies
+/// it, Escape cancels, and doing anything else applies it too. `note` goes underneath.
 priv fn num_row_noted(e: Editor, mut v: ui.View<Msg>, n: Num, note: str) {
     let s = n.spec()
     let x = n.get(e.profile)
-    v.row("l_${s.key}", ui.Box { align: .Center, h: .Fixed { pt: 26.0 } }) { mut v =>
-        v.text("k", s.label, label_st(mut v))
-        v.spacer("g", .Fill, .Fixed { pt: 0.0 })
+    v.row(s.key, ui.Box { w: .Fill, align: .Center, h: .Fixed { pt: 26.0 }, gap: COL_GAP }) { mut v =>
+        v.text_box("k", s.label, .Fixed { pt: LABEL_W }, .Fixed { pt: 16.0 }, label_st(mut v))
+        slider(mut v, n, s, x.to_f32(), e.slide is .Some(d) && d.num == n)
         if e.editing is .Some(t) && t.field == (Field.Num { num: n }) {
             let st = field_st(mut v, 12.0, false, if t.error { HP_ERROR } else { HP_GOLD }, .Right)
-            typing_box(mut v, s.label, t.text, ui.FieldSpec { w: .Fixed { pt: 96.0 }, h: .Fixed { pt: 24.0 }, style: st })
+            typing_box(mut v, s.label, t.text, ui.FieldSpec { w: .Fixed { pt: VALUE_W }, h: .Fixed { pt: 24.0 }, style: st })
         } else {
-            v.button_styled("edit", "${s.unit.show(x)}$note", ghost_btn(mut v, 12.0, false, ui.Insets.xy(6.0, 2.0)), Msg.BeginEdit { field: .Num { num: n } })
+            let st = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), hover_bg: .Some(ui.Color.over_srgb(rgb(HP_CANVAS), rgb(HP_TEXT), 0.10)), radius: 6.0, pad: ui.Insets.xy(7.0, 4.0), color: .Some(rgb(HP_TEXT)), font: ui.Font { size_pt: 12.0, tabular_digits: true }, text_align: .Some(.Right) })
+            v.button_box("edit", s.unit.show(x), .Fixed { pt: VALUE_W }, .Fixed { pt: 24.0 }, st, Msg.BeginEdit { field: .Num { num: n } })
         }
     }
-    slider(mut v, n, s, x.to_f32())
+    if !note.is_empty() { v.text("${s.key}_note", note, text_st(mut v, 11.0, false, HP_MUTED)) }
 }

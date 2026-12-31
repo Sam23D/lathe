@@ -3,7 +3,9 @@ namespace lathe
 test "the Mould tab's controls: kind, box, shells and typed sizes" {
     let s = Editor.new(default_profiles()[1].clone())
     s.apply(Msg.ShowMould)
-    let body = side_id().child("mould_body")
+    assert s.profile.mould.kind == .Stiff
+    s.apply(Msg.SetMouldKind { kind: .Silicone })
+    let body = side_id().child("mould").child("body")
     let w = scene_for(s)
     assert w.rect_of(body.child("box")).is_some() && w.rect_of(body.child("shells")).is_none()
     press(mut w, mut s, body.child("box").child("following"))

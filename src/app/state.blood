@@ -19,8 +19,13 @@ pub struct Editor {
     pub scale: f64 = DEFAULT_SCALE
     /// The canvas context menu, when open.
     pub menu: Option<ContextMenu> = .None
-    /// Whether each effect's controls are showing in the sidebar.
-    pub sections: Sections = Sections {}
+    /// The effect whose controls are showing in the sidebar, and whether its rarely used ones are.
+    pub open: Option<Section> = .None
+    pub more: bool = false
+    /// The toolbar's ••• menu is open.
+    pub tools: bool = false
+    /// The slider being dragged.
+    pub slide: Option<Slide> = .None
     /// The value being typed, if any.
     pub editing: Option<TypedEdit> = .None
     pub dialog: Dialog = .None
@@ -33,6 +38,8 @@ pub struct Editor {
     pub export_dir: str = ""
     /// The export sheet is asking where to save a mould, not the part.
     pub saving_mould: bool = false
+    /// From asking where to save until the file is written: more clicks on Export do nothing.
+    pub exporting: bool = false
 }
 
 /// The line at the bottom of the window.
@@ -44,7 +51,7 @@ pub struct Status {
 
 pub fn Editor.new(move profile: Profile) -> Editor {
     let p = profile.clamped()
-    Editor { info: measure(p), sections: Sections.of(p), saved: p.clone(), profile: p }
+    Editor { info: measure(p), open: p.first_effect(), saved: p.clone(), profile: p }
 }
 
 /// Asks for the profile to be saved to its file (a new one if it has none).
@@ -52,7 +59,13 @@ pub fn Editor.request_save(mut e: Editor) { e.pending = .Save { as_new: e.file.i
 
 /// Asks for the export sheet, or says why the profile can't be exported.
 pub fn Editor.request_export(mut e: Editor) {
-    if e.info.problem is .Some(p) { e.say(p.message(), true) } else { e.pending = .Export }
+    if e.exporting { return }
+    if e.info.problem is .Some(p) {
+        e.say(p.message(), true)
+        return
+    }
+    e.exporting = true
+    e.pending = .Export
 }
 
 /// True when the profile differs from its last saved (or opened) state.

@@ -1,25 +1,18 @@
-/// The 3D Preview tab.
+/// The 3D Preview and Mould tabs.
 namespace lathe
 
 /// The 3D tab: the revolved solid, shaded, rotated by dragging.
-priv fn stage_3d(e: Editor, mut v: ui.View<Msg>) {
-    let t = palette()
-    let frame = v.style(ui.Style { bg: .Some(rgb(HP_CANVAS)), radius: 8.0, border_w: 1.0, border: .Some(t.border), clip_children: true })
-    v.stack("stage3d", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: frame }) { mut v =>
+priv fn stage_3d(e: Editor, a: Area, mut v: ui.View<Msg>) {
+    v.stack("stage3d", a.fill(stage_st(mut v))) { mut v =>
         let shown = if e.mould.tab { e.mould.shown.is_some() } else { e.view.light.is_some() }
         if shown {
-            v.col("mesh", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H } }) { mut v =>
-                v.tris(e.view.shot.view_of())
+            // Drawn for the smallest window; a larger one shows the same picture larger.
+            v.col("place", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, align: .Center, justify: .Center }) { mut v =>
+                v.col("mesh", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: v.style(ui.Style { scale: std.f32.min(a.w / CANVAS_W, a.h / CANVAS_H) }) }) { mut v => v.tris(e.view.shot.view_of()) }
             }
-            v.col("detail_note", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(10.0) }) }) { mut v =>
-                v.text("detail", detail_note(e), text_st(mut v, 11.0, false, HP_MUTED))
-            }
-        } else {
-            v.col("none", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, align: .Center, justify: .Center }) { mut v =>
-                v.col("box", ui.Box { w: .Fixed { pt: 460.0 } }) { mut v => v.text("msg", why_empty(e), text_st(mut v, 14.0, false, HP_ERROR)) }
-            }
+            stage_note(mut v, detail_note(e))
         }
-        v.rect("input", ui.Box { w: .Fixed { pt: CANVAS_W }, h: .Fixed { pt: CANVAS_H }, style: clear_st(mut v) })
+        v.rect("input", a.fill(clear_st(mut v)))
         v.on_drag { ev =>
             match ev.kind {
                 ui.DragKind.Start => .Some(Msg.Orbit { dx: 0.0, dy: 0.0, start: true })
@@ -27,20 +20,32 @@ priv fn stage_3d(e: Editor, mut v: ui.View<Msg>) {
                 _ => .Some(Msg.OrbitEnd)
             }
         }
+        if shown {
+            stage_controls(mut v) { mut v =>
+                v.button_styled("reset_view", "Reset view", float_btn(mut v), Msg.ResetView)
+                v.button_styled("below", if e.from_below() { "From above" } else { "From below" }, float_btn(mut v), Msg.ViewBelow)
+            }
+            if !e.mould.tab && e.trouble() is .Some(t) { banner(t, mut v) }
+        } else if (if e.mould.tab { e.mould_trouble() } else { e.trouble() }) is .Some(t) {
+            let title = if e.mould.tab { "This can't be cast yet" } else { "No solid to show yet" }
+            let where = e.mould.tab && e.info.problem.is_none() && e.trouble_place().is_some()
+            v.col("trouble", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                message(mut v, title, t.text, true) { mut v =>
+                    if t.fix is .Some(f) { v.button_styled("fix", f.label, btn(mut v, .Primary), f.msg.clone()) }
+                    if where { v.button_styled("where", "Show me where", btn(mut v, .Outline), Msg.ShowTab { preview: false }) }
+                }
+            }
+        }
     }
-}
-
-priv fn why_empty(e: Editor) -> str {
-    if e.mould.tab && e.mould.issue is .Some(i) { i.message() } else { "Fix the curve in the Profile tab to see the solid" }
 }
 
 /// What the 3D tab is showing: the exact export mesh, or the light preview and why.
 priv fn detail_note(e: Editor) -> str {
     if e.mould.tab { return "The mould taken apart, simplified; the export has full detail" }
-    let n = std.text.show(e.info.triangles)
+    let n = count_text(e.info.triangles)
     let size = human_size(stl_size(e.info.triangles))
-    if e.view.shot_full { return "Full detail: $n triangles (≈ $size STL), exactly as exported" }
-    if e.info.triangles > FULL_PREVIEW_MAX_TRIS { return "Simplified preview: the export ($n triangles, ≈ $size) is too large to show in full" }
+    if e.view.shot_full { return "Exactly as exported: $n triangles, $size" }
+    if e.info.triangles > FULL_PREVIEW_MAX_TRIS { return "Simplified: the export ($n triangles, $size) is too large to show in full" }
     if e.view.full.is_some() { return "Simplified while rotating; full detail when you let go" }
-    "Simplified preview; full detail in a moment"
+    "Simplified; full detail in a moment"
 }

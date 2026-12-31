@@ -10,26 +10,20 @@ pub fn draw(e: Editor, mut v: ui.View<Msg>) {
             if e.screen == .Home { home_column(e, mut v) } else { main_column(e, mut v) }
         }
         if e.screen == .Home && e.home.menu is .Some(m) { home_menu(e, m, mut v) }
-        if e.dialog != .None { dialog(e, mut v) }
+        if e.screen == .Editor && e.tools { tools_menu(mut v) }
+        if e.dialog == .Help { help_dialog(e, mut v) } else if e.dialog != .None { dialog(e, mut v) }
     }
 }
 
 /// Toolbar, drawing area with sidebar, status bar.
 priv fn main_column(e: Editor, mut v: ui.View<Msg>) {
     toolbar(e, mut v)
-    let body = v.style(ui.Style { pad: ui.Insets.all(16.0) })
-    v.row("body", ui.Box { h: .Fill, gap: 16.0, style: body }) { mut v =>
-        if e.view.tab { stage_3d(e, mut v) } else { stage(e, mut v) }
+    let area = Area.within(v.width(), v.height())
+    let body = v.style(ui.Style { pad: ui.Insets.all(BODY_GAP) })
+    v.row("body", ui.Box { h: .Fill, gap: BODY_GAP, style: body }) { mut v =>
+        if e.view.tab { stage_3d(e, area, mut v) } else { stage(e, area, mut v) }
         sidebar(e, mut v)
     }
-    status_bar(e, mut v)
-}
-
-/// The curve's problem while it has one, otherwise the last status message.
-priv fn status_bar(e: Editor, mut v: ui.View<Msg>) {
-    if e.info.problem is .Some(p) {
-        status_line(mut v, p.message(), true)
-    } else if e.mould.tab && e.mould.issue is .Some(i) {
-        status_line(mut v, i.message(), true)
-    } else { status_line(mut v, e.status.text, e.status.error) }
+    // Problems are on the drawing area, next to what helps.
+    status_line(mut v, e.status.text, e.status.error)
 }

@@ -17,10 +17,14 @@ test "the title renames the profile and marks it Edited" {
     assert e.profile.name == "Tall vase"
 }
 
-test "clicking Save as in the toolbar opens the dialog with its name box" {
+test "clicking Save as in the ••• menu opens the dialog with its name box" {
     let s = Editor.new(Profile.sample())
     let w = scene_for(s)
-    w.input_with(mut s, .Activate { id: toolbar_id().child("save_as") }, draw, on)
+    w.input_with(mut s, .Activate { id: toolbar_id().child("tools") }, draw, on)
+    assert s.tools
+    redraw(mut w, s)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("tools_menu").child("place").child("menu").child("item_1") }, draw, on)
+    assert !s.tools
     assert s.dialog is .SaveAs { .. }
     redraw(mut w, s)
     let panel = ui.key("root").child("dialog").child("center").child("panel")

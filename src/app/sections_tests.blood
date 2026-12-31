@@ -4,13 +4,29 @@ test "opening a profile from Home expands the effects it uses" {
     let e = home_with(["Plain"])
     e.home.entries.push(Entry { file: "Fx", profile: Profile { name: "Fx", pattern: Pattern { enabled: true }, ..Profile.sample() } })
     e.apply(Msg.OpenProfile { index: 1 })
-    assert e.sections.pattern && !e.sections.swirl
+    assert e.open == .Some(.Pattern) && e.open != .Some(.Swirl)
     e.apply(Msg.GoHome)
     e.apply(Msg.OpenProfile { index: 0 })
-    assert !e.sections.pattern && !e.sections.swirl
+    assert e.open != .Some(.Pattern) && e.open != .Some(.Swirl)
 }
 
-test "effects that are on start expanded, others collapsed" {
-    let s = Editor.new(Profile { swirl: Swirl { enabled: true }, ..Profile.sample() })
-    assert s.sections.swirl && !s.sections.pattern
+test "one effect is open at a time: the first that is on, or the one just turned on" {
+    let s = Editor.new(Profile { swirl: Swirl { enabled: true }, pattern: Pattern { enabled: true }, ..Profile.sample() })
+    assert s.open == .Some(.Swirl)
+    s.apply(Msg.ToggleMore)
+    s.apply(Msg.EffectOn { section: .Hollow, on: true })
+    assert s.open == .Some(.Hollow) && !s.more
+    // Turning one off leaves the open card alone, so nothing jumps.
+    s.apply(Msg.EffectOn { section: .Pattern, on: false })
+    assert s.open == .Some(.Hollow)
+    s.apply(Msg.ToggleSection { section: .Hollow })
+    assert s.open.is_none()
+}
+
+test "closed cards say what is set" {
+    let p = Profile { hollow: Hollow { wall_mm: 2.4 }, waves: Waves { count: 1 }, swirl: Swirl { creases: 12, twist_deg: 90.0 }, ..Profile.sample() }
+    assert Section.Hollow.brief(p) == "${Unit.Mm.show(2.4)} wall"
+    assert Section.Waves.brief(p) == "1 wave"
+    assert Section.Swirl.brief(p) == "12 × ${Unit.Degrees.show(90.0)}"
+    assert Section.Pattern.brief(p) == "Diamonds"
 }

@@ -5,7 +5,7 @@ namespace lathe
 @derive(Copy, Eq, Show)
 pub enum Section { Hollow, Waves, Sway, Swirl, Pattern, Drainage }
 
-/// The section's key in the view; its controls are under "<key>_body".
+/// The key of the section's card in the view.
 pub fn Section.key(s: Section) -> str {
     match s {
         Section.Hollow => "hollow"
@@ -14,6 +14,18 @@ pub fn Section.key(s: Section) -> str {
         Section.Swirl => "swirl"
         Section.Pattern => "pattern"
         Section.Drainage => "drain"
+    }
+}
+
+/// The effect's name.
+pub fn Section.name(s: Section) -> str {
+    match s {
+        Section.Hollow => "Hollow"
+        Section.Waves => "Wavy rim"
+        Section.Sway => "Sway"
+        Section.Swirl => "Swirl creases"
+        Section.Pattern => "Surface pattern"
+        Section.Drainage => "Drainage holes"
     }
 }
 
@@ -75,40 +87,41 @@ pub fn Profile.set_effect(mut p: Profile, s: Section, on: bool) {
     }
 }
 
-/// Which sections are showing their controls.
-@derive(Copy, Eq, Show)
-pub struct Sections {
-    pub hollow: bool = false
-    pub waves: bool = false
-    pub sway: bool = false
-    pub swirl: bool = false
-    pub pattern: bool = false
-    pub drainage: bool = false
-}
-
-/// Effects that are on start expanded.
-pub fn Sections.of(p: Profile) -> Sections {
-    Sections { hollow: p.hollow.enabled, waves: p.waves.enabled, sway: p.sway.enabled, swirl: p.swirl.enabled, pattern: p.pattern.enabled, drainage: p.drainage.enabled }
-}
-
-pub fn Sections.shows(x: Sections, s: Section) -> bool {
-    match s {
-        Section.Hollow => x.hollow
-        Section.Waves => x.waves
-        Section.Sway => x.sway
-        Section.Swirl => x.swirl
-        Section.Pattern => x.pattern
-        Section.Drainage => x.drainage
+/// The first effect that is on: its controls show when a profile is opened.
+pub fn Profile.first_effect(p: Profile) -> Option<Section> {
+    for s in SECTIONS {
+        if p.effect_on(s) { return .Some(s) }
     }
+    .None
 }
 
-pub fn Sections.set(mut x: Sections, s: Section, open: bool) {
+/// All effects, in the sidebar's order.
+pub const SECTIONS: [Section; 6] = [Section.Hollow, Section.Waves, Section.Sway, Section.Swirl, Section.Pattern, Section.Drainage]
+
+/// Shows an effect's controls instead of any other's.
+pub fn Editor.open_section(mut e: Editor, s: Section) {
+    if e.open == .Some(s) { return }
+    e.open = .Some(s)
+    e.more = false
+}
+
+/// The effect's most telling setting, for its closed card: "2.0 mm wall".
+pub fn Section.brief(s: Section, p: Profile) -> str {
     match s {
-        Section.Hollow => x.hollow = open
-        Section.Waves => x.waves = open
-        Section.Sway => x.sway = open
-        Section.Swirl => x.swirl = open
-        Section.Pattern => x.pattern = open
-        Section.Drainage => x.drainage = open
+        Section.Hollow => "${Unit.Mm.show(p.hollow.wall_mm)} wall"
+        Section.Waves => "${p.waves.count} ${if p.waves.count == 1 { "wave" } else { "waves" }}"
+        Section.Sway => match p.sway.kind {
+            SwayKind.Lean => "Lean"
+            SwayKind.Wave => "Wave"
+            SwayKind.Corkscrew => "Corkscrew"
+        }
+        Section.Swirl => "${p.swirl.creases} × ${Unit.Degrees.show(p.swirl.twist_deg)}"
+        Section.Pattern => match p.pattern.shape {
+            PatternShape.Diamonds => "Diamonds"
+            PatternShape.Hexagons => "Hexagons"
+            PatternShape.Bricks => "Bricks"
+            PatternShape.Scales => "Scales"
+        }
+        Section.Drainage => Unit.Mm.show(p.drainage.diameter_mm)
     }
 }

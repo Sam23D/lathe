@@ -36,6 +36,9 @@ pub struct HomeMenu {
 pub struct Home {
     pub entries: Vec<Entry> = []
     pub exports: Vec<ExportRow> = []
+    /// Why the collection can't be read, if it can't, and profiles that are damaged.
+    pub problem: Option<str> = .None
+    pub unread: Vec<str> = []
     /// Unix seconds when the lists were loaded (for "2 h ago").
     pub now: i64 = 0
     pub menu: Option<HomeMenu> = .None

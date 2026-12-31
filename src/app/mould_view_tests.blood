@@ -3,6 +3,9 @@ namespace lathe
 test "the Mould tab builds the mould, follows edits, and leaves with the other tabs" {
     let e = Editor.new(default_profiles()[2].clone())
     e.apply(Msg.ShowMould)
+    // Stiff to begin with.
+    assert e.mould.facts is .Some(f) && f.silicone_mm3 == 0.0
+    e.apply(Msg.SetMouldKind { kind: .Silicone })
     assert e.view.tab && e.mould.tab && e.mould.issue.is_none()
     assert !e.view.shot.is_empty()
     let first = if e.mould.facts is .Some(f) { f.silicone_mm3 } else { 0.0 }

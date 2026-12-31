@@ -13,6 +13,8 @@ pub enum Dialog {
     ConfirmDelete { file: str, name: str }
     /// Leaving the editor with unsaved changes: Save, Discard or Cancel.
     Unsaved { next: Next }
+    /// How to use the tab that is showing.
+    Help
 }
 
 pub fn Dialog.has_name_box(d: Dialog) -> bool {
@@ -42,6 +44,7 @@ pub fn Editor.confirm_dialog(mut e: Editor) {
             e.request_save()
             e.after_save = .Some(next)
         }
+        Dialog.Help => {}
         Dialog.None => return
     }
     e.dialog = .None

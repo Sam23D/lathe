@@ -94,7 +94,7 @@ test "saving, renaming and loading profiles on disk" {
         let stems = profile_stems(dir)
         assert stems.len() == 2
         assert stems.contains("Goblet") && stems.contains("Vase (2)") && !stems.contains("Vase")
-        let entries = load_entries(dir)
+        let entries = load_collection(dir).entries
         assert entries.len() == 2
         for e in entries {
             if e.file == "Goblet" { assert e.profile == renamed }
@@ -108,7 +108,7 @@ test "a broken profile file is skipped, not fatal" {
         let dir = scratch("broken")
         let _ = save_profile(dir, "", Profile { name: "Good", ..Profile.sample() })
         let _ = write_text(profile_path(dir, "Bad"), "{ oops")
-        let entries = load_entries(dir)
+        let entries = load_collection(dir).entries
         assert entries.len() == 1
         assert entries[0].file == "Good"
         cleanup(dir)
@@ -121,7 +121,7 @@ test "an old part.json is brought into the collection once" {
         let p = Profile { name: "My vase", ..Profile.sample() }
         let _ = write_text(std.path.join(dir, "part.json"), std.json.encode(p))
         assert migrate_part(dir) == .Some("My vase")
-        assert load_entries(dir)[0].profile == p
+        assert load_collection(dir).entries[0].profile == p
         // The original stays, and a second run does nothing.
         assert file_exists(std.path.join(dir, "part.json"))
         assert migrate_part(dir).is_none()
@@ -150,4 +150,23 @@ test "file names avoid what Windows refuses, only there" {
         assert file_stem_on(name, false) == name
     }
     for name in ["Cone", "com", "com10", "com0", "Console"] { assert file_stem_on(name, true) == name }
+}
+
+test "damaged files are named, and a folder that can't be read isn't an empty one" {
+    provide { Files } {
+        let dir = scratch("damaged")
+        assert load_collection(dir).problem.is_none() && load_collection(dir).entries.is_empty()
+        assert save_profile(dir, "", Profile.sample()).is_ok()
+        assert Files.write(std.bytes.of_str(std.path.join(profiles_dir(dir), "broken.json")), std.bytes.of_str("{oops")) == 0
+        let all = load_collection(dir)
+        assert all.entries.len() == 1 && all.unread == ["broken.json"] && all.problem.is_none()
+        // A file where the folder should be: reading it fails with something else than "missing".
+        let odd = std.path.join(dir, "odd")
+        let _ = make_dirs(odd)
+        assert Files.write(std.bytes.of_str(profiles_dir(odd)), std.bytes.of_str("x")) == 0
+        assert load_collection(odd).problem.is_some()
+        let _ = Files.remove(std.bytes.of_str(profiles_dir(odd)))
+        let _ = Files.remove(std.bytes.of_str(odd))
+        cleanup(dir)
+    }
 }

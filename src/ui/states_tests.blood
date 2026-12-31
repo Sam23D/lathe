@@ -1,0 +1,217 @@
+namespace lathe
+
+/// The app drawn in a window this large.
+priv fn scene_sized(s: Editor, w: f32, h: f32) -> ui.Scene<Msg> {
+    let sc = ui.Scene.open<Msg>(2048, w, h)
+    sc.prefer(.Instant)
+    redraw(mut sc, s)
+    sc
+}
+
+priv fn shows(w: ui.Scene<Msg>, id: ui.Id) -> bool { w.rect_of(id).is_some() }
+
+priv fn rect(w: ui.Scene<Msg>, id: ui.Id) -> ui.Rect { w.rect_of(id) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+
+priv fn stage_id() -> ui.Id { ui.key("root").child("main").child("body").child("stage") }
+
+priv fn stage3d_id() -> ui.Id { ui.key("root").child("main").child("body").child("stage3d") }
+
+/// A curve that crosses itself.
+priv fn crossed() -> Profile { Profile { anchors: [Anchor { x: 0.0, y: 0.0 }, Anchor { x: 40.0, y: 0.0 }, Anchor { x: 10.0, y: 50.0 }, Anchor { x: 40.0, y: 50.0 }, Anchor { x: 10.0, y: 10.0 }, Anchor { x: 20.0, y: 80.0 }], ..Profile.sample() } }
+
+test "all usual settings of any one effect show without scrolling" {
+    for section in SECTIONS {
+        let s = Editor.new(default_profiles()[1].clone())
+        s.apply(Msg.EffectOn { section, on: true })
+        let w = scene_for(s)
+        let list = rect(w, ui.key("root").child("main").child("body").child("side").child("list"))
+        let cards = rect(w, side_id())
+        let open = rect(w, side_id().child(section.key()))
+        assert list.h > 500.0 && open.h > 100.0
+        assert open.y + open.h <= list.y + list.h + 1.0
+        // Every row is as wide as its card allows, and no wider.
+        assert std.f32.abs(cards.w - SIDE_W) < 0.5
+    }
+}
+
+test "a setting is one line: name, slider and value side by side" {
+    let s = Editor.new(default_profiles()[0].clone())
+    let w = scene_for(s)
+    let row = num_id(.WallThickness)
+    let (name, bar, value) = (rect(w, row.child("k")), rect(w, row.child("bar")), rect(w, row.child("edit")))
+    assert name.x + name.w <= bar.x && bar.x + bar.w <= value.x
+    assert rect(w, row).h <= 28.0
+    assert value.x + value.w <= rect(w, side_id()).x + SIDE_W - CARD_PAD + 0.5
+}
+
+test "rarely used settings wait behind More settings" {
+    let s = Editor.new(Profile { swirl: Swirl { enabled: true }, ..Profile.sample() })
+    let w = scene_for(s)
+    let body = side_id().child("swirl").child("body")
+    assert !shows(w, body.child("fade_b"))
+    press(mut w, mut s, body.child("more"))
+    assert s.more
+    redraw(mut w, s)
+    assert shows(w, body.child("fade_b")) && shows(w, body.child("easing"))
+}
+
+test "Shift makes a slider drag ten times finer, also when pressed half way" {
+    let s = Editor.new(Profile { hollow: Hollow { enabled: true, wall_mm: 2.0 }, ..Profile.sample() })
+    // Pressing with Shift doesn't jump to the pointer.
+    s.apply(Msg.SlideStart { num: .WallThickness, value: 5.0, fine: true })
+    assert s.profile.hollow.wall_mm == 2.0
+    s.apply(Msg.SlideTo { value: 6.0, fine: true })
+    assert std.f64.abs(s.profile.hollow.wall_mm - 2.1) < 0.000001
+    // Let go of Shift: from there on it moves with the pointer again.
+    s.apply(Msg.SlideTo { value: 7.0, fine: false })
+    assert std.f64.abs(s.profile.hollow.wall_mm - 3.1) < 0.000001
+    s.apply(Msg.SlideTo { value: 99.0, fine: false })
+    assert s.profile.hollow.wall_mm == 10.0
+    s.apply(Msg.SlideEnd)
+    assert s.slide.is_none()
+}
+
+test "the drawing area grows with the window, and the curve is still grabbed where it is drawn" {
+    let s = Editor.new(Profile.sample())
+    for size in [(WIN_W, WIN_H), (1600.0f32, 1000.0f32)] {
+        let (ww, wh) = size
+        let w = scene_sized(s, ww, wh)
+        let r = rect(w, stage_id())
+        let side = rect(w, side_id())
+        assert std.f32.abs(r.x + r.w + BODY_GAP - side.x) < 1.0 && std.f32.abs(side.x + side.w + BODY_GAP - ww) < 1.0
+        assert std.f32.abs(r.y + r.h + BODY_GAP + STATUS_H - wh) < 1.0
+        let o = Area.within(ww, wh).origin()
+        let p = s.to_screen(s.profile.anchors[2].x, s.profile.anchors[2].y).add(o)
+        let (x, y) = (r.x + p.x.to_f32(), r.y + p.y.to_f32())
+        w.input_with(mut s, .Down { x, y }, draw, on)
+        assert s.sel == .Some(Grab { anchor: 2, part: .Point })
+        w.input_with(mut s, .Up { x, y }, draw, on)
+    }
+}
+
+test "Fit uses all of a larger window" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.Fit { w: CANVAS_W, h: CANVAS_H })
+    let small = s.scale
+    s.apply(Msg.Fit { w: 1240.0, h: 896.0 })
+    assert s.scale > 1.3 * small
+}
+
+test "a broken curve is explained on the drawing, marked, and blocks export" {
+    let s = Editor.new(crossed())
+    assert s.info.problem.is_some()
+    let w = scene_for(s)
+    assert shows(w, stage_id().child("banner")) && shows(w, stage_id().child("place"))
+    s.apply(Msg.ShowTab { preview: true })
+    w = scene_for(s)
+    let fix = stage3d_id().child("trouble").child("message").child("buttons").child("fix")
+    assert shows(w, fix)
+    w.input_with(mut s, .Activate { id: fix }, draw, on)
+    assert !s.view.tab
+}
+
+test "a problem with an effect leads to that effect" {
+    let s = planter_editor()
+    s.apply(Msg.EffectOn { section: .Drainage, on: true })
+    s.apply(Msg.SetNum { num: .RingPos, value: 95.0 })
+    s.apply(Msg.ToggleSection { section: .Hollow })
+    assert s.info.problem.is_some()
+    let w = scene_for(s)
+    let fix = stage_id().child("banner").child("box").child("fix")
+    w.input_with(mut s, .Activate { id: fix }, draw, on)
+    assert s.open == .Some(.Drainage)
+    redraw(mut w, s)
+    // It is open now, with the reason in it: nothing left to press.
+    assert !shows(w, fix) && shows(w, side_id().child("drain").child("body").child("issue"))
+}
+
+test "a mould that can't be made says why once, and casting solid fixes it" {
+    let s = Editor.new(default_profiles()[0].clone())
+    s.apply(Msg.ShowMould)
+    let w = scene_for(s)
+    let buttons = stage3d_id().child("trouble").child("message").child("buttons")
+    assert shows(w, buttons.child("fix")) && shows(w, buttons.child("where"))
+    w.input_with(mut s, .Activate { id: buttons.child("where") }, draw, on)
+    assert !s.view.tab && s.trouble_place().is_some()
+    s.apply(Msg.ShowMould)
+    s.apply(Msg.CastSolid)
+    assert s.mould.issue.is_none() && s.mould.facts.is_some()
+    // A drawn inner wall can't be switched off, so that isn't offered.
+    let narrow: Vec<(f64, f64)> = [(0.0, 0.0), (30.0, 0.0), (30.0, 60.0), (20.0, 80.0), (15.0, 80.0), (25.0, 60.0), (25.0, 5.0), (0.0, 5.0)]
+    let drawn = Editor.new(curve_of(narrow))
+    drawn.apply(Msg.ShowMould)
+    assert drawn.mould_trouble() is .Some(t) && t.fix.is_none()
+}
+
+test "while exporting, more clicks do nothing" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.Export)
+    assert s.exporting && s.pending == .Export
+    s.pending = .Nothing
+    s.apply(Msg.Export)
+    s.apply(Msg.ShowMould)
+    s.apply(Msg.ExportMould)
+    assert s.pending == .Nothing
+}
+
+test "Home says which of its three kinds of empty it is" {
+    let none = home_with([])
+    let w = scene_for(none)
+    let main = ui.key("root").child("main")
+    let first = main.child("empty").child("message").child("buttons")
+    assert shows(w, first.child("new")) && shows(w, first.child("defaults"))
+    w.input_with(mut none, .Activate { id: first.child("defaults") }, draw, on)
+    assert none.pending == .AddDefaults
+    // Nothing found: one button brings everything back.
+    let s = home_with(["Vase"])
+    s.apply(Msg.SearchText { text: "gym" })
+    w = scene_for(s)
+    let clear = home_id("no_match").child("message").child("buttons").child("clear")
+    w.input_with(mut s, .Activate { id: clear }, draw, on)
+    assert s.home.search.is_empty() && s.home.visible().len() == 1
+    // Not readable is not empty.
+    s.home.problem = .Some("macOS didn't let Lathe read it.")
+    s.home.entries.clear()
+    w = scene_for(s)
+    let retry = main.child("problem").child("message").child("buttons").child("retry")
+    assert shows(w, retry) && !shows(w, main.child("empty"))
+    w.input_with(mut s, .Activate { id: retry }, draw, on)
+    assert s.pending == .LoadHome
+}
+
+test "a damaged profile is mentioned, and the others still show" {
+    let s = home_with(["Vase"])
+    s.home.unread = ["broken.json"]
+    let w = scene_for(s)
+    assert shows(w, home_id("unread").child("reveal"))
+    assert shows(w, home_id("cards_0").child("card_0"))
+}
+
+test "a very long name stays on one line, and its card as tall as the others" {
+    let long = "The very long name of a planter for the balcony with the good evening light, version 12 final"
+    let s = home_with(["Vase", long])
+    let w = scene_for(s)
+    let row = home_id("cards_0")
+    assert rect(w, row.child("card_0")).h == rect(w, row.child("card_1")).h
+    // The toolbar's buttons keep their place too.
+    s.apply(Msg.OpenProfile { index: 1 })
+    w = scene_for(s)
+    let export = rect(w, toolbar_id().child("export"))
+    assert export.x + export.w <= WIN_W && export.w > 100.0
+}
+
+test "Help opens from the menu and any tab, and closes" {
+    let s = Editor.new(Profile.sample())
+    s.apply(Msg.ToolsMenu { open: true })
+    s.apply(Msg.ShowHelp)
+    assert s.dialog == .Help && !s.tools
+    let w = scene_for(s)
+    let close = ui.key("root").child("help").child("center").child("panel").child("buttons").child("close")
+    w.input_with(mut s, .Activate { id: close }, draw, on)
+    assert s.dialog == .None
+}
+
+test "numbers are exact when small and rounded when large" {
+    assert count_text(980) == "980" && count_text(63260) == "63k" && count_text(999400) == "999k" && count_text(1234567) == "1.2M"
+    assert volume_text(41234.0) == "41.2 cm³" && volume_text(200123.0) == "200 cm³"
+}

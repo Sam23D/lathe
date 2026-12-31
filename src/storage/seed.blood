@@ -8,12 +8,18 @@ namespace lathe
 pub fn seed_defaults(dir: str) -> u64 needs { Files } {
     let idx = load_index(dir)
     if idx.seeded { return 0 }
+    let added = add_defaults(dir)
+    idx.seeded = true
+    let _ = save_index(dir, idx)
+    added
+}
+
+/// Adds the default profiles whose names aren't taken. Returns how many.
+pub fn add_defaults(dir: str) -> u64 needs { Files } {
     let taken = profile_stems(dir)
     let added: u64 = 0
     for p in default_profiles() {
         if !stem_taken(taken.view_of(), file_stem(p.name)) && save_profile(dir, "", p).is_ok() { added += 1 }
     }
-    idx.seeded = true
-    let _ = save_index(dir, idx)
     added
 }

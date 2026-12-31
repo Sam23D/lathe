@@ -1,7 +1,7 @@
 namespace lathe
 
 priv fn slider_id(name: str) -> ui.Id {
-    side_id().child("swirl_body").child(name).child("action")
+    side_id().child("swirl").child("body").child(name).child("bar").child("action")
 }
 
 test "the app's slider steps with clicks and arrow keys" {
@@ -21,7 +21,7 @@ test "the app's slider steps with clicks and arrow keys" {
 test "dragging the app's slider sets the value under the pointer" {
     let s = Editor.new(Profile { hollow: Hollow { enabled: true }, ..Profile.sample() })
     let w = scene_for(s)
-    let r = w.rect_of(side_id().child("hollow_body").child("wall").child("action")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let r = w.rect_of(side_id().child("hollow").child("body").child("wall").child("bar").child("action")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     assert r.w > 0.0
     // Drag to the far right: 10 mm, the top of the range.
     let y = r.y + r.h / 2.0
@@ -29,4 +29,23 @@ test "dragging the app's slider sets the value under the pointer" {
     w.input_with(mut s, .Move { x: r.x + r.w + 40.0, y }, draw, on)
     w.input_with(mut s, .Up { x: r.x + r.w + 40.0, y }, draw, on)
     assert std.f64.abs(s.profile.hollow.wall_mm - 10.0) < 0.000000001
+}
+
+test "a clicked slider has the keyboard, and hovering one changes nothing" {
+    let s = Editor.new(Profile { hollow: Hollow { enabled: true }, ..Profile.sample() })
+    let w = scene_for(s)
+    let r = w.rect_of(num_id(.WallThickness).child("bar").child("action")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    w.input_with(mut s, .Move { x, y }, draw, on)
+    assert s.profile.hollow.wall_mm == 2.0
+    w.input_with(mut s, .Down { x, y }, draw, on)
+    w.input_with(mut s, .Up { x, y }, draw, on)
+    let there = s.profile.hollow.wall_mm
+    assert std.f64.abs(there - 5.2) < 0.11 && s.slide.is_none()
+    // Moving on after letting go does nothing.
+    w.input_with(mut s, .Move { x: x + 30.0, y }, draw, on)
+    assert s.profile.hollow.wall_mm == there
+    redraw(mut w, s)
+    w.input_with(mut s, .Key { key: .Right }, draw, on)
+    assert s.profile.hollow.wall_mm > there
 }

@@ -1,8 +1,6 @@
 /// Starts the app, or exports from the command line.
 namespace lathe
 
-priv const WIN_W: f32 = 1060.0
-priv const WIN_H: f32 = 740.0
 /// Room the title bar and borders take outside the window's content on Windows.
 priv const FRAME_W: f32 = 16.0
 priv const FRAME_H: f32 = 40.0
@@ -155,7 +153,7 @@ priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } 
     if shot.yaw is .Some(yaw) { ed.view.orbit.yaw = yaw }
     if shot.tab_3d { ed.apply(Msg.ShowTab { preview: true }) }
     if shot.tab_mould { ed.apply(Msg.ShowMould) }
-    let sh = ui.Window.open(WIN_W, WIN_H, "Lathe", .Dark, ui.SurfaceMode.Standard { unified_toolbar: toolbar_in_title(), min_w_pt: WIN_W, min_h_pt: WIN_H })
+    let sh = ui.Window.open(shot.width, shot.height, "Lathe", .Dark, ui.SurfaceMode.Standard { unified_toolbar: toolbar_in_title(), min_w_pt: WIN_W, min_h_pt: WIN_H })
     if !sh.is_open() { return 2u8 }
     defer sh.close()
     Files.show_icon()
@@ -165,7 +163,7 @@ priv fn run_editor(dir: str) -> u8 needs { std.sys.Host, ui.WindowHost, Files } 
         let fit = fit_scale(screen[2], screen[3])
         if fit < 1000 && sh.set_ui_scale(fit) { Files.center_window() }
     }
-    let scene = ui.Scene.new<Msg>(WIN_W, WIN_H)
+    let scene = ui.Scene.new<Msg>(shot.width, shot.height)
     let picture = !shot.path.is_empty()
     let quit_after = shot.delay_ms
     // The first message: starts building Home's thumbnails, or does the screenshot's action.

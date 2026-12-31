@@ -13,3 +13,6 @@ pub fn toolbar_in_title() -> bool { !std.os.windows() }
 
 /// A path as the app keeps it: with forward slashes, on Windows too (`native/windows.c`).
 pub fn app_path(path: str) -> str { if std.os.windows() { std.text.join(path.split("\\"), "/") } else { path.clone() } }
+
+pub const WIN_W: f32 = 1060.0
+pub const WIN_H: f32 = 740.0

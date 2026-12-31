@@ -24,7 +24,7 @@ pub enum ShellCount { Auto, Two, Four }
 /// How the part is cast. It is always cast upside down and filled through its base.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Mould {
-    pub kind: MouldKind = .Silicone
+    pub kind: MouldKind = .Stiff
     /// Silicone around and above the part.
     pub silicone_mm: f64 = 10.0
     pub box_shape: BoxShape = .Straight

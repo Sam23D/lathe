@@ -1,78 +1,99 @@
-/// The editor's sidebar.
+/// The editor's sidebar: key numbers on top, then a card for each concern.
 namespace lathe
 
+/// Room inside a card, left and right of its controls.
+priv const CARD_PAD: f32 = 12.0
+
 priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
-    let t = palette()
-    let panel = v.style(ui.Style { bg: .Some(t.surface), radius: 8.0, border_w: 1.0, border: .Some(t.border), clip_children: true })
-    v.scroll("side_scroll", ui.Box { w: .Fill, h: .Fixed { pt: CANVAS_H }, style: panel }) { mut v =>
-    let inner = v.style(ui.Style { pad: ui.Insets.all(14.0) })
-    v.col("side", ui.Box { w: .Fill, gap: 10.0, style: inner }) { mut v =>
-        let label = label_st(mut v)
-        if e.mould.tab {
-            mould_panel(e, mut v)
-            divider(mut v, "rule0")
-        }
-        v.text("h_solid", "Solid", heading_st(mut v))
-        if e.info.problem.is_none() {
-            let about = if e.info.exact { "" } else { "≈ " }
-            stat(mut v, "vol", "Volume", "$about${fmt_mm(e.info.volume_mm3 / 1000.0)} cm³")
-            if e.info.sway_mm > 0.0 {
-                stat(mut v, "dia", "Size from above", "$about${fmt_mm(e.info.across_x)} × ${fmt_mm(e.info.across_y)} mm")
-            } else {
-                stat(mut v, "dia", "Max diameter", "$about${fmt_mm(e.info.diameter_mm)} mm")
-            }
-            stat(mut v, "hgt", "Height", "${fmt_mm(e.info.height_mm)} mm")
-            stat(mut v, "tri", "Triangles", "${e.info.triangles}")
-        } else {
-            v.text("na", "—", label)
-        }
-        divider(mut v, "rule1")
-        v.text("h_mesh", "Mesh", heading_st(mut v))
-        v.row("steps", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-            v.text("l", "Steps around", label)
-            v.spacer("g", .Fill, .Fixed { pt: 0.0 })
-            v.button_styled("dn", "−", btn(mut v, false), Msg.StepsDown)
-            v.text("n", "${e.profile.steps}", value_st(mut v))
-            v.button_styled("up", "+", btn(mut v, false), Msg.StepsUp)
-        }
-        if e.view.tab {
-            v.row("view_btns", ui.Box { gap: 6.0 }) { mut v =>
-                v.button_styled("reset_view", "Reset view", btn(mut v, false), Msg.ResetView)
-                v.button_styled("below", if e.from_below() { "View from above" } else { "View from below" }, btn(mut v, false), Msg.ViewBelow)
-            }
-        } else {
-            v.row("zoom", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-                v.text("l", "Grid ${fmt_mm(grid_step(e.scale))} mm", label)
-                v.spacer("g", .Fill, .Fixed { pt: 0.0 })
-                v.button_styled("out", "−", btn(mut v, false), Msg.ZoomOut)
-                v.button_styled("in", "+", btn(mut v, false), Msg.ZoomIn)
+    v.col("side", ui.Box { w: .Fixed { pt: SIDE_W }, h: .Fill, gap: 10.0 }) { mut v =>
+        summary(e, mut v)
+        v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("cards", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                if e.mould.tab {
+                    mould_cards(e, mut v)
+                } else {
+                    caption(mut v, "h_fx", "Effects")
+                    effects(e, mut v)
+                    caption(mut v, "h_out", "Output")
+                    card(mut v, "mesh", false) { mut v => steps_row(e, mut v) }
+                }
             }
         }
-        divider(mut v, "rule_fx")
-        effects(e, mut v)
-        divider(mut v, "rule2")
-        v.text("h_help", if e.mould.tab { "How to cast" } else { "How to" }, heading_st(mut v))
-        if e.mould.tab {
-            mould_help(e, mut v)
-        } else if e.view.tab {
-            v.text("help1", "Drag the model to rotate it.", label)
-            v.text("help2", "When edits settle, the preview shows the exact export mesh (up to 1.5M triangles).", label)
-        } else {
-            v.text("help1", "Right-click empty space to add a point (or insert one on the curve).", label)
-            v.text("help2", "Right-click a point to make it smooth/corner or delete it. Drag points; select one to drag its handles.", label)
-            v.text("help3", "x is the radius, the dashed y axis is the axis of revolution. Points near it snap onto it.", label)
-            v.text("help4", "Ends off the axis are closed with flat discs.", label)
-        }
-    }
     }
 }
 
-priv fn value_st(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { font: ui.Font { size_pt: 13.0, tabular_digits: true } }) }
+/// The three numbers that matter most on this tab. They stay put while the cards scroll.
+priv fn summary(e: Editor, mut v: ui.View<Msg>) {
+    let i = e.info
+    let about = if i.exact { "" } else { "≈ " }
+    let facts: Vec<(str, str)> = if e.mould.tab {
+        if e.mould.facts is .Some(f) {
+            let last = if e.profile.mould.kind == .Silicone { ("Silicone, once", "≈ ${volume_text(f.silicone_mm3)}") } else { ("Height", "${fmt_mm(i.height_mm)} mm") }
+            [("To pour", "≈ ${volume_text(f.cast_mm3)}"), last, ("Pieces", "${f.pieces.len()}")]
+        } else {
+            [("To pour", "—"), ("Pieces", "—")]
+        }
+    } else if i.problem.is_some() {
+        [("Volume", "—"), ("Size", "—"), ("Triangles", "—")]
+    } else {
+        let size = if i.sway_mm > 0.0 { "${whole_mm(i.across_x)} × ${whole_mm(i.across_y)} × ${whole_mm(i.height_mm)}" } else { "⌀ ${whole_mm(i.diameter_mm)} × ${whole_mm(i.height_mm)}" }
+        [("Volume", "$about${volume_text(i.volume_mm3)}"), ("Size, mm", size), ("Triangles", count_text(i.triangles))]
+    }
+    v.row("summary", ui.Box { w: .Fill, gap: 10.0, style: card_st(mut v, false, ui.Insets.xy(CARD_PAD, 9.0)) }) { mut v =>
+        for k in 0..facts.len() {
+            let (name, value) = facts[k].clone()
+            // The size is the longest.
+            v.col("fact$k", ui.Box { w: if k == 1 { .Fill } else { .Fixed { pt: if k == 0 { 84.0 } else { 56.0 } } }, gap: 2.0 }) { mut v =>
+                one_line(mut v, "k", name, text_st(mut v, 11.0, false, HP_MUTED), 15.0)
+                one_line(mut v, "v", value, v.style(ui.Style { font: ui.Font { size_pt: 13.0, face: 1u8, tabular_digits: true }, color: .Some(rgb(HP_TEXT)) }), 18.0)
+            }
+        }
+    }
+}
 
-priv fn stat(mut v: ui.View<Msg>, key: str, name: str, val: str) {
-    v.row(key, ui.Box { align: .Center }) { mut v =>
-        v.text("k", name, label_st(mut v))
+/// "200 cm³", with a decimal only when it matters.
+pub fn volume_text(mm3: f64) -> str {
+    let cm3 = mm3 / 1000.0
+    if cm3 < 100.0 { "${fmt_mm(cm3)} cm³" } else { "${std.f64.round(cm3).to_u64()} cm³" }
+}
+
+priv fn whole_mm(x: f64) -> str { "${std.f64.round(x).to_u64()}" }
+
+/// "980", "63k", "1.2M": exact below a thousand, rounded above.
+pub fn count_text(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    if n < 999500 { return "${(n + 500) / 1000}k" }
+    "${fmt_mm(n.to_f64() / 1000000.0)}M"
+}
+
+/// A group's name above its cards.
+priv fn caption(mut v: ui.View<Msg>, key: str, text: str) {
+    v.col(key, ui.Box { w: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: 2.0, top: 4.0, right: 0.0, bottom: 2.0, specified: true } }) }) { mut v => v.text("t", text, text_st(mut v, 11.0, true, HP_MUTED)) }
+}
+
+/// A panel holding one concern.
+priv fn card(mut v: ui.View<Msg>, key: str, strong: bool, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, style: card_st(mut v, strong, ui.Insets.xy(CARD_PAD, 6.0)) }) { mut v => body(mut v) }
+}
+
+/// How finely the part is made. Doubling and halving keeps seams in the same places.
+priv fn steps_row(e: Editor, mut v: ui.View<Msg>) {
+    v.row("steps", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, gap: 6.0 }) { mut v =>
+        v.text("l", "Steps around", label_st(mut v))
         v.spacer("g", .Fill, .Fixed { pt: 0.0 })
-        v.text("v", val, value_st(mut v))
+        v.button_styled("dn", "−", btn(mut v, .Quiet), Msg.StepsDown)
+        v.text("n", "${e.profile.steps}", value_st(mut v))
+        v.button_styled("up", "+", btn(mut v, .Quiet), Msg.StepsUp)
+    }
+}
+
+priv fn value_st(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { font: ui.Font { size_pt: 13.0, tabular_digits: true }, color: .Some(rgb(HP_TEXT)) }) }
+
+/// Something to know, with a mark so it doesn't rely on colour.
+priv fn notice(mut v: ui.View<Msg>, key: str, text: str, error: bool) {
+    let ink = if error { HP_ERROR } else { HP_LIGHT_GOLD }
+    v.row(key, ui.Box { w: .Fill, gap: 8.0, style: v.style(ui.Style { bg: .Some(rgba(ink, 0.12)), radius: 7.0, pad: ui.Insets.xy(9.0, 7.0) }) }) { mut v =>
+        v.text("mark", "!", text_st(mut v, 12.0, true, ink))
+        v.text_box("t", text, .Fill, .Hug, text_st(mut v, 12.0, false, HP_TEXT))
     }
 }

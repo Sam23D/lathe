@@ -45,6 +45,14 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
             }
         }
         Pending.LoadHome => load_home(mut e, dir)
+        Pending.AddDefaults => {
+            let n = add_defaults(dir)
+            e.say(if n > 0 { "Added $n ${if n == 1 { "profile" } else { "profiles" }}" } else { "Could not add the profiles" }, n == 0)
+            e.pending = .LoadHome
+        }
+        Pending.RevealCollection => {
+            if Files.reveal(std.bytes.of_str(profiles_dir(dir))) != 0 { e.say("Could not show the folder in ${file_manager()}", true) }
+        }
         Pending.Rename { file, name } => {
             let .Some(entry) = e.home.entry(file) else { return .None }
             match save_profile(dir, file, Profile { name: name.clone(), ..entry.profile.clone() }) {
@@ -96,6 +104,7 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
         Pending.Export => {
             let start = if e.export_dir.is_empty() { dir } else { e.export_dir }
             if Files.sheet_begin(std.bytes.of_str(start), std.bytes.of_str("${e.profile.name}.stl")) != 1 {
+                e.exporting = false
                 e.say("Could not open the Save dialog", true)
                 return .None
             }
@@ -106,7 +115,10 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
         Pending.ExportPoll => {
             match poll_export_sheet() {
                 SheetResult.Open => return .Some((SHEET_POLL_MS, Msg.ExportPoll))
-                SheetResult.Cancelled => e.say("Export cancelled", false)
+                SheetResult.Cancelled => {
+                    e.exporting = false
+                    e.say("Export cancelled", false)
+                }
                 SheetResult.Chosen { path } => {
                     e.say("Exporting…", false)
                     return .Some((EXPORT_START_MS, if e.saving_mould { Msg.WriteMould { path } } else { Msg.WriteExport { path } }))
@@ -116,6 +128,7 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
         Pending.ExportMould => {
             let start = if e.export_dir.is_empty() { dir } else { e.export_dir }
             if Files.sheet_begin(std.bytes.of_str(start), std.bytes.of_str("${e.profile.name} mould.stl")) != 1 {
+                e.exporting = false
                 e.say("Could not open the Save dialog", true)
                 return .None
             }
@@ -124,6 +137,7 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
             return .Some((SHEET_POLL_MS, Msg.ExportPoll))
         }
         Pending.WriteMould { path } => {
+            e.exporting = false
             let set = match mould_of(e.profile) {
                 .Ok(set) => set
                 .Err(issue) => {
@@ -145,6 +159,7 @@ priv fn do_job(mut e: Editor, dir: str, job: Pending) -> Option<(i64, Msg)> need
             let stl = e.stl()
             let rec = ExportRecord { path: path.clone(), profile_file: e.file.clone(), name: e.profile.name.clone(), settings: e.profile.clone() }
             write_export(mut e, dir, move stl, move rec)
+            e.exporting = false
         }
     }
     .None
@@ -181,7 +196,11 @@ priv fn write_export(mut e: Editor, dir: str, move stl: Result<std.bytes.Bytes, 
 
 /// Reloads Home's lists: saved profiles, and recent exports marked when their file is gone.
 pub fn load_home(mut e: Editor, dir: str) needs { Files } {
-    e.home.entries = load_entries(dir)
+    let all = load_collection(dir)
+    let Loaded { entries, unread, problem } = move all
+    e.home.entries = entries
+    e.home.unread = unread
+    e.home.problem = if problem is .Some(err) { .Some(cannot_read(dir, err)) } else { .None }
     let rows: Vec<ExportRow> = []
     let idx = load_index(dir)
     for r in move idx.exports {
@@ -191,6 +210,15 @@ pub fn load_home(mut e: Editor, dir: str) needs { Files } {
     e.home.exports = rows
     e.home.now = Files.now()
     e.home.sync_thumbs()
+}
+
+/// Why the collection can't be opened, for Home.
+priv fn cannot_read(dir: str, err: FileError) -> str {
+    let place = short_dir(dir)
+    match err {
+        FileError.NoAccess => "${if std.os.windows() { "Windows" } else { "macOS" }} didn't let Lathe read $place. Your profiles are still there."
+        _ => "$place can't be read: ${err.message()}. Nothing was changed."
+    }
 }
 
 /// The folder's last two components ("Documents/Lathe"), enough to recognise it.

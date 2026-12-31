@@ -162,18 +162,31 @@ priv fn json_stems(folder: str) -> Vec<str> needs { Files } {
 /// Reads a profile's JSON, if it is one.
 pub fn Profile.parse(text: str) -> Option<Profile> { (try std.json.decode<Profile>(text)).ok() }
 
-/// Every profile that loads, most recently modified first. Files that aren't valid profiles
-/// are skipped.
-pub fn load_entries(dir: str) -> Vec<Entry> needs { Files } {
+/// The collection's profiles as far as they could be read.
+pub struct Loaded {
+    /// Most recently modified first.
+    pub entries: Vec<Entry> = []
+    /// Files that can't be read, or aren't profiles.
+    pub unread: Vec<str> = []
+    /// Why the folder itself can't be read, if it can't.
+    pub problem: Option<FileError> = .None
+}
+
+pub fn load_collection(dir: str) -> Loaded needs { Files } {
+    let problem = folder_error(profiles_dir(dir))
+    if problem.is_some() { return Loaded { problem } }
     let out: Vec<Entry> = []
+    let unread: Vec<str> = []
     for stem in profile_stems(dir) {
         let path = profile_path(dir, stem)
-        let .Some(text) = read_text(path) else { continue }
-        let .Some(p) = Profile.parse(text) else { continue }
+        let .Some(p) = (if read_text(path) is .Some(text) { Profile.parse(text) } else { Option.None<Profile> }) else {
+            unread.push("$stem.json")
+            continue
+        }
         out.push(Entry { file: stem.clone(), profile: p, modified: Files.mtime(std.bytes.of_str(path)) })
     }
     out.sort_by { a, b => if a.modified > b.modified { Ordering.Less } else if a.modified < b.modified { Ordering.Greater } else { Ordering.Equal } }
-    out
+    Loaded { entries: out, unread }
 }
 
 /// The export history; empty when `library.json` doesn't exist yet. A damaged file is set

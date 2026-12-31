@@ -22,10 +22,14 @@ pub fn Editor.open(mut e: Editor, file: str, p: Profile) {
     e.view.tab = false
     e.mould.tab = false
     e.profile_changed()
-    e.fit_view()
+    e.fit_view(CANVAS_W, CANVAS_H, DEFAULT_SCALE)
+    e.tools = false
+    e.slide = .None
+    e.exporting = false
+    e.more = false
     e.screen = .Editor
     e.home.hover = .None
-    e.sections = Sections.of(e.profile)
+    e.open = e.profile.first_effect()
     e.say("Opened ${p.name}", false)
 }
 

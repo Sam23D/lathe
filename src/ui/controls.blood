@@ -17,11 +17,13 @@ priv const KNOB: f32 = 16.0
 /// drawn in the palette: gold track when on, taupe when off.
 pub fn switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, msg: Msg) {
     let t = palette()
-    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 42.0 } }) { mut v =>
+    v.stack(key, ui.Box { w: .Fill, h: if label.is_empty() { .Fill } else { .Fixed { pt: 30.0 } } }) { mut v =>
         let action_st = v.style(ui.Style {
-            pad: ui.Insets { left: 0.0, top: 12.0, right: TRACK_W + 16.0, bottom: 12.0, specified: true }
+            pad: ui.Insets { left: 0.0, top: 7.0, right: TRACK_W + 16.0, bottom: 7.0, specified: true }
             bg: .Some(ui.Color.clear())
-            color: .Some(t.text)
+            color: .Some(rgb(HP_MUTED))
+            font: ui.Font.sized(12.0, 0u8)
+            text_align: .Some(.Left)
         })
         v.button_box("action", label, .Fill, .Fill, action_st, msg.clone())
         v.describe_switch(checked)
@@ -53,14 +55,19 @@ pub fn switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, msg: Msg
     }
 }
 
-priv const SLIDER_W: f32 = 290.0
+/// A setting's row: its name, the slider and the value fill a card's width.
+priv const LABEL_W: f32 = 94.0
+priv const VALUE_W: f32 = 64.0
+priv const COL_GAP: f32 = 8.0
+priv const SLIDER_W: f32 = SIDE_W - 2.0 * CARD_PAD - LABEL_W - VALUE_W - 2.0 * COL_GAP
+priv const ROW_GAP: f32 = 5.0
 priv const SLIDER_H: f32 = 24.0
-priv const THUMB: f32 = 16.0
+priv const THUMB: f32 = 14.0
 priv const RAIL_H: f32 = 4.0
 
 /// A setting's slider in the palette (gold fill, light thumb), with `ui.kit`'s value maths and controls:
-/// drag anywhere on it, arrow keys step, Page Up/Down step by ten, Home/End jump to the ends.
-pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32) {
+/// drag anywhere on it (`dragging` while it is), with Shift for fine changes; arrow keys step, Page Up/Down step by ten, Home/End jump to the ends.
+pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32, dragging: bool) {
     let t = palette()
     let width = SLIDER_W
     let spec = ui.kit.SliderSpec { min: s.min.to_f32(), max: s.max.to_f32(), step: s.step.to_f32(), width }
@@ -68,7 +75,7 @@ pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32) {
     let travel = width - THUMB
     let thumb_x = travel * ratio
     let fill_w = if ratio > 0.0 { thumb_x + THUMB * 0.5 } else { 0.0 }
-    v.stack(s.key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
+    v.stack("bar", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
         let rail_place = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: (SLIDER_H - RAIL_H) / 2.0, right: 0.0, bottom: 0.0, specified: true } })
         v.col("rail_place", ui.Box { w: .Fill, h: .Fill, style: rail_place }) { mut v =>
             let rail_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgba(HP_TAUPE, 0.55)) })
@@ -97,13 +104,7 @@ pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32) {
         v.button_box("action", "", .Fill, .Fill, action_st, inc.clone())
         v.describe_label(s.label)
         v.describe_u64(0u8, std.f32.round(ratio * 100.0).to_u64())
-        v.on_drag { ev =>
-            if ev.kind is .Cancel { return .None }
-            let span = ev.rect.w - THUMB
-            let r = if span > 0.0 { (ev.x - ev.rect.x - THUMB * 0.5) / span } else { 0.0 }
-            let next = ui.kit.slider_from_ratio(r, spec)
-            if next == value { .None } else { .Some(Msg.SetNum { num: n, value: next }) }
-        }
+        v.on_input { move ev => slide_input(ev, n, spec, dragging) }
         v.on_key(.Left, ui.Mods {}, dec.clone())
         v.on_key(.Down, ui.Mods {}, dec.clone())
         v.on_key(.Right, ui.Mods {}, inc.clone())
@@ -112,5 +113,18 @@ pub fn slider(mut v: ui.View<Msg>, n: Num, s: NumSpec, value: f32) {
         v.on_key(.PageUp, ui.Mods {}, Msg.SetNum { num: n, value: ui.kit.slider_step_by(value, 10, spec) })
         v.on_key(.Home, ui.Mods {}, Msg.SetNum { num: n, value: ui.kit.slider_from_ratio(0.0, spec) })
         v.on_key(.End, ui.Mods {}, Msg.SetNum { num: n, value: ui.kit.slider_from_ratio(1.0, spec) })
+    }
+}
+
+/// Turns the pointer on a slider into drag messages. Moves without a press go by.
+priv fn slide_input(ev: ui.InputEvent, n: Num, spec: ui.kit.SliderSpec, dragging: bool) -> ui.Reply<Msg> {
+    let span = ev.rect.w - THUMB
+    let at = spec.min + (spec.max - spec.min) * (if span > 0.0 { (ev.x - THUMB * 0.5) / span } else { 0.0 })
+    match ev.kind {
+        ui.InputKind.Down { button, .. } => if button is .Left { .Send(Msg.SlideStart { num: n, value: at, fine: ev.mods.shift }) } else { .Pass }
+        ui.InputKind.Move => if dragging { .Send(Msg.SlideTo { value: at, fine: ev.mods.shift }) } else { .Pass }
+        ui.InputKind.Up { .. } => if dragging { .Send(Msg.SlideEnd) } else { .Pass }
+        ui.InputKind.Cancel => if dragging { .Send(Msg.SlideEnd) } else { .Pass }
+        _ => .Pass
     }
 }

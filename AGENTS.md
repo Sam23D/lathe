@@ -74,6 +74,15 @@ that publishes nothing, use **Run workflow** on the Actions page, or `tools/make
 it shows, and `lathe_showcase.blood` is the film. Lathe's own build leaves that file out (`unloaded`
 in `package.blood`).
 
+## Screens
+
+- Every screen needs its loading, empty, error, overflow and normal state. `ui/states_tests.blood`
+  checks them.
+- A problem is said once, where it is, with a button that helps (`app/trouble.blood`).
+- Text whose length isn't known goes in `one_line`, which cuts it off with "…".
+- Gold is for what is selected and the one main button.
+- Positions on the drawing are for the smallest window; `Area` (`ui/stage.blood`) converts them.
+
 ## Adding an effect
 
 1. **Shape:** add `geometry/effects/<name>.blood` with a settings struct (`enabled`, `clamped`,
@@ -81,9 +90,10 @@ in `package.blood`).
 2. **Mesh:** use it in `geometry/mesh/plan.blood` (rings, columns, triangle count) and
    `geometry/mesh/revolve.blood` (vertices). The plan's triangle count must match the mesh.
 3. **Settings:** add its sliders to `Num` in `app/settings.blood`, and the effect to `Section`,
-   `Sections` and `Num.section` in `app/sections.blood`. Choices that aren't numbers need a
+   `SECTIONS`, `Section.name`, `Section.brief` and `Num.section` in `app/sections.blood`. Choices that aren't numbers need a
    message in `app/messages.blood`, handled in `app/update.blood`.
-4. **Sidebar:** add its controls to `ui/effect_controls.blood` and its label to the cards in
-   `ui/home_page.blood`.
+4. **Sidebar:** add its controls to `ui/effect_controls.blood`. They must fit without scrolling in
+   the smallest window: put rarely used ones in `more_controls`. If it can stop the part from being
+   made, say which section to open in `Problem.section` (`app/trouble.blood`).
 5. **Tests:** every combination with the other effects must give a closed mesh facing outwards.
 6. **Guide:** add its settings and limits to `docs/guide.md`.

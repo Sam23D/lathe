@@ -38,7 +38,7 @@ test "stiff moulds refuse what would be locked in, and say how" {
         Option.Some(MouldIssue.Overhangs { .. }) => {}
         _ => assert false
     }
-    assert refusal(over).is_none()
+    assert refusal(Profile { mould: Mould { kind: .Silicone }, ..over }).is_none()
     let deep = Profile { swirl: Swirl { enabled: true, creases: 30, twist_deg: 0.0, depth: 0.4 }, steps: 128, ..Profile.sample() }
     match refusal(Profile { mould: stiff, ..deep }) {
         Option.Some(MouldIssue.Locked { by_mm }) => assert by_mm > LOCKED_MM

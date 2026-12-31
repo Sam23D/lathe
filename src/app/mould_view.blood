@@ -44,7 +44,13 @@ pub fn Editor.build_mould(mut e: Editor) {
 /// Asks where to save the mould, or says why there isn't one.
 pub fn Editor.request_mould(mut e: Editor) {
     e.build_mould()
-    if e.mould.issue is .Some(i) { e.say(i.message(), true) } else { e.pending = .ExportMould }
+    if e.exporting { return }
+    if e.mould.issue is .Some(i) {
+        e.say(i.message(), true)
+        return
+    }
+    e.exporting = true
+    e.pending = .ExportMould
 }
 
 /// Things to know before casting, most important first.

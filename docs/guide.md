@@ -12,7 +12,8 @@ On Windows, the menus say *File Explorer* and *Recycle Bin* where this guide say
 
 Your collection of profiles and exports. A new one starts with three hollow profiles that print as
 one piece: **Vase**, **Planter** and **Highball glass**. Their curves draw only the outside, and
-[Hollow](#hollow) makes the inside. They're added once, so you can delete them.
+[Hollow](#hollow) makes the inside. They're added once, so you can delete them. **Add the three
+examples** on an empty Home brings them back.
 
 **Profiles** are cards with a 3D thumbnail and the effects they use. Hover a card to spin it.
 
@@ -23,6 +24,9 @@ one piece: **Vase**, **Planter** and **Highball glass**. Their curves draw only 
 
 **Recent exports** show each STL's folder, triangle count, size and age. Files moved or deleted since
 are marked *Missing*.
+
+Home says so when a profile's file is damaged, or when the folder can't be read. The files are left as
+they are.
 
 - Click a row to open the profile it came from.
 - Right-click for *Open settings from this export* (the profile exactly as exported), *Export again*
@@ -41,33 +45,38 @@ faint left half mirrors the outline.
 | Bend the curve | Select a point, then drag its handles |
 
 An end on the centre line closes to a point; an end off it gets a flat cap. If the curve can't make a
-solid (it crosses the centre line or itself), it turns red and the status bar says why.
+solid (it crosses the centre line or itself), it turns red, a message says why, and the spot is
+marked. Export is off until it is fixed.
 
 Dashed lines show what effects do: the inside of a hollow part, the bottom of a wavy rim's waves,
 where a sway takes the middle, groove depth inside the curve, and pattern depth next to it.
 
+**−**, **Fit** and **+** on the drawing change the zoom. The drawing grows with the window.
+
 The sidebar shows:
 
-- **Solid:** volume, maximum diameter (or, with a sway, the size from above), height and triangle
-  count. **≈** marks estimates, shown while
-  you edit very detailed meshes.
-- **Mesh:** steps around (16–512; more is rounder), and the zoom.
+- **Key numbers**, always in view: volume, size (diameter × height or, with a sway, width × depth ×
+  height) and triangle count. **≈** marks estimates, shown while you edit very detailed meshes.
 - **Effects:** see [below](#effects).
+- **Output:** steps around (16–512; more is rounder).
+
+**•••** in the toolbar has **New profile**, **Save as…** and **Help** for the tab you are on.
 
 ## 3D Preview tab
 
-Switch tabs with **Profile | 3D Preview** in the toolbar. Drag to rotate. In the sidebar, **Reset
-view** restores the camera and **View from below** looks up at the base; press it again to go back.
+Drag to rotate. On the drawing, **Reset view** restores the camera and **From below** looks up at the
+base; press it again to go back.
 
 You see a lighter preview while editing, then the exact mesh that will be exported (up to 1.5 million
 triangles). The note at the bottom says which one is showing, with its triangle count and file size.
 
 ## Effects
 
-Effects can be combined. In the sidebar, click an effect's **name** to show its controls and its
-**switch** to turn it on or off.
+Effects can be combined. Each has a card in the sidebar: click its **name** to show its controls, and
+its **switch** to turn it on or off. One card is open at a time; closed ones show their main setting.
+**More settings** has the ones you need less often.
 
-Drag a slider, or use the keyboard: arrows move one step, Page Up / Page Down ten, Home / End go to
+Drag a slider, with **Shift** for changes ten times finer, or use the keyboard: arrows move one step, Page Up / Page Down ten, Home / End go to
 the ends. To type a value, click it (`37`, `-45`, `1,5 mm` and `12 %` all work): **Enter** or **Tab**
 applies it, **Escape** cancels.
 
@@ -142,7 +151,7 @@ Creases that run from bottom to top and twist as they climb.
 | Twist | −720° to +720°, bottom to top. Strong twists make large files |
 | Depth | 0–50% of the local radius, cut inward |
 | Twist easing | Linear or Ease in-out |
-| Fade at bottom / top | 0–50% of the height |
+| Fade bottom / top | 0–50% of the height |
 
 ### Surface pattern
 
@@ -152,15 +161,15 @@ Tiles or scales over the side of the solid.
 |---|---|
 | Shape | *Diamonds*, *Hexagons*, *Bricks* (staggered rows) or *Scales* (overlapping, like a fish) |
 | Outset / Inset | Raise or sink the tiles |
-| Invert | Swap tiles and gaps (raised ridges or cut grooves). Not for scales |
+| Swap tiles and gaps | Turns the pattern inside out (raised ridges or cut grooves). Not for scales |
 | Tips point up | *Scales* only. Off, they point down like roof tiles |
 | Cells around | 3–96 |
 | Height ÷ width | 0.25–4 |
 | Gap | 0–5 mm. Not for scales, which overlap |
 | Depth | 0–5 mm |
 | Edges | *Sharp*, *Bevel*, *Round* (with an edge width), or *Pillow*. Scales always end in one crisp edge |
-| Corner rounding | 0–50%. 50% gives round tiles, and scales from pointed (0%) to round (50%) |
-| Fade at bottom / top | 0–50% of the height |
+| Rounding | 0–50%. 50% gives round tiles, and scales from pointed (0%) to round (50%) |
+| Fade bottom / top | 0–50% of the height |
 | Detail | 6–48 mesh samples per cell (default 12) |
 | Follow swirl twist | With a swirl on, rotate the pattern with it. Set the swirl's Depth to 0 for twisted tiles without creases |
 
@@ -180,8 +189,8 @@ Round holes straight down through the floor of a hollow part, such as a planter.
 | Setting | Range |
 |---|---|
 | Layout | *Centre*, *Ring* or *Centre + ring* |
-| Hole diameter | 1–40 mm, the same for every hole |
-| Holes in the ring | 3–24 |
+| Diameter | 1–40 mm, the same for every hole |
+| Holes in ring | 3–24 |
 | Ring position | 10–95% of the way from the centre to the wall |
 | Rotation | 0–360°, turns the ring |
 | Chamfer | Bevels each hole's bottom edge by 0.1–5 mm, or off |
@@ -196,21 +205,21 @@ Round holes straight down through the floor of a hollow part, such as a planter.
 
 Makes a mould to cast the part in, for plaster, concrete, wax or resin, instead of printing the part
 itself. The tab shows the mould taken apart, what to pour, and the steps. Parts are cast upside down
-and filled through their base.
+and filled through their base. Profiles start with the stiff mould; the choice is saved with each one.
 
-| | Silicone | Stiff, printed |
+| | Stiff, printed | Silicone |
 |---|---|---|
-| **What it is** | You print the part and a box, and pour silicone between them | You print the mould itself |
-| **Pieces** | A base with the part on it, and a box | A base (with a core for hollow parts), and 2 or 4 shells |
-| **Good for** | Almost any outside, also Wavy rim and Sway | Shapes that pull off sideways |
-| **To keep in mind** | Large parts take a lot of silicone | Layer lines show on the cast; use release agent |
+| **What it is** | You print the mould itself | You print the part and a box, and pour silicone between them |
+| **Pieces** | A base (with a core for hollow parts), and 2 or 4 shells | A base with the part on it, and a box |
+| **Good for** | Shapes that pull off sideways | Almost any outside, also Wavy rim and Sway |
+| **To keep in mind** | Layer lines show on the cast; use release agent | Large parts take a lot of silicone |
 
 | Setting | Range |
 |---|---|
-| Silicone thickness | 5–30 mm around and above the part |
+| Thickness (silicone) | 5–30 mm around and above the part |
 | Box | *Straight* is one round sleeve. *Follows the part* is two halves to clamp, for less silicone |
 | Shells | *Auto* uses 2 pieces, or 4 when they come off more easily |
-| Shell thickness | 2–12 mm at the part's widest spot |
+| Thickness (stiff) | 2–12 mm at the part's widest spot |
 | Core taper | 0–5°. The inside of a hollow part widens at least this much towards the rim so the core comes out, which makes straight walls thicker towards the floor |
 
 - **Hollow parts must not narrow towards the rim**, or the core can't come out. Lathe refuses these
@@ -239,10 +248,10 @@ profiles/<name>.json   one file per saved profile
 library.json           the latest 50 exports
 ```
 
-- The toolbar shows the profile's name; click it to rename. **• Edited** means unsaved changes, and
-  **• Not saved** that it was never saved.
-- **Save** writes the profile, renaming its file if you renamed the profile. **Save as…** saves a copy
-  under a new name. **New** starts an unsaved profile.
+- The toolbar shows the profile's name; click it to rename. **Edited** means unsaved changes, and
+  **Not saved** that it was never saved.
+- **Save** writes the profile, renaming its file if you renamed the profile. **Save as…** in the **•••** menu saves
+  a copy under a new name.
 - Leaving the editor with unsaved changes asks whether to save them.
 - A damaged `library.json` is kept as `library (damaged).json`, and a new history starts.
 - A `part.json` from older versions is copied into `profiles/` the first time.

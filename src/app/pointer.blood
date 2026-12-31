@@ -1,9 +1,10 @@
 /// The drawing area: its coordinates, what is under the pointer, and dragging.
 namespace lathe
 
-/// Size of the drawing area in points.
-pub const CANVAS_W: f32 = 680.0
-pub const CANVAS_H: f32 = 600.0
+/// Size of the drawing area in points, in the smallest window. Canvas positions are always given
+/// for this size: a larger window shows more around it (see `Area` in `ui/canvas.blood`).
+pub const CANVAS_W: f32 = 704.0
+pub const CANVAS_H: f32 = 636.0
 /// Distance (pt) within which a press grabs a point or handle, and an anchor snaps to the axis.
 priv const HIT_PT: f64 = 10.0
 
@@ -149,16 +150,17 @@ priv fn mirror(dx: f64, dy: f64, ox: f64, oy: f64) -> (f64, f64) {
     (-dx * k, -dy * k)
 }
 
-/// Zooms the Profile tab so the whole profile fits (at most the default zoom).
-pub fn Editor.fit_view(mut e: Editor) {
+/// Zooms the Profile tab so the whole profile fits a drawing area this large.
+pub fn Editor.fit_view(mut e: Editor, w: f32, h: f32, most: f64) {
     let max_x: f64 = 1.0
     let max_y: f64 = 1.0
     for a in e.profile.anchors {
         max_x = std.f64.max(max_x, std.f64.abs(a.x))
         max_y = std.f64.max(max_y, a.y)
     }
-    // The origin sits 40 pt above the bottom, the axis in the middle; keep 30 pt spare.
-    let fit_y = (CANVAS_H.to_f64() - 40.0 - 30.0) / max_y
-    let fit_x = (CANVAS_W.to_f64() / 2.0 - 30.0) / max_x
-    e.scale = std.f64.max(std.f64.min(std.f64.min(fit_x, fit_y), DEFAULT_SCALE), 1.0)
+    // The origin sits 40 pt above the bottom, the axis in the middle; keep 30 pt
+    // spare, and room for the controls and messages at the top.
+    let fit_y = (h.to_f64() - 40.0 - 60.0) / max_y
+    let fit_x = (w.to_f64() / 2.0 - 30.0) / max_x
+    e.scale = std.f64.max(std.f64.min(std.f64.min(fit_x, fit_y), most), 1.0)
 }

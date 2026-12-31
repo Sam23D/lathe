@@ -22,7 +22,7 @@ test "an existing collection gets the defaults whose names are free, keeping its
         // A library.json from before seeding existed (no `seeded` field).
         let _ = write_text(index_path(dir), r#"{"version":1,"exports":[]}"#)
         assert seed_defaults(dir) == 2
-        let entries = load_entries(dir)
+        let entries = load_collection(dir).entries
         assert entries.len() == 3
         for e in entries {
             if e.file == "vase" { assert e.profile == mine }

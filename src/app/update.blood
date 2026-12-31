@@ -8,6 +8,7 @@ priv const MAX_STEPS: u64 = 512
 pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let had_name_box = e.dialog.has_name_box()
     let edited: Option<Field> = if msg is .BeginEdit { field } { .Some(field) } else { .None }
+    let pressed: Option<Num> = if msg is .SlideStart { num, .. } { .Some(num) } else { .None }
     let quit_in: Option<i64> = if msg is .QuitIn { ms } { .Some(ms) } else { .None }
     e.apply(msg)
     let c = cmds
@@ -15,6 +16,8 @@ pub fn on(mut e: Editor, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     // Put the caret in a text box as soon as it appears.
     if !had_name_box && e.dialog.has_name_box() { c.focus(dialog_name_id()) }
     if edited is .Some(f) { c.focus(field_id(f)) }
+    // A clicked slider takes the arrow keys.
+    if pressed is .Some(n) { c.focus(num_id(n).child("bar").child("action")) }
     if e.view.refine_due {
         e.view.refine_due = false
         // Wait for edits (slider drags) to settle before the expensive full build.
@@ -62,6 +65,16 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         let _ = e.commit_edit()
         e.editing = .None
     }
+    let keeps_menu = match msg {
+        Msg.ToolsMenu { .. } => true
+        // Timers, not something the user did.
+        Msg.QuitIn { .. } => true
+        Msg.Quit => true
+        Msg.Refine { .. } => true
+        Msg.ExportPoll => true
+        _ => false
+    }
+    if !keeps_menu { e.tools = false }
     let before = e.profile.clone()
     let gen_before = e.view.gen
     match msg {
@@ -80,6 +93,15 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.StepsUp => e.profile.steps = std.num.min(e.profile.steps * 2, MAX_STEPS)
         Msg.ZoomIn => e.scale = std.f64.min(e.scale * 1.25, 20.0)
         Msg.ZoomOut => e.scale = std.f64.max(e.scale / 1.25, 1.0)
+        Msg.Fit { w, h } => e.fit_view(w, h, 20.0)
+        Msg.ToolsMenu { open } => e.tools = open
+        Msg.ShowHelp => e.dialog = .Help
+        Msg.Reload => {
+            e.pending = .LoadHome
+            e.say("", false)
+        }
+        Msg.RevealCollection => e.pending = .RevealCollection
+        Msg.AddDefaults => e.pending = .AddDefaults
         Msg.Reset => e.leave(.New)
         Msg.GoHome => e.leave(.Home)
         Msg.NewProfile => e.start_new()
@@ -147,9 +169,29 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.EffectOn { section, on } => {
             e.profile.set_effect(section, on)
             // Turning an effect on shows its controls; turning it off leaves them as they are.
-            if on { e.sections.set(section, true) }
+            if on { e.open_section(section) }
         }
-        Msg.ToggleSection { section } => e.sections.set(section, !e.sections.shows(section))
+        Msg.ToggleSection { section } => if e.open == .Some(section) { e.open = .None } else { e.open_section(section) }
+        Msg.FixSection { section } => {
+            if e.mould.tab {
+                e.view.tab = false
+                e.mould.tab = false
+            }
+            e.open_section(section)
+        }
+        Msg.ToggleMore => e.more = !e.more
+        Msg.SlideStart { num, value, fine } => {
+            let now = if fine { num.get(e.profile) } else { value.to_f64() }
+            e.slide = .Some(Slide { num, pointer: value, value: now })
+            if !fine { num.put(mut e.profile, round_to(now, num.spec().step)) }
+        }
+        Msg.SlideTo { value, fine } => e.slide_to(value, fine)
+        Msg.SlideEnd => e.slide = .None
+        Msg.CastSolid => {
+            // Without an inside there is no floor to drain through.
+            e.profile.hollow.enabled = false
+            e.profile.drainage.enabled = false
+        }
         Msg.SetNum { num, value } => num.put(mut e.profile, round_to(value.to_f64(), num.spec().step))
         Msg.BeginEdit { field } => e.editing = .Some(TypedEdit { field, text: e.field_text(field) })
         Msg.EditText { text } => {

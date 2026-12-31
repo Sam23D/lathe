@@ -1,42 +1,75 @@
-/// The editor's toolbar.
+/// The toolbar, its ••• menu and Help.
 namespace lathe
+
+/// The name is cut off with "…" beyond this width.
+priv const NAME_W: f32 = 210.0
 
 priv fn toolbar(e: Editor, mut v: ui.View<Msg>) {
     v.row("toolbar", toolbar_box(mut v)) { mut v =>
-        v.button_styled("home", "‹ Home", btn(mut v, false), Msg.GoHome)
+        v.button_styled("home", "‹ Home", btn(mut v, .Quiet), Msg.GoHome)
         title(e, mut v)
-        v.spacer("gap", .Fixed { pt: 12.0 }, .Fixed { pt: 0.0 })
+        v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
         v.row("tabs", chip_track(mut v)) { mut v =>
             chip(mut v, "profile", "Profile", !e.view.tab, Msg.ShowTab { preview: false })
             chip(mut v, "preview", "3D Preview", e.view.tab && !e.mould.tab, Msg.ShowTab { preview: true })
             chip(mut v, "mould", "Mould", e.mould.tab, Msg.ShowMould)
         }
-        v.spacer("grow", .Fill, .Fixed { pt: 0.0 })
-        v.button_styled("reset", "New", btn(mut v, false), Msg.Reset)
-        v.button_styled("save", "Save", btn(mut v, false), Msg.Save)
-        v.button_styled("save_as", "Save as…", btn(mut v, false), Msg.SaveAs)
-        if e.mould.tab {
-            v.button_styled("export_mould", "Export mould", btn(mut v, true), Msg.ExportMould)
-        } else {
-            v.button_styled("export", "Export STL", btn(mut v, true), Msg.Export)
-        }
+        v.spacer("grow2", .Fill, .Fixed { pt: 0.0 })
+        v.button_styled("tools", "•••", btn(mut v, .Quiet), Msg.ToolsMenu { open: !e.tools })
+        v.describe_label("More")
+        v.button_styled("save", "Save", btn(mut v, .Outline), Msg.Save)
+        // The same width whatever it says, so nothing jumps when an export starts.
+        let ready = !e.exporting && (if e.mould.tab { e.mould.issue.is_none() } else { e.info.problem.is_none() })
+        let label = if e.exporting { "Exporting…" } else if e.mould.tab { "Export mould" } else { "Export STL" }
+        v.button_box(if e.mould.tab { "export_mould" } else { "export" }, label, .Fixed { pt: 108.0 }, .Fixed { pt: 28.0 }, btn(mut v, if ready { .Primary } else { .Off }), if e.mould.tab { Msg.ExportMould } else { Msg.Export })
     }
 }
 
 /// The profile's name in the toolbar: click to rename (Enter applies, Escape cancels), with a
 /// mark when it has unsaved changes.
 priv fn title(e: Editor, mut v: ui.View<Msg>) {
-    v.row("title", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+    v.row("title", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
         if e.editing is .Some(t) && t.field == .Name {
             let st = field_st(mut v, 14.0, true, if t.error { HP_ERROR } else { HP_GOLD }, .Left)
             typing_box(mut v, "Profile name", t.text, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 28.0 }, style: st })
         } else {
-            v.button_styled("edit", e.profile.name, ghost_btn(mut v, 15.0, true, ui.Insets.xy(8.0, 3.0)), Msg.BeginEdit { field: .Name })
+            let wide = v.measure_text(e.profile.name, ui.Font.sized(15.0, 1u8)) + 18.0
+            v.button_box("edit", e.profile.name, .Fixed { pt: std.f32.min(wide, NAME_W) }, .Fixed { pt: 28.0 }, ghost_btn(mut v, 15.0, true, ui.Insets.xy(8.0, 4.0)), Msg.BeginEdit { field: .Name })
         }
         if e.file.is_empty() {
-            v.text("mark", "• Not saved", text_st(mut v, 11.0, false, HP_MUTED))
+            v.text("mark", "Not saved", text_st(mut v, 11.0, false, HP_MUTED))
         } else if e.dirty() {
-            v.text("mark", "• Edited", text_st(mut v, 11.0, false, HP_GOLD))
+            v.text("mark", "Edited", text_st(mut v, 11.0, false, HP_MUTED))
         }
     }
+}
+
+/// What the ••• button opens, under it.
+priv fn tools_menu(mut v: ui.View<Msg>) {
+    let window = ui.Size { w: v.width(), h: v.height() }
+    let lines = [
+        MenuLine { label: "New profile", msg: Msg.Reset }
+        MenuLine { label: "Save as…", msg: Msg.SaveAs }
+        MenuLine { label: "Help", msg: Msg.ShowHelp }
+    ]
+    popup_menu(mut v, "tools_menu", window.w - 370.0, TOOLBAR_H - 6.0, window, 180.0, lines, Msg.ToolsMenu { open: false })
+}
+
+/// Help for the tab that is showing: a title and its lines.
+priv fn help_for(e: Editor) -> (str, Vec<str>) {
+    if e.mould.tab { return ("How to cast", casting_steps(e.profile.mould.kind)) }
+    if e.view.tab {
+        return ("3D Preview", [
+            "Drag the model to turn it.",
+            "Once you stop editing, it shows exactly what is exported, up to 1.5 million triangles.",
+        ])
+    }
+    ("Drawing a profile", [
+        "The curve is half of the outline. x is the radius, and the dashed line is the centre it spins around.",
+        "Drag points to move them. Select one to drag its handles.",
+        "Right-click empty space to add a point, or the curve to insert one.",
+        "Right-click a point to make it smooth, make it a corner, or delete it.",
+        "Points near the centre line snap to it. Ends away from it are closed with flat discs.",
+        "Hold Shift while dragging a slider for fine changes, or click its number to type one.",
+    ])
 }

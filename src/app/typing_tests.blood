@@ -97,7 +97,7 @@ test "doing something else applies the typed value first" {
 test "clicking a value opens a focused box; typing and Enter apply it" {
     let s = fx_editor()
     let w = scene_for(s)
-    let row = side_id().child("swirl_body").child("l_twist")
+    let row = side_id().child("swirl").child("body").child("twist")
     press(mut w, mut s, row.child("edit"))
     assert s.editing is .Some(t) && t.field == .Num { num: .Twist }
     redraw(mut w, s)

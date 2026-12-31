@@ -120,6 +120,17 @@ pub fn list_files(dir: str) -> Vec<str> needs { Files } {
     }
 }
 
+/// Why a folder can't be read. A missing one is just empty.
+pub fn folder_error(dir: str) -> Option<FileError> needs { Files } {
+    let few = Vec.filled(16, 0u8)
+    let rc = Files.list(std.bytes.of_str(dir), mut few.view_of_mut())
+    if rc == -ERANGE { return .None }
+    match FileError.of(rc) {
+        Option.Some(FileError.Missing) => .None
+        other => other
+    }
+}
+
 pub fn file_exists(path: str) -> bool needs { Files } { Files.size(std.bytes.of_str(path)) >= 0 }
 
 /// The user's Documents folder.
