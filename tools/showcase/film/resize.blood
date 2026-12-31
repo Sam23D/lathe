@@ -1,0 +1,20 @@
+/// The planter gets taller, then wider, then oval, with its real size beside it.
+namespace bloodshot.lathe_showcase
+
+/// Steps for each change, as in make-assets.py.
+priv const RESIZE: u64 = 24
+
+priv fn load_resize(mut a: Assets) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.length_ms = 3600
+    add_series(mut a, "resize", 3 * RESIZE)?
+    a.lines = load_lines("${a.dir}/resize.txt")?
+}
+
+priv fn draw_resize(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    studio(r, mut stage.scene3d, bloodshot.v3(0.0, 2.6, 3.9), bloodshot.v3(0.0, 0.42, 0.0), 0.5, 0.62)
+    let k = chain(t, 400, RESIZE, 3, 1000)
+    stage.scene3d.instance(r.parts[k], turned(-0.2 + 0.12 * bloodshot.secs(t)), plastic(TERRACOTTA))
+    let ink = ui.Color { a: bloodshot.ramp(t, bloodshot.ms(100), bloodshot.ms(300)), ..hex(GOLD) }
+    bloodshot.draw_text(mut v, mut stage, "size", r.lines[k], bloodshot.TextSpec { x: 58.0, y: 440.0, size_pt: 24.0, face: ui.FACE_SEMIBOLD, ink })
+    caption(mut v, mut stage, t, "Resize", "In proportion, or only its", "width, depth or height.")
+}

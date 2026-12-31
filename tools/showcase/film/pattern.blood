@@ -1,0 +1,16 @@
+/// Four patterns rise from the vase, one after another.
+namespace bloodshot.lathe_showcase
+
+/// Steps for each pattern, as in make-assets.py.
+priv const PATTERN: u64 = 12
+
+priv fn load_pattern(mut a: Assets) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.length_ms = 4200
+    for kind in ["pattern_diamonds", "pattern_hexagons", "pattern_bricks", "pattern_scales"] { add_series(mut a, kind, PATTERN)? }
+}
+
+priv fn draw_pattern(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.5, 4.0), bloodshot.v3(0.0, 0.48, 0.0), 0.44, 0.62)
+    stage.scene3d.instance(r.parts[chain(t, 200, PATTERN, 4, 1000)], turned(4.09 + 0.22 * bloodshot.secs(t)), plastic(GREEN))
+    caption(mut v, mut stage, t, "Pattern", "Diamonds, hexagons, bricks", "or scales, raised or sunken.")
+}

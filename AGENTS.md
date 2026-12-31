@@ -70,9 +70,14 @@ that publishes nothing, use **Run workflow** on the Actions page, or `tools/make
 `README.md` is the short introduction; every setting and its range belongs in `docs/guide.md`.
 
 `tools/showcase/make-video` remakes the video from the real app, with
-[Bloodshot](https://github.com/anomalyco/bloodshot). `make-assets.py` exports the STLs and pictures
-it shows, and `lathe_showcase.blood` is the film. Lathe's own build leaves that file out (`unloaded`
-in `package.blood`).
+[Bloodshot](https://github.com/anomalyco/bloodshot). It keeps every finished shot in `dist/showcase`
+and renders only those whose code, parts or pictures changed; `list` says which, `all` redoes them.
+
+- `make-assets.py` exports the parts and takes the window pictures.
+- `film/<shot>.blood` is one shot, and `film/look.blood` what they share. Changing that renders them all.
+- A new shot needs its file, a line in `SHOTS` in `make-video`, and two in `film/main.blood`.
+
+Lathe's own build leaves these files out (`unloaded` in `package.blood`).
 
 ## Screens
 

@@ -1,0 +1,47 @@
+/// The app's Profile tab: three points are dragged into a vase.
+namespace bloodshot.lathe_showcase
+
+/// Pictures, as in make-assets.py.
+priv const DRAG: u64 = 36
+
+priv fn load_draw(mut a: Assets) {
+    a.length_ms = 4200
+    a.flat = true
+    add_pictures(mut a, "drag", DRAG)
+}
+
+/// A point of the Profile tab (mm) on the canvas.
+priv fn on_grid(x: f32, y: f32) -> (f32, f32) { (WIN.x + (364.0 + 4.5 * x) * PT, WIN.y + (660.0 - 4.5 * y) * PT) }
+
+/// The app's Profile tab, with three points being dragged one after another.
+priv fn draw_draw(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    caption(mut v, mut stage, t, "Draw it", "Drag a curve. That's half", "of the shape, in millimetres.")
+    // Each drag: its 12 pictures over 800 ms, a second apart.
+    let each = DRAG / 3
+    let starts: Vec<u64> = [700, 1800, 2900]
+    let from: Vec<(f32, f32)> = [(28.0, 38.0), (28.0, 78.0), (28.0, 100.0)]
+    let to: Vec<(f32, f32)> = [(34.0, 38.0), (16.0, 78.0), (22.0, 100.0)]
+    let frame: u64 = 0
+    let (x, y) = on_grid(50.0, 20.0)
+    let down: f32 = 0.0
+    for k in 0..3u64 {
+        let start = bloodshot.ms(starts[k])
+        let u = bloodshot.ramp(t, start, bloodshot.ms(800))
+        if t >= start { frame = k * each + (u * (each - 1).to_f32() + 0.5).to_u64() }
+        // The hand follows the picture on show, and travels between drags.
+        let i = (u * (each - 1).to_f32() + 0.5).floor() / (each - 1).to_f32()
+        let e = i * i * i * (i * (6.0 * i - 15.0) + 10.0)
+        let (fx, fy) = on_grid(from[k].0, from[k].1)
+        let (tx, ty) = on_grid(to[k].0, to[k].1)
+        let near = glide(t, starts[k] - 300, 280)
+        x = x + (fx - x) * near
+        y = y + (fy - y) * near
+        if t >= start {
+            x = fx + (tx - fx) * e
+            y = fy + (ty - fy) * e
+        }
+        if u > 0.0 && u < 1.0 { down = 1.0 }
+    }
+    stage.image((1 + frame).to_u32(), WIN, 1.0)
+    pointer(mut v, x, y, down, 0.0)
+}

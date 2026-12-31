@@ -1,0 +1,16 @@
+/// Three weaves rise from the vase, one after another.
+namespace bloodshot.lathe_showcase
+
+/// Steps for each weave, as in make-assets.py.
+priv const WEAVE: u64 = 12
+
+priv fn load_weave(mut a: Assets) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.length_ms = 3400
+    for kind in ["weave_basket", "weave_cloth", "weave_diagonal"] { add_series(mut a, kind, WEAVE)? }
+}
+
+priv fn draw_weave(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.5, 3.7), bloodshot.v3(0.0, 0.48, 0.0), 0.44, 0.62)
+    stage.scene3d.instance(r.parts[chain(t, 200, WEAVE, 3, 1050)], turned(0.22 * bloodshot.secs(t)), plastic(GOLD))
+    caption(mut v, mut stage, t, "Weave", "Basket, cloth or a lattice,", "strips over and under.")
+}

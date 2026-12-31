@@ -3,7 +3,8 @@
 
     tools/showcase/make-assets.py OUT_DIR
 
-Needs ./lathe built. The app window opens briefly for every picture.
+make-video runs this with LATHE naming the app to use; otherwise that is ./lathe.
+The app window opens briefly for every picture.
 """
 import json
 import math
@@ -16,13 +17,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-LATHE = ROOT + '/lathe'
+LATHE = os.environ.get('LATHE', ROOT + '/lathe')
 OUT = os.path.abspath(sys.argv[1])
 ONLY = sys.argv[2:]  # any of 'parts', 'mould', 'window', 'home' and 'cli'; everything when empty
 
-# Steps in each animated part; the film (lathe_showcase.blood) counts on these.
+# Steps in each animated part; the shots in film/ count on these.
 HOLLOW, SWIRL, DRAIN = 36, 54, 30
-RIM, SWAY, PATTERN = 24, 24, 12  # for each kind of rim, sway and pattern
+RIM, SWAY, PATTERN, WEAVE = 24, 24, 12, 12  # for each kind of rim, sway, pattern and weave
+RESIZE = 24  # for each of taller, wider and oval
 DRAG, TURN = 36, 24
 SEARCH = 'vase'
 
@@ -77,6 +79,11 @@ def parts():
             most = 2.0 if shape == 'Scales' else 1.2
             p = dict(enabled=True, shape=shape, cells=16, samples=14, depth_mm=max(most * ease(i / (PATTERN - 1)), 0.01), **more)
             jobs.append((f'pattern_{shape.lower()}_{i:02}', dict(vase, pattern=p, hollow=thin)))
+    for style, ratio in (('Basket', 0.4), ('Cloth', 1.0), ('Diagonal', 1.0)):
+        for i in range(WEAVE):
+            p = dict(example('vase-basket')['pattern'], weave=style, ratio=ratio, depth_mm=max(2.0 * ease(i / (WEAVE - 1)), 0.01))
+            jobs.append((f'weave_{style.lower()}_{i:02}', dict(vase, pattern=p, hollow=thin)))
+    jobs += resize()
     pot = example('planter')
     for i in range(DRAIN):
         d = dict(pot['drainage'], diameter_mm=mix(1.0, 8.0, ease(i / (DRAIN - 1))), ring=0.6)
@@ -85,6 +92,21 @@ def parts():
         for name, said in pool.map(export, jobs):
             if name.endswith('_00') or '_' not in name:
                 print(name, said)
+
+
+def resize():
+    """A small round planter grows taller, then wider, then becomes the oval example."""
+    oval = example('planter-oval')
+    wide, tall = 2 * max(a['x'] for a in oval['anchors']), max(a['y'] for a in oval['anchors'])
+    jobs, sizes = [], []
+    for i in range(3 * RESIZE):
+        up, out, flat = (ease(min(max((i - k * RESIZE) / (RESIZE - 1), 0), 1)) for k in range(3))
+        w, h, ratio = mix(0.7, 1, out), mix(0.7, 1, up), mix(1, oval['depth_ratio'], flat)
+        anchors = [{k: v * (w if 'x' in k else h) if isinstance(v, (int, float)) and not isinstance(v, bool) else v for k, v in a.items()} for a in oval['anchors']]
+        jobs.append((f'resize_{i:02}', dict(oval, anchors=anchors, depth_ratio=ratio)))
+        sizes.append(f'{wide * w:.0f} × {wide * w * ratio:.0f} × {tall * h:.0f} mm')
+    open(f'{OUT}/parts/resize.txt', 'w').write('\n'.join(sizes) + '\n')
+    return jobs
 
 
 def mould():
@@ -98,17 +120,25 @@ def mould():
     subprocess.run([LATHE, 'export', src, '-o', d + '/part.stl'], check=True)
 
 
+def shoot(png, folder, env):
+    """One window picture. A failed one must not leave an older picture in its place."""
+    if os.path.exists(png):
+        os.remove(png)
+    subprocess.run([LATHE, '--dir', folder], env={**os.environ, 'LATHE_SHOT': png, **env}, capture_output=True, timeout=60)
+    if not os.path.exists(png):
+        sys.exit(f'no picture for {os.path.basename(png)}: is the screen on and unlocked?')
+    subprocess.run(['sips', '-Z', '1240', png], capture_output=True, check=True)
+
+
 def picture(name, profile, **env):
     d = f'{OUT}/app/{name}'
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d + '/profiles')
     json.dump(profile, open(f"{d}/profiles/{profile['name']}.json", 'w'))
     json.dump(dict(version=1, exports=[], seeded=True), open(d + '/library.json', 'w'))
-    png = f'{OUT}/window/{name}.png'
-    e = dict(os.environ, LATHE_SHOT=png, LATHE_OPEN='1', LATHE_SHOT_DELAY_MS='700')
+    e = dict(LATHE_OPEN='1', LATHE_SHOT_DELAY_MS='700')
     e.update({'LATHE_' + k: v for k, v in env.items()})
-    subprocess.run([LATHE, '--dir', d], env=e, capture_output=True, timeout=60)
-    subprocess.run(['sips', '-Z', '1240', png], capture_output=True, check=True)
+    shoot(f'{OUT}/window/{name}.png', d, e)
 
 
 def shape(drags):
@@ -144,8 +174,8 @@ def home():
     os.makedirs(f'{OUT}/app/Documents/prints')
     now, hour, thin = time.time(), 3600, dict(enabled=True, rim='Rounded')
     shown = [('Scaled vase', example('vase-scales'), 0.1), ('Planter', example('planter'), 3), ('Ruffled bowl', example('bowl-wavy'), 26),
-             ('Swaying vase', example('vase-sway'), 49), ('Fluted vase', example('vase-flutes', hollow=thin), 73), ('Highball glass', example('highball'), 121),
-             ('Brick vase', example('vase-bricks'), 480), ('Diamond vase', example('vase-diamonds', hollow=thin), 720)]
+             ('Swaying vase', example('vase-sway'), 49), ('Fluted vase', example('vase-flutes', hollow=thin), 73), ('Oval planter', example('planter-oval'), 121),
+             ('Basket vase', example('vase-basket'), 146), ('Diamond vase', example('vase-diamonds', hollow=thin), 150)]
     exports = []
     for name, profile, hours in shown:
         profile['name'] = name
@@ -158,12 +188,10 @@ def home():
             exports.append(dict(path=stl, profile_file=name, name=name, at=int(now - hours * hour), triangles=int(re.search(r'(\d+) triangles', said)[1]), bytes=os.path.getsize(stl), settings=profile))
     json.dump(dict(version=1, exports=exports, seeded=True), open(d + '/library.json', 'w'))
     for i in range(len(SEARCH) + 1):
-        png = f'{OUT}/window/home_{i:02}.png'
-        e = dict(os.environ, HOME=OUT + '/app', LATHE_SHOT=png, LATHE_SHOT_DELAY_MS='2500')
+        e = dict(HOME=OUT + '/app', LATHE_SHOT_DELAY_MS='2500')
         if i:
             e.update(LATHE_ACTION='search', LATHE_SEARCH=SEARCH[:i])
-        subprocess.run([LATHE, '--dir', d], env=e, capture_output=True, timeout=60)
-        subprocess.run(['sips', '-Z', '1240', png], capture_output=True, check=True)
+        shoot(f'{OUT}/window/home_{i:02}.png', d, e)
 
 
 def cli():

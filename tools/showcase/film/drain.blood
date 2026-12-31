@@ -1,0 +1,21 @@
+/// A planter tips back and its drainage holes open.
+namespace bloodshot.lathe_showcase
+
+/// Steps, as in make-assets.py.
+priv const DRAIN: u64 = 30
+
+priv fn load_drain(mut a: Assets) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.length_ms = 3200
+    add_series(mut a, "drain", DRAIN)?
+}
+
+priv fn draw_drain(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.5, 4.6), bloodshot.v3(0.0, 0.62, 0.0), 0.5, 0.58)
+    // Tip the planter back about its middle, until its base faces us.
+    let tip = glide(t, 500, 1000)
+    let middle = bloodshot.v3(0.0, 0.47, 0.0)
+    let pose = turned(0.3 + 0.3 * bloodshot.secs(t)).rotated_about(bloodshot.v3(1.0, 0.0, 0.0), -1.25 * tip)
+    let origin = middle.sub(pose.vector(middle)).add(bloodshot.v3(0.0, 0.22 * tip, 0.0))
+    stage.scene3d.instance(r.parts[step(t, 1300, DRAIN)], bloodshot.Transform3D { origin, ..pose }, plastic(TERRACOTTA))
+    caption(mut v, mut stage, t, "Drain", "Holes through the floor,", "kept clear of the walls.")
+}

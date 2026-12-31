@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/Sam23D/lathe@main/docs/showcase.mp4"><img src="docs/showcase.webp" alt="Lathe's features in turn: draw, spin, hollow, shape the rim, sway, swirl, pattern, drain, cast, collect and export, then the command line" width="800"></a>
+  <a href="https://cdn.jsdelivr.net/gh/Sam23D/lathe@main/docs/showcase.mp4"><img src="docs/showcase.webp" alt="Lathe's features in turn: draw, spin, hollow, resize, shape the rim, sway, swirl, pattern, weave, drain, cast, collect and export, then the command line" width="800"></a>
 </p>
 
 ## Features

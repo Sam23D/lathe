@@ -1,0 +1,36 @@
+/// Lathe from a terminal.
+namespace bloodshot.lathe_showcase
+
+priv fn load_cli(mut a: Assets) needs { std.sys.Fs } fails { bloodshot.Error } {
+    a.length_ms = 6200
+    a.flat = true
+    // Commands (starting with "$ "), each followed by what it printed.
+    a.lines = load_lines("${a.dir}/cli.txt")?
+    // The first letter of each command and each answer appear at once.
+    a.cuts = [10, 54, 74, 117]
+}
+
+/// A part and a mould from a terminal, each command typed and then answered.
+priv fn draw_cli(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    caption(mut v, mut stage, t, "Command line", "Parts and moulds, from", "a terminal or a script.")
+    let lines: Vec<bloodshot.TerminalLine> = []
+    let at = 300u64
+    let idle = at
+    let answered = true
+    for line in r.lines {
+        if line.starts_with("$ ") {
+            if lines.len() > 0 { at += 2100 }
+            if t < bloodshot.ms(at) { break }
+            lines.push(bloodshot.TerminalLine.cmd(line[2..line.len()].clone(), bloodshot.ramp(t, bloodshot.ms(at), bloodshot.ms(1200))))
+            idle = at + 1200
+            answered = false
+        } else if t >= bloodshot.ms(at + 1500) {
+            lines.push(bloodshot.TerminalLine.out(line, hex(GOLD)))
+            answered = true
+        }
+    }
+    if answered { lines.push(bloodshot.TerminalLine.cmd("", 1.0)) }
+    let _ = bloodshot.draw_terminal(mut v, mut stage, "term", lines, bloodshot.TerminalSpec {
+        rect: ui.Rect { x: 440.0, y: 160.0, w: 784.0, h: 400.0 }, header_path: "lathe", t_ns: t, idle_since_ns: bloodshot.ms(idle), font_pt: 21.0
+    })
+}

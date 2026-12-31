@@ -1,0 +1,16 @@
+/// The vase bends into an S, then winds into a corkscrew.
+namespace bloodshot.lathe_showcase
+
+/// Steps for each kind of sway, as in make-assets.py.
+priv const SWAY: u64 = 24
+
+priv fn load_sway(mut a: Assets) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.length_ms = 3000
+    for kind in ["sway_wave", "sway_corkscrew"] { add_series(mut a, kind, SWAY)? }
+}
+
+priv fn draw_sway(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.7, 4.1), bloodshot.v3(0.0, 0.48, 0.0), 0.44, 0.6)
+    stage.scene3d.instance(r.parts[chain(t, 300, SWAY, 2, 1350)], turned(-0.03 + 0.22 * bloodshot.secs(t)), plastic(GOLD))
+    caption(mut v, mut stage, t, "Sway", "Lean it, bend it, or wind", "it like a corkscrew.")
+}

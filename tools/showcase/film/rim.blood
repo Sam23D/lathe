@@ -1,0 +1,16 @@
+/// Waves rise on a bowl's rim: soft ones, then pointed ones.
+namespace bloodshot.lathe_showcase
+
+/// Steps for each kind of rim, as in make-assets.py.
+priv const RIM: u64 = 24
+
+priv fn load_rim(mut a: Assets) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.length_ms = 3000
+    for kind in ["rim_soft", "rim_pointed"] { add_series(mut a, kind, RIM)? }
+}
+
+priv fn draw_rim(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    studio(r, mut stage.scene3d, bloodshot.v3(0.0, 2.0, 3.4), bloodshot.v3(0.0, 0.26, 0.0), 0.44, 0.62)
+    stage.scene3d.instance(r.parts[chain(t, 300, RIM, 2, 1350)], turned(2.11 + 0.22 * bloodshot.secs(t)), plastic(GREEN))
+    caption(mut v, mut stage, t, "Shape the rim", "Soft, scalloped or", "pointed waves.")
+}

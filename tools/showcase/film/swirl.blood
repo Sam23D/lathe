@@ -1,0 +1,16 @@
+/// Flutes deepen and twist up the vase.
+namespace bloodshot.lathe_showcase
+
+/// Steps, as in make-assets.py.
+priv const SWIRL: u64 = 54
+
+priv fn load_swirl(mut a: Assets) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.length_ms = 3000
+    add_series(mut a, "swirl", SWIRL)?
+}
+
+priv fn draw_swirl(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    studio(r, mut stage.scene3d, bloodshot.v3(0.0, 1.9, 4.0), bloodshot.v3(0.0, 0.48, 0.0), 0.44, 0.6)
+    stage.scene3d.instance(r.parts[step(t, 400, SWIRL)], turned(3.43 + 0.22 * bloodshot.secs(t)), plastic(CORAL))
+    caption(mut v, mut stage, t, "Swirl", "Flutes, facets or creases", "that twist as they climb.")
+}

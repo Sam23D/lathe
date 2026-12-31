@@ -1,0 +1,16 @@
+/// The solid vase thins to a 2 mm wall.
+namespace bloodshot.lathe_showcase
+
+/// Steps, as in make-assets.py.
+priv const HOLLOW: u64 = 36
+
+priv fn load_hollow(mut a: Assets) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.length_ms = 2600
+    add_series(mut a, "hollow", HOLLOW)?
+}
+
+priv fn draw_hollow(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    studio(r, mut stage.scene3d, bloodshot.v3(0.0, 3.0, 3.1), bloodshot.v3(0.0, 0.52, 0.0), 0.44, 0.62)
+    stage.scene3d.instance(r.parts[step(t, 500, HOLLOW)], turned(1.54 + 0.22 * bloodshot.secs(t)), plastic(GOLD))
+    caption(mut v, mut stage, t, "Hollow", "Set the wall and floor.", "The inside draws itself.")
+}

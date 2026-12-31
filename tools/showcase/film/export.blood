@@ -1,0 +1,24 @@
+/// The app's 3D tab turns, then Export STL is clicked.
+namespace bloodshot.lathe_showcase
+
+/// Pictures, as in make-assets.py.
+priv const TURN: u64 = 24
+
+priv fn load_export(mut a: Assets) {
+    a.length_ms = 3200
+    a.flat = true
+    add_pictures(mut a, "turn", TURN)
+}
+
+/// The app's 3D tab turning, then a click on Export STL.
+priv fn draw_export(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    caption(mut v, mut stage, t, "Export", "What you see is the exact", "mesh in your STL file.")
+    let k = std.num.min(step(t, 100, TURN * 2) / 2, TURN - 1)
+    stage.image((1 + k).to_u32(), WIN, 1.0)
+    let go = glide(t, 1300, 900)
+    let (x0, y0) = (WIN.x + 480.0 * PT, WIN.y + 470.0 * PT)
+    let (x1, y1) = (WIN.x + 993.0 * PT, WIN.y + 30.0 * PT)
+    let click = 2400
+    let down = if t >= bloodshot.ms(click) && t < bloodshot.ms(click + 140) { 1.0 } else { 0.0 }
+    pointer(mut v, x0 + (x1 - x0) * go, y0 + (y1 - y0) * go, down, bloodshot.ramp(t, bloodshot.ms(click), bloodshot.ms(500)))
+}

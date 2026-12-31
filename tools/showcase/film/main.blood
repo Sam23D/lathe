@@ -1,0 +1,61 @@
+/// Lathe showcase: the real app and its real exports, one shot at a time.
+/// LATHE_SHOT_NAME picks the shot and LATHE_SHOT_ASSETS its folder; see make-video.
+namespace bloodshot.lathe_showcase
+
+// This file only picks the shot. A change here doesn't re-render anything: what affects the picture
+// belongs in the shot's own file or in look.blood.
+
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        v.stack("root", page(r, mut v)) { mut v =>
+            match r.shot {
+                "draw" => draw_draw(mut v, mut stage, t)
+                "spin" => draw_spin(r, mut v, mut stage, t)
+                "hollow" => draw_hollow(r, mut v, mut stage, t)
+                "resize" => draw_resize(r, mut v, mut stage, t)
+                "rim" => draw_rim(r, mut v, mut stage, t)
+                "sway" => draw_sway(r, mut v, mut stage, t)
+                "swirl" => draw_swirl(r, mut v, mut stage, t)
+                "pattern" => draw_pattern(r, mut v, mut stage, t)
+                "weave" => draw_weave(r, mut v, mut stage, t)
+                "drain" => draw_drain(r, mut v, mut stage, t)
+                "cast" => draw_cast(r, mut v, mut stage, t)
+                "collect" => draw_collect(mut v, mut stage, t)
+                "export" => draw_export(mut v, mut stage, t)
+                "cli" => draw_cli(r, mut v, mut stage, t)
+                _ => {}
+            }
+        }
+    }
+}
+
+priv fn film(shot: str, dir: str) -> bloodshot.Scene<Rig> needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    let a = Assets { dir: dir.clone() }
+    match shot {
+        "draw" => load_draw(mut a)
+        "spin" => load_spin(mut a)?
+        "hollow" => load_hollow(mut a)?
+        "resize" => load_resize(mut a)?
+        "rim" => load_rim(mut a)?
+        "sway" => load_sway(mut a)?
+        "swirl" => load_swirl(mut a)?
+        "pattern" => load_pattern(mut a)?
+        "weave" => load_weave(mut a)?
+        "drain" => load_drain(mut a)?
+        "cast" => load_cast(mut a)?
+        "collect" => load_collect(mut a)
+        "export" => load_export(mut a)
+        "cli" => load_cli(mut a)?
+        _ => fail bloodshot.err(.Io, "no shot called $shot")
+    }
+    scene_of(shot, move a)?
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let shot = std.sys.Env.var("LATHE_SHOT_NAME") ?? ""
+        let dir = std.sys.Env.var("LATHE_SHOT_ASSETS") ?? ""
+        try { bloodshot.run_cli(film(shot, dir)?) } catch { e => { std.sys.Stdio.eprintln("lathe_showcase: ${e.detail}"); 1u8 } }
+    }
+}

@@ -1,48 +1,172 @@
-#!/bin/bash
-# Makes docs/showcase.mp4 and docs/showcase.webp from the real app. Takes about 40 minutes; keep the
-# screen on and unlocked for the first few, while it takes pictures of the app.
-#
-#   tools/showcase/make-video            everything
-#   tools/showcase/make-video encode     only docs/, from the last render
-#
-# Needs ./lathe built, FFmpeg with libx264 and libwebp, and an Apple silicon Mac.
-# Works in dist/showcase, where it also keeps its own copy of Bloodshot.
-set -euo pipefail
-cd "$(dirname "$0")/../.."
-root=$PWD
-work=$root/dist/showcase
-studio=$work/bloodshot
-commit=6bcf82bef874c5ba06282448692fadef6f2ed540
-export BLOOD_CC=${BLOOD_CC:-$root/tools/clang}
+#!/usr/bin/python3
+"""Makes docs/showcase.mp4 and docs/showcase.webp from the real app, rendering only what changed.
 
-if [ "${1:-all}" != encode ]; then
-    mkdir -p "$work"
-    tools/showcase/make-assets.py "$work/assets"
-    if [ ! -d "$studio" ]; then
+    tools/showcase/make-video          render the shots that changed, then join them all
+    tools/showcase/make-video list     only say which shots those are
+    tools/showcase/make-video all      render every shot again
+
+Every run builds the app, exports the parts and takes the window pictures again: a few minutes, with
+the screen on and unlocked. A shot is then rendered if anything it is made from differs from last
+time: its file in film/, look.blood, its parts and pictures, Bloodshot, or this Mac's chip. A 3D shot
+takes about five minutes, the others seconds.
+
+Needs FFmpeg with libx264 and libwebp, and an Apple silicon Mac. Works in dist/showcase, which also
+holds the finished shots and a copy of Bloodshot. Deleting it only costs the time to render again.
+"""
+import glob
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+WORK = ROOT + '/dist/showcase'
+ASSETS, SHOTS_DIR, STUDIO = WORK + '/assets', WORK + '/shots', WORK + '/bloodshot'
+LATHE, MASTER, FILM = WORK + '/lathe', WORK + '/master.mp4', STUDIO + '/target/lathe_showcase'
+PATCH = HERE + '/bloodshot-macos14-sdk.patch'
+COMMIT = '6bcf82bef874c5ba06282448692fadef6f2ed540'
+FLAGS = ['--preset', 'print']
+
+# The film in order: each shot's file in film/, and the assets it gets. It can't read any others, so
+# none can be missing here.
+SHOTS = [
+    ('draw', ['window/drag_*.png']),
+    ('spin', ['parts/solid.stl']),
+    ('hollow', ['parts/hollow_*.stl']),
+    ('resize', ['parts/resize_*.stl', 'parts/resize.txt']),
+    ('rim', ['parts/rim_*.stl']),
+    ('sway', ['parts/sway_*.stl']),
+    ('swirl', ['parts/swirl_*.stl']),
+    ('pattern', ['parts/pattern_*.stl']),
+    ('weave', ['parts/weave_*.stl']),
+    ('drain', ['parts/drain_*.stl']),
+    ('cast', ['mould/*.stl']),
+    ('collect', ['window/home_*.png']),
+    ('export', ['window/turn_*.png']),
+    ('cli', ['cli.txt']),
+]
+
+
+def run(*args, **k):
+    subprocess.run(args, check=True, **k)
+
+
+def said(*args):
+    return subprocess.run(args, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def check_shots_are_separate():
+    """A shot that used another one's code would not be rendered again when that changes."""
+    code = {n: open(f'{HERE}/film/{n}.blood').read() for n, _ in SHOTS}
+    for name, text in code.items():
+        for made in re.findall(r'^(?:pub |priv )?(?:fn|const|struct|enum) (\w+)', text, re.M):
+            for other in code:
+                if other != name and re.search(rf'\b{made}\b', code[other]):
+                    sys.exit(f'{other}.blood uses {made} from {name}.blood: move it to look.blood')
+
+
+def gather(name, patterns):
+    """Links a shot's assets into a folder of its own. Returns that and what identifies the shot.
+
+    Hard links, because Blood builds no project that has symbolic ones in it."""
+    folder = f'{WORK}/inputs/{name}'
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    key = hashlib.sha256('\n'.join([COMMIT, *FLAGS, said('sysctl', '-n', 'machdep.cpu.brand_string')]).encode())
+    files = [PATCH, HERE + '/film/look.blood', f'{HERE}/film/{name}.blood']
+    for pattern in patterns:
+        found = sorted(glob.glob(f'{ASSETS}/{pattern}'))
+        if not found:
+            sys.exit(f'{name}: nothing matches {pattern}')
+        files += found
+        for f in found:
+            os.link(f, f'{folder}/{os.path.basename(f)}')
+    for f in files:
+        data = open(f, 'rb').read()
+        key.update(f'{os.path.basename(f)} {len(data)}\n'.encode())
+        key.update(data)
+    return folder, key.hexdigest()
+
+
+def build_film():
+    if not os.path.isdir(STUDIO):
         # Built up under another name, so a failed download is not mistaken for a finished one.
-        rm -rf "$studio.new"
-        git init -q "$studio.new"
-        git -C "$studio.new" fetch -q --depth 1 https://github.com/anomalyco/bloodshot "$commit"
-        git -C "$studio.new" checkout -q FETCH_HEAD
+        new = STUDIO + '.new'
+        shutil.rmtree(new, ignore_errors=True)
+        run('git', 'init', '-q', new)
+        run('git', '-C', new, 'fetch', '-q', '--depth', '1', 'https://github.com/anomalyco/bloodshot', COMMIT)
+        run('git', '-C', new, 'checkout', '-q', 'FETCH_HEAD')
         # Bloodshot expects the macOS 15 SDK; this lets it build with 14 and Clang 19 too.
-        git -C "$studio.new" apply "$root/tools/showcase/bloodshot-macos14-sdk.patch"
-        mv "$studio.new" "$studio"
-    fi
-    cp tools/showcase/lathe_showcase.blood "$studio/src/examples/flagship/"
-    (
-        cd "$studio"
-        ./scripts/bloodshot setup
-        ./scripts/bloodshot build lathe_showcase
-        LATHE_SHOWCASE=$work/assets BLOODSHOT_DENOISE=oidn \
-            ./target/lathe_showcase --render "$work/master.mp4" --preset print
-    )
-fi
+        run('git', '-C', new, 'apply', PATCH)
+        os.rename(new, STUDIO)
+    if said('git', '-C', STUDIO, 'rev-parse', 'HEAD') != COMMIT:
+        sys.exit(f'{STUDIO} is another version of Bloodshot: delete it and run this again')
+    film = STUDIO + '/src/examples/flagship/lathe_showcase'
+    shutil.rmtree(film, ignore_errors=True)
+    shutil.copytree(HERE + '/film', film)
+    run('./scripts/bloodshot', 'setup', cwd=STUDIO)
+    run('./scripts/bloodshot', 'build', 'lathe_showcase', cwd=STUDIO)
 
-mkdir -p docs
-# The README links to this through jsDelivr, because GitHub only offers repo videos as downloads.
-ffmpeg -v error -y -i "$work/master.mp4" -an -c:v libx264 -preset veryslow -crf 22 \
-    -pix_fmt yuv420p -movflags +faststart docs/showcase.mp4
-# GitHub plays no video inside a README, so that shows an animated picture instead.
-ffmpeg -v error -y -i "$work/master.mp4" -an -vf "fps=15,scale=960:-2:flags=lanczos" \
-    -c:v libwebp_anim -quality 88 -compression_level 4 -loop 0 docs/showcase.webp
-ls -l docs/showcase.*
+
+def render(name, folder, key):
+    # Under another name until it is finished, so a shot that was cut short is not mistaken for one.
+    part = f'{SHOTS_DIR}/{name}.part.mp4'
+    env = dict(os.environ, LATHE_SHOT_NAME=name, LATHE_SHOT_ASSETS=folder, BLOODSHOT_DENOISE='oidn')
+    run(FILM, '--render', part, *FLAGS, env=env, cwd=STUDIO)
+    os.replace(part, f'{SHOTS_DIR}/{name}.mp4')
+    open(f'{SHOTS_DIR}/{name}.key', 'w').write(key)
+
+
+def frames(file):
+    return int(said('ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file))
+
+
+def join():
+    names = [n for n, _ in SHOTS]
+    open(SHOTS_DIR + '/order.txt', 'w').write(''.join(f"file '{n}.mp4'\n" for n in names))
+    run('ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-i', SHOTS_DIR + '/order.txt', '-c', 'copy', MASTER)
+    if frames(MASTER) != sum(frames(f'{SHOTS_DIR}/{n}.mp4') for n in names):
+        sys.exit('frames were lost while joining the shots')
+    # Compressed once, as a whole, so every shot looks the same however old it is. The README links
+    # to this through jsDelivr, because GitHub only offers repo videos as downloads.
+    run('ffmpeg', '-v', 'error', '-y', '-i', MASTER, '-an', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '22',
+        '-pix_fmt', 'yuv420p', '-movflags', '+faststart', ROOT + '/docs/showcase.mp4')
+    # GitHub plays no video inside a README, so that shows an animated picture instead.
+    run('ffmpeg', '-v', 'error', '-y', '-i', MASTER, '-an', '-vf', 'fps=15,scale=960:-2:flags=lanczos',
+        '-c:v', 'libwebp_anim', '-quality', '88', '-compression_level', '4', '-loop', '0', ROOT + '/docs/showcase.webp')
+    for f in ('mp4', 'webp'):
+        print(f'docs/showcase.{f}: {os.path.getsize(f"{ROOT}/docs/showcase.{f}") / 1e6:.1f} MB')
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else 'changed'
+    if mode not in ('changed', 'list', 'all'):
+        sys.exit(__doc__)
+    sys.stdout.reconfigure(line_buffering=True)
+    os.environ.setdefault('BLOOD_CC', ROOT + '/tools/clang')
+    os.makedirs(SHOTS_DIR, exist_ok=True)
+    check_shots_are_separate()
+    run(shutil.which('blood') or os.path.expanduser('~/.blood/bin/blood'), 'build', '-o', LATHE, cwd=ROOT)
+    run(HERE + '/make-assets.py', ASSETS, env=dict(os.environ, LATHE=LATHE))
+    todo = []
+    for name, patterns in SHOTS:
+        folder, key = gather(name, patterns)
+        clip, was = f'{SHOTS_DIR}/{name}.mp4', f'{SHOTS_DIR}/{name}.key'
+        same = os.path.exists(clip) and os.path.exists(was) and open(was).read() == key
+        print(f'{name:8}', 'unchanged' if same else 'changed' if os.path.exists(clip) else 'new')
+        if not same or mode == 'all':
+            todo.append((name, folder, key))
+    if mode == 'list':
+        return
+    if todo:
+        build_film()
+    for i, shot in enumerate(todo):
+        print(f'rendering {shot[0]} ({i + 1} of {len(todo)})')
+        render(*shot)
+    join()
+
+
+main()

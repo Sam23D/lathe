@@ -1,0 +1,186 @@
+/// What every shot shares: the canvas, colours, studio, captions and loading. A change here
+/// re-renders all of them, so keep what only one shot needs in that shot's file.
+/// One unit is 100 mm.
+namespace bloodshot.lathe_showcase
+
+priv const W: f32 = 1280.0
+priv const H: f32 = 720.0
+priv const FPS: u64 = 30
+
+// The app window on the canvas, and the canvas size of one of its points (it is 1060 wide).
+priv const WIN: ui.Rect = ui.Rect { x: 392.0, y: 62.0, w: 854.0, h: 595.7 }
+priv const PT: f32 = 854.0 / 1060.0
+
+priv fn hex(c: u32) -> ui.Color { ui.Color.srgb((c >> 16u32 & 255u32).to_u8(), (c >> 8u32 & 255u32).to_u8(), (c & 255u32).to_u8(), 1.0) }
+priv fn paint(c: u32) -> bloodshot.V3 { bloodshot.V3.srgb((c >> 16u32 & 255u32).to_u8(), (c >> 8u32 & 255u32).to_u8(), (c & 255u32).to_u8()) }
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv const GOLD: u32 = 0xecb939u32
+priv const TEXT: u32 = 0xf6eeddu32
+priv const MUTED: u32 = 0xbfae99u32
+priv const DARK: u32 = 0x1a1512u32
+priv const GREEN: u32 = 0x7fa58cu32
+priv const CORAL: u32 = 0xd9775eu32
+priv const TERRACOTTA: u32 = 0xc9694au32
+
+/// What a shot shows. Its `load_...` fills this in, from the shot's own folder of assets.
+pub struct Assets {
+    priv dir: str
+    priv length_ms: u64 = 0
+    /// Window and terminal shots have a flat background; the others stand in the studio.
+    priv flat: bool = false
+    priv geometry: bloodshot.Geometry3D = bloodshot.Geometry3D {}
+    priv parts: Vec<bloodshot.MeshId> = []
+    priv images: Vec<bloodshot.ImageSpec> = []
+    priv lines: Vec<str> = []
+    /// Frames with a sudden change. Bloodshot refuses to render those that aren't declared;
+    /// `--lint` names them.
+    priv cuts: Vec<u64> = []
+}
+
+pub struct Rig {
+    priv shot: str
+    priv flat: bool
+    priv parts: Vec<bloodshot.MeshId>
+    priv lines: Vec<str>
+    priv sweep: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+}
+
+priv fn add_part(mut a: Assets, file: str) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    a.parts.push(a.geometry.add(load_stl("${a.dir}/$file.stl")?))
+}
+
+/// Parts `name_00`, `name_01` and so on.
+priv fn add_series(mut a: Assets, name: str, count: u64) needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    for i in 0..count { add_part(mut a, "${name}_${two(i)}")? }
+}
+
+/// Window pictures `name_00`, `name_01` and so on, in slots from 1.
+priv fn add_pictures(mut a: Assets, name: str, count: u64) {
+    for i in 0..count { a.images.push(bloodshot.ImageSpec { slot: (a.images.len() + 1).to_u32(), path: "${a.dir}/${name}_${two(i)}.png" }) }
+}
+
+priv fn two(i: u64) -> str { if i < 10 { "0$i" } else { "$i" } }
+
+/// One shot as a film of its own. It starts at 0, so nothing in it depends on the others.
+priv fn scene_of(shot: str, move a: Assets) -> bloodshot.Scene<Rig> fails { bloodshot.Error } {
+    let g = a.geometry
+    let rig = Rig {
+        shot: shot.clone(), flat: a.flat, parts: a.parts, lines: a.lines
+        sweep: g.add(bloodshot.Mesh3D.cyclorama(40.0, 12.0, -6.0, 3.6, 14.0))
+        card: g.add(bloodshot.Mesh3D.panel())
+    }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat(shot)
+    let cuts: Vec<u64> = []
+    for frame in a.cuts { cuts.push(frame * 1000000000 / FPS) }
+    seq.seek(bloodshot.ms(a.length_ms))
+    bloodshot.Scene<Rig> {
+        title: "Lathe", duration_ns: bloodshot.ms(a.length_ms), rig: move rig, geometry: move g, tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec {
+            width_px: bloodshot.EvenPx(1280u32), height_px: bloodshot.EvenPx(720u32), fps: bloodshot.Fps(30u32), scale: .OneX
+            ..bloodshot.CanvasSpec.hd1080p60()
+        }
+        audio: [], images: a.images, cuts
+    }
+}
+
+/// The page every shot is drawn on.
+priv fn page(r: Rig, mut v: ui.View<bloodshot.PreviewMsg>) -> ui.Box {
+    ui.Box { style: v.style(ui.Style { bg: if r.flat { .Some(hex(DARK)) } else { .None } }), w: ui.Sizing.Fill, h: ui.Sizing.Fill }
+}
+
+/// A binary STL (mm, Z up) as a mesh standing on y = 0, smooth except at real edges.
+priv fn load_stl(path: str) -> bloodshot.Mesh3D needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    let data = std.sys.Fs.read(path) catch { e => fail bloodshot.err(.Io, "cannot read $path") }
+    let cache = bloodshot.AssetCache.from_env()
+    let key = bloodshot.CacheKey.new("lathe-stl", 3u32).bytes(data).hex()
+    if cache.mesh(key)? is .Some(m) { return m }
+    let n = u32_at(data, 80).to_u64()
+    let m = bloodshot.Mesh3D {}
+    for t in 0..n {
+        for k in 0..3u64 {
+            let at = 84 + 50 * t + 12 + 12 * k
+            let (x, y, z) = (f32_at(data, at), f32_at(data, at + 4), f32_at(data, at + 8))
+            m.vertex(v(x * 0.01, z * 0.01, -y * 0.01), v(0.0, 1.0, 0.0), 0.0, 0.0)
+        }
+        m.triangle(3 * t, 3 * t + 1, 3 * t + 2)
+    }
+    let out = m.welded(0.000002).creased_normals(32.0)
+    cache.put_mesh(key, out)?
+    out
+}
+
+priv fn u32_at(b: [u8], i: u64) -> u32 {
+    b[i].to_u32() | b[i + 1].to_u32() << 8u32 | b[i + 2].to_u32() << 16u32 | b[i + 3].to_u32() << 24u32
+}
+priv fn f32_at(b: [u8], i: u64) -> f32 { std.f32.from_bits(u32_at(b, i)) }
+
+priv fn load_lines(path: str) -> Vec<str> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let data = std.sys.Fs.read(path) catch { e => fail bloodshot.err(.Io, "cannot read $path") }
+    let text = std.text.from_utf8(data) catch { e => fail bloodshot.err(.Io, "$path is not text") }
+    let out: Vec<str> = []
+    for line in text.trim().split("\n") { out.push(line.clone()) }
+    out
+}
+
+/// Progress (0 to 1, at rest at both ends) of a move that starts at `at` ms and takes `len` ms.
+priv fn glide(t: u64, at: u64, len: u64) -> f32 {
+    bloodshot.ease_at(bloodshot.Ease.Bezier { x1: 0.45, y1: 0.0, x2: 0.2, y2: 1.0 }, bloodshot.ramp(t, bloodshot.ms(at), bloodshot.ms(len)))
+}
+
+/// The mesh to show at `t` in a sequence that starts at `at` ms, one per frame.
+priv fn step(t: u64, at: u64, count: u64) -> u64 {
+    let start = bloodshot.ms(at)
+    if t <= start { return 0 }
+    std.num.min((t - start) * FPS / 1000000000, count - 1)
+}
+
+/// The same for several sequences of `count` meshes in a row, a new one every `every` ms.
+priv fn chain(t: u64, at: u64, count: u64, sets: u64, every: u64) -> u64 {
+    if t <= bloodshot.ms(at) { return 0 }
+    let k = std.num.min((t - bloodshot.ms(at)) / bloodshot.ms(every), sets - 1)
+    k * count + step(t, at + k * every, count)
+}
+
+/// Opens an exposure of the studio: a brown sweep, a wide key from the left and a rim from behind.
+priv fn studio(r: Rig, mut s: bloodshot.Scene3D, eye: bloodshot.V3, target: bloodshot.V3, shift: f32, focal: f32) {
+    let ahead = target.sub(eye).unit()
+    let right = ahead.cross(v(0.0, 1.0, 0.0)).unit()
+    // Shift sideways, eye and target together, so the part sits right of the caption.
+    let aside = right.mul(-shift)
+    let far = target.sub(eye).length()
+    s.begin(bloodshot.Camera3D.photograph(eye.add(aside), target.add(aside), far - 0.3, 0.24, focal, 8.0), bloodshot.Trace3D {
+        spp: 24u32, bounces: 4u32, denoise_passes: 3u32, coverage_filter: 0.62
+        environment: v(0.05, 0.043, 0.036), exposure: 1.2
+    })
+    s.instance(r.sweep, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: paint(0x4a3e37u32), roughness: 0.8 })
+    let up = v(0.0, 1.0, 0.0)
+    let aim = v(0.0, 0.5, 0.0)
+    s.area_light(r.card, v(-2.7, 3.2, 2.6), aim, up, 2.4, 2.8, v(118.0, 106.0, 90.0))
+    s.area_light(r.card, v(2.9, 2.3, -1.6), aim, up, 0.8, 2.8, v(66.0, 60.0, 56.0))
+}
+
+/// Printed plastic: a soft sheen over solid colour.
+priv fn plastic(c: u32) -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: paint(c), roughness: 0.46, clearcoat: 0.18, coat_roughness: 0.3 }
+}
+
+priv fn turned(angle: f32) -> bloodshot.Transform3D { bloodshot.Transform3D {}.yaw(angle) }
+
+/// A heading and two lines under it, in the left column; they fade in as the shot starts.
+priv fn caption(mut w: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64, title: str, line_1: str, line_2: str) {
+    let a = bloodshot.ramp(t, bloodshot.ms(100), bloodshot.ms(300))
+    let ink = ui.Color { a, ..hex(TEXT) }
+    let soft = ui.Color { a, ..hex(MUTED) }
+    bloodshot.draw_text(mut w, mut stage, "title", title, bloodshot.TextSpec { x: 56.0, y: 292.0, size_pt: 46.0, face: ui.FACE_SEMIBOLD, ink })
+    bloodshot.draw_text(mut w, mut stage, "line1", line_1, bloodshot.TextSpec { x: 58.0, y: 360.0, size_pt: 21.0, ink: soft })
+    bloodshot.draw_text(mut w, mut stage, "line2", line_2, bloodshot.TextSpec { x: 58.0, y: 390.0, size_pt: 21.0, ink: soft })
+}
+
+priv fn pointer(mut w: ui.View<bloodshot.PreviewMsg>, x: f32, y: f32, down: f32, ripple: f32) {
+    let sk = bloodshot.Sketch.new()
+    bloodshot.draw_cursor(mut sk, .Arrow, bloodshot.CursorSpec { x, y, scale: 1.5, click_down: down, ripple_progress: ripple, ripple_color: hex(TEXT) })
+    w.canvas("pointer", ui.Size { w: W, h: H }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+}

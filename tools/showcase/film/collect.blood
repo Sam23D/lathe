@@ -1,0 +1,25 @@
+/// Home, and a search in it.
+namespace bloodshot.lathe_showcase
+
+/// Pictures, as in make-assets.py: the empty search, then one for each letter.
+priv const SEARCH: u64 = 5
+
+priv fn load_collect(mut a: Assets) {
+    a.length_ms = 3400
+    a.flat = true
+    add_pictures(mut a, "home", SEARCH)
+}
+
+/// Home: a click in the search field, then "vase" typed into it.
+priv fn draw_collect(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    caption(mut v, mut stage, t, "Collect", "Every profile in 3D, and", "every export with its settings.")
+    let click = 1500
+    let typed: u64 = 0
+    for k in 1..SEARCH { if t >= bloodshot.ms(click + 150 + 170 * k) { typed = k } }
+    stage.image((1 + typed).to_u32(), WIN, 1.0)
+    let go = glide(t, 600, 850)
+    let (x0, y0) = (WIN.x + 640.0 * PT, WIN.y + 330.0 * PT)
+    let (x1, y1) = (WIN.x + 300.0 * PT, WIN.y + 30.0 * PT)
+    let down = if t >= bloodshot.ms(click) && t < bloodshot.ms(click + 140) { 1.0 } else { 0.0 }
+    pointer(mut v, x0 + (x1 - x0) * go, y0 + (y1 - y0) * go, down, bloodshot.ramp(t, bloodshot.ms(click), bloodshot.ms(500)))
+}
