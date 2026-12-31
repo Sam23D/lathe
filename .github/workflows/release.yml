@@ -123,6 +123,8 @@ jobs:
           Show "home" @{}
           Show "editor" @{ LATHE_OPEN = "1" }
           Show "preview" @{ LATHE_OPEN = "1"; LATHE_TAB = "3d" }
+          Show "mould" @{ LATHE_OPEN = "1"; LATHE_TAB = "mould" }
+          Show "large" @{ LATHE_OPEN = "1"; LATHE_SIZE = "1400x900" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -170,7 +172,8 @@ jobs:
 
           ## Windows
 
-          Needs 64-bit Windows 10 or 11. Unzip and open **Lathe.exe**. The app isn't signed, so Windows
+          Needs 64-bit Windows 10 or 11. Unzip everything, keep the files together, and open
+          **Lathe.exe**: it needs the .dll beside it. The app isn't signed, so Windows
           may warn about an unknown publisher: click **More info**, then **Run anyway**.
           EOF
           # Tags like v1.2.0-beta are marked as pre-releases.

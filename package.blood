@@ -1,6 +1,6 @@
 Package {
     name: "lathe"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "lathe.main"
     deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "math", source: .Blood }, Dep { name: "verify", source: .Blood }, Dep { name: "ui.tokens", source: .Blood }]
     // File access that works inside the ui loop, the export dialog, Move to Trash and Show in
