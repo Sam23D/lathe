@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/Sam23D/lathe@main/docs/showcase.mp4"><img src="docs/showcase.webp" alt="Lathe's features in turn: draw, spin, hollow, swirl, pattern, drain, collect and export, then the command line" width="800"></a>
+  <a href="https://cdn.jsdelivr.net/gh/Sam23D/lathe@main/docs/showcase.mp4"><img src="docs/showcase.webp" alt="Lathe's features in turn: draw, spin, hollow, shape the rim, sway, swirl, pattern, drain, cast, collect and export, then the command line" width="800"></a>
 </p>
 
 ## Features
@@ -50,7 +50,8 @@ The apps aren't signed, so the first launch needs your approval:
 ## Command line
 
 ```sh
-lathe export examples/vase.json -o vase.stl
+lathe export examples/vase.json -o vase.stl            # the part
+lathe mould examples/planter.json -o planter-mould     # a mould to cast it in, one STL for each piece
 ```
 
 `lathe` is `/Applications/Lathe.app/Contents/MacOS/lathe` on a Mac and `Lathe.exe` on Windows. The

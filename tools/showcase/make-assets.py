@@ -18,10 +18,11 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LATHE = ROOT + '/lathe'
 OUT = os.path.abspath(sys.argv[1])
-ONLY = sys.argv[2:]  # any of 'parts', 'window', 'home' and 'cli'; everything when empty
+ONLY = sys.argv[2:]  # any of 'parts', 'mould', 'window', 'home' and 'cli'; everything when empty
 
 # Steps in each animated part; the film (lathe_showcase.blood) counts on these.
-HOLLOW, SWIRL, PATTERN, DRAIN = 36, 54, 36, 30
+HOLLOW, SWIRL, DRAIN = 36, 54, 30
+RIM, SWAY, PATTERN = 24, 24, 12  # for each kind of rim, sway and pattern
 DRAG, TURN = 36, 24
 SEARCH = 'vase'
 
@@ -62,19 +63,39 @@ def parts():
         t = ease(i / (SWIRL - 1))
         s = dict(enabled=True, shape='Flutes', creases=12, depth=max(0.14 * min(1, 2.2 * t), 0.0005), twist_deg=200 * t, fade_top=0.0, fade_bottom=0.0)
         jobs.append((f'swirl_{i:02}', dict(vase, steps=192, swirl=s, hollow=dict(thin, follow_creases=True))))
-    dia = example('vase-diamonds')
-    for i in range(PATTERN):
-        p = dict(dia['pattern'], samples=14)
-        p['depth_mm'] = max(p.get('depth_mm', 1.2) * ease(i / (PATTERN - 1)), 0.01)
-        jobs.append((f'pattern_{i:02}', dict(dia, samples=20, pattern=p, hollow=thin)))
+    bowl = example('bowl-wavy')
+    for shape in ('Soft', 'Pointed'):
+        for i in range(RIM):
+            w = dict(bowl['waves'], shape=shape, count=7 if shape == 'Soft' else 9, height_mm=mix(0.2, 12, ease(i / (RIM - 1))))
+            jobs.append((f'rim_{shape.lower()}_{i:02}', dict(bowl, waves=w)))
+    for kind, mm in (('Wave', 9), ('Corkscrew', 8)):
+        for i in range(SWAY):
+            s = dict(enabled=True, kind=kind, bends=2, turns=2.0, distance_mm=mix(0.5, mm, ease(i / (SWAY - 1))))
+            jobs.append((f'sway_{kind.lower()}_{i:02}', dict(vase, sway=s, hollow=thin)))
+    for shape, more in (('Diamonds', dict(ratio=1.5)), ('Hexagons', dict(ratio=1.15)), ('Bricks', dict(ratio=0.5)), ('Scales', dict(ratio=1.0, corner=0.5))):
+        for i in range(PATTERN):
+            most = 2.0 if shape == 'Scales' else 1.2
+            p = dict(enabled=True, shape=shape, cells=16, samples=14, depth_mm=max(most * ease(i / (PATTERN - 1)), 0.01), **more)
+            jobs.append((f'pattern_{shape.lower()}_{i:02}', dict(vase, pattern=p, hollow=thin)))
     pot = example('planter')
     for i in range(DRAIN):
         d = dict(pot['drainage'], diameter_mm=mix(1.0, 8.0, ease(i / (DRAIN - 1))), ring=0.6)
         jobs.append((f'drain_{i:02}', dict(pot, drainage=d)))
     with ThreadPoolExecutor(6) as pool:
         for name, said in pool.map(export, jobs):
-            if name.endswith('_00') or '_' not in name or name in (f'swirl_{SWIRL - 1:02}', f'pattern_{PATTERN - 1:02}'):
+            if name.endswith('_00') or '_' not in name:
                 print(name, said)
+
+
+def mould():
+    """The planter's printed mould, and the planter as it is cast in it: upside down."""
+    pot = example('planter')
+    pot['drainage'] = dict(pot['drainage'], chamfer=False)
+    src, d = f'{OUT}/json/mould.json', f'{OUT}/mould'
+    json.dump(pot, open(src, 'w'))
+    shutil.rmtree(d, ignore_errors=True)
+    subprocess.run([LATHE, 'mould', src, '-o', d], check=True)
+    subprocess.run([LATHE, 'export', src, '-o', d + '/part.stl'], check=True)
 
 
 def picture(name, profile, **env):
@@ -110,9 +131,9 @@ def window():
     for i in range(DRAG):
         t = [ease(min(max((i - k * each) / (each - 1), 0), 1)) for k in range(3)]
         picture(f'drag_{i:02}', shape([1, 1, t[0], t[1], t[2]]))
-    dia = example('vase-diamonds', name='Diamond vase', hollow=dict(enabled=True, rim='Rounded'))
+    vase = example('vase-scales', name='Scaled vase')
     for i in range(TURN):
-        picture(f'turn_{i:02}', dia, TAB='3d', YAW=str(0.4 + i * math.radians(4)), SHOT_DELAY_MS='1100')
+        picture(f'turn_{i:02}', vase, TAB='3d', YAW=str(0.4 + i * math.radians(4)), SHOT_DELAY_MS='1100')
 
 
 def home():
@@ -122,9 +143,9 @@ def home():
     os.makedirs(d + '/profiles')
     os.makedirs(f'{OUT}/app/Documents/prints')
     now, hour, thin = time.time(), 3600, dict(enabled=True, rim='Rounded')
-    shown = [('Diamond vase', example('vase-diamonds', hollow=thin), 0.1), ('Planter', example('planter'), 3), ('Hex vase', example('vase-hex', hollow=thin), 26),
-             ('Highball glass', example('highball'), 49), ('Fluted vase', example('vase-flutes', hollow=thin), 73), ('Pillow swirl', example('vase-pillow-swirl', hollow=thin), 121),
-             ('Faceted vase', example('vase-facets', hollow=thin), 480), ('Hollow vase', example('vase-hollow'), 720)]
+    shown = [('Scaled vase', example('vase-scales'), 0.1), ('Planter', example('planter'), 3), ('Ruffled bowl', example('bowl-wavy'), 26),
+             ('Swaying vase', example('vase-sway'), 49), ('Fluted vase', example('vase-flutes', hollow=thin), 73), ('Highball glass', example('highball'), 121),
+             ('Brick vase', example('vase-bricks'), 480), ('Diamond vase', example('vase-diamonds', hollow=thin), 720)]
     exports = []
     for name, profile, hours in shown:
         profile['name'] = name
@@ -150,16 +171,16 @@ def cli():
     d = OUT + '/cli'
     os.makedirs(d, exist_ok=True)
     lines = []
-    for file, args in (('vase-hollow', 'export vase-hollow.json -o vase.stl'), ('planter', 'export planter.json')):
+    for file, args in (('vase-hollow', 'export vase-hollow.json -o vase.stl'), ('planter', 'mould planter.json')):
         shutil.copy(f'{ROOT}/examples/{file}.json', d)
         said = subprocess.run([LATHE, *args.split()], cwd=d, capture_output=True, text=True, check=True).stderr
-        lines += ['lathe ' + args, said.strip()]
+        lines += ['$ lathe ' + args, *said.strip().split('\n')]
     open(OUT + '/cli.txt', 'w').write('\n'.join(lines) + '\n')
     print('\n'.join(lines))
 
 
 for d in ('json', 'parts', 'window', 'app'):
     os.makedirs(f'{OUT}/{d}', exist_ok=True)
-for make in (parts, window, home, cli):
+for make in (parts, mould, window, home, cli):
     if not ONLY or make.__name__ in ONLY:
         make()

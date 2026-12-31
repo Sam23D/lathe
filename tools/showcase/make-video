@@ -1,5 +1,6 @@
 #!/bin/bash
-# Makes docs/showcase.mp4 and docs/showcase.webp from the real app. Takes about half an hour.
+# Makes docs/showcase.mp4 and docs/showcase.webp from the real app. Takes about 40 minutes; keep the
+# screen on and unlocked for the first few, while it takes pictures of the app.
 #
 #   tools/showcase/make-video            everything
 #   tools/showcase/make-video encode     only docs/, from the last render
