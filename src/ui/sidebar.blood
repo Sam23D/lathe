@@ -12,7 +12,11 @@ priv fn sidebar(e: Editor, mut v: ui.View<Msg>) {
         if e.info.problem.is_none() {
             let about = if e.info.exact { "" } else { "≈ " }
             stat(mut v, "vol", "Volume", "$about${fmt_mm(e.info.volume_mm3 / 1000.0)} cm³")
-            stat(mut v, "dia", "Max diameter", "$about${fmt_mm(e.info.diameter_mm)} mm")
+            if e.info.sway_mm > 0.0 {
+                stat(mut v, "dia", "Size from above", "$about${fmt_mm(e.info.across_x)} × ${fmt_mm(e.info.across_y)} mm")
+            } else {
+                stat(mut v, "dia", "Max diameter", "$about${fmt_mm(e.info.diameter_mm)} mm")
+            }
             stat(mut v, "hgt", "Height", "${fmt_mm(e.info.height_mm)} mm")
             stat(mut v, "tri", "Triangles", "${e.info.triangles}")
         } else {

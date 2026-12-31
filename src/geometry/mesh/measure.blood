@@ -13,6 +13,12 @@ pub struct Build {
     pub exact: bool = true
     /// How deep a wavy rim's waves really are (they can be limited).
     pub wave_mm: f64 = 0.0
+    /// How far a sway really goes (0 without one), the room the part then takes up seen from
+    /// above, and whether it would tip over.
+    pub sway_mm: f64 = 0.0
+    pub across_x: f64 = 0.0
+    pub across_y: f64 = 0.0
+    pub tips: bool = false
 }
 
 /// Exports up to this size are built outright on every edit (under 10 ms).
@@ -25,7 +31,7 @@ pub fn measure(p: Profile) -> Build {
         .Ok(plan) => plan
         .Err(problem) => return Build { problem: .Some(problem) }
     }
-    let info = Build { triangles: plan.triangles(), wave_mm: if plan.dip is .Some(d) { d.height } else { 0.0 } }
+    let info = Build { triangles: plan.triangles(), wave_mm: if plan.dip is .Some(d) { d.height } else { 0.0 }, sway_mm: if plan.bend is .Some(b) { b.distance } else { 0.0 } }
     let draft = Quality { tris: DRAFT_TRIS, pattern_tris: DRAFT_TRIS, twist_rings: LIVE_TWIST_RINGS }
     let light = if info.triangles <= DRAFT_TRIS { Option.None<MeshPlan> } else { mesh_plan(p, draft).ok() }
     info.refine(if light is .Some(coarse) { coarse.build() } else { plan.build() })
@@ -46,4 +52,14 @@ pub fn Build.refine(mut b: Build, m: Mesh) {
     b.height_mm = hi - lo
     b.diameter_mm = 2.0 * std.f64.sqrt(r2)
     b.exact = true
+    if b.sway_mm <= 0.0 { return }
+    let least = m.verts[0]
+    let most = m.verts[0]
+    for v in m.verts {
+        least = least.min(v)
+        most = most.max(v)
+    }
+    b.across_x = most.x - least.x
+    b.across_y = most.y - least.y
+    b.tips = m.tips()
 }

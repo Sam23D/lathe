@@ -23,6 +23,9 @@ pub struct Quality {
 /// Rings a wavy rim fades out over.
 pub fn Quality.wave_rings(q: Quality) -> f64 { if q.tris == NO_LIMIT { 24.0 } else { 12.0 } }
 
+/// How closely rings follow a sway (mm).
+pub fn Quality.sway_tol(q: Quality) -> f64 { if q.tris == NO_LIMIT { 0.01 } else { 0.1 } }
+
 pub const NO_LIMIT: u64 = std.u64.MAX
 /// Exports above this many triangles (500 MB) are refused; the largest pattern settings
 /// would otherwise ask for tens of millions.
@@ -44,6 +47,8 @@ pub struct MeshPlan {
     pub inside: Option<Inside> = .None
     /// The wavy rim, applied to the finished mesh.
     pub dip: Option<Dip> = .None
+    /// The sway, applied last.
+    pub bend: Option<Bend> = .None
 }
 
 /// The rings of the drawn curve: all of them unless hollow.
@@ -57,7 +62,8 @@ pub fn MeshPlan.outside(m: MeshPlan) -> [math.DVec2] {
 /// maps (r, θ, h) to (r·m(θ, h), θ + twist(h), h) with m > 0, a one-to-one map of space
 /// that can't make a valid profile's surface run into itself, however deep the creases.
 ///
-/// Waves are one-to-one too (see `Dip`) and come last, so they need no validation either.
+/// Waves and sway are one-to-one too (see `Dip` and `Bend`) and come last, so they need no
+/// validation either.
 ///
 /// At preview quality, holes, cavities and waves that don't fit are left out instead of refused.
 pub fn mesh_plan(profile: Profile, quality: Quality) -> Result<MeshPlan, Problem> {
@@ -82,6 +88,9 @@ pub fn mesh_plan(profile: Profile, quality: Quality) -> Result<MeshPlan, Problem
         if p.waves.open_top(pts) is .Some(open) { pts = open } else if exact { return .Err(.NoRim) }
     }
     if p.waves_on(pts) is .Some(d) { pts = d.refine(pts, q.wave_rings()) }
+    let (lo, hi) = height_range(pts)
+    let bend = p.sway.fit(lo, hi)
+    if bend is .Some(b) { pts = b.refine(pts, q.sway_tol()) }
     let (rings, n) = if p.pattern.active() {
         let sp = std.num.min(p.pattern.samples, q.cell_samples)
         let first = true
@@ -102,9 +111,9 @@ pub fn mesh_plan(profile: Profile, quality: Quality) -> Result<MeshPlan, Problem
         layout_within(pts, p.steps, p.swirl, p.waves, q)
     }
     let kept = trim_near_axis(rings, n)
-    let plan = MeshPlan { rings: kept, n, swirl: p.swirl, pattern: p.pattern.clone() }
+    let plan = MeshPlan { rings: kept, n, swirl: p.swirl, pattern: p.pattern.clone(), bend }
     if p.hollow.active() {
-        match p.hollow.add(plan.rings, p.swirl, p.pattern, p.waves, n, q) {
+        match p.hollow.add(plan.rings, p.swirl, p.pattern, p.waves, bend, n, q) {
             .Ok((all, inside)) => {
                 plan.rings = all
                 plan.dip = inside.dip.clone()
@@ -118,6 +127,7 @@ pub fn mesh_plan(profile: Profile, quality: Quality) -> Result<MeshPlan, Problem
         let scale = if plan.inside is .Some(c) && !c.scale.is_empty() { c.scale[c.scale.len() - 1] } else { 1.0 }
         match p.drainage.layout_for(plan.rings, p.swirl, p.pattern, scale) {
             .Ok((f, holes)) => {
+                if bend is .Some(b) { holes.levels = b.pieces(f.hi - f.lo, q.sway_tol()) }
                 let (rings, moved) = cut_floor(plan.rings, f)
                 plan.rings = rings
                 plan.floor = .Some((f, holes))
@@ -243,7 +253,9 @@ priv const BANDS: u64 = 24
 pub fn Profile.cavity(profile: Profile) -> Vec<math.DVec2> {
     let p = profile.clamped()
     if !p.hollow.active() || p.polyline().len() < 2 { return [] }
-    match p.hollow.add(p.hollow.outline(p.polyline()), p.swirl, p.pattern, p.waves, columns(p), Quality { twist_rings: LIVE_TWIST_RINGS, inside_tol: LIVE_INSIDE_TOL_MM }) {
+    let outside = p.hollow.outline(p.polyline())
+    let (lo, hi) = height_range(outside)
+    match p.hollow.add(outside, p.swirl, p.pattern, p.waves, p.sway.fit(lo, hi), columns(p), Quality { twist_rings: LIVE_TWIST_RINGS, inside_tol: LIVE_INSIDE_TOL_MM }) {
         .Ok((rings, inside)) => rings[inside.first - 1..rings.len()].to_vec()
         .Err(_) => []
     }

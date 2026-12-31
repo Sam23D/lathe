@@ -175,6 +175,7 @@ pub fn Editor.apply(mut e: Editor, msg: Msg) {
         Msg.SetFollowCreases { on } => e.profile.hollow.follow_creases = on
         Msg.SetWaveShape { shape } => e.profile.waves.shape = shape
         Msg.SetWavesFollow { on } => e.profile.waves.follow_swirl = on
+        Msg.SetSwayKind { kind } => e.profile.sway.kind = kind
         Msg.SetChamfer { on } => e.profile.drainage.chamfer = on
         Msg.ViewBelow => e.view.orbit.pitch = if e.from_below() { Orbit {}.pitch } else { BELOW_PITCH }
         Msg.Quit => {}

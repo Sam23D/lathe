@@ -101,8 +101,9 @@ priv fn upward(pts: [math.DVec2]) -> Vec<math.DVec2> {
 ///
 /// At each height the inner wall sits at the largest radius that keeps a ball of the wall's
 /// thickness inside the material, so it can never cross itself, however tight the outside curves.
-/// Waves are added to the finished mesh, so the wall is made thick enough to still be right then.
-pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Pattern, waves: Waves, n: u64, quality: Quality) -> Result<(Vec<math.DVec2>, Inside), HollowIssue> {
+/// Waves and sway are added to the finished mesh, so the wall is made thick enough to still be
+/// right then.
+pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Pattern, waves: Waves, bend: Option<Bend>, n: u64, quality: Quality) -> Result<(Vec<math.DVec2>, Inside), HollowIssue> {
     let count = outside.len()
     let tol = quality.inside_tol
     let end = outside[count - 1]
@@ -144,6 +145,12 @@ pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Patte
     let wall = simplify(near, tol / 4.0)
     let slant = if follow { swirl.slant(far, lo, hi, h.wall_mm) } else { 1.0 }
     let cavity = Cavity { wall, thick: h.wall_mm * slant / std.f64.cos(half_step) + tol, far: if follow { far.clone() } else { [] }, swirl, lo, hi }
+    if bend is .Some(b) {
+        // Both sides of the wall can be off by the tolerance they follow the bend to.
+        cavity.thick += 2.0 * quality.sway_tol()
+        cavity.bend = bend
+        cavity.tilts = b.leans(refine_heights(cavity.wall, b.lo, (b.hi - b.lo) / 64.0), follow)
+    }
     let down = match cavity.trace(floor, end.y, tol) {
         .Ok(pts) => pts
         .Err(issue) => return .Err(issue)
@@ -177,6 +184,7 @@ pub fn Hollow.add(h: Hollow, outside: [math.DVec2], swirl: Swirl, pattern: Patte
     }
     let first = out.len() - rim.len()
     if dip is .Some(d) { down = d.refine(down, quality.wave_rings()) }
+    if bend is .Some(b) { down = b.refine(down, quality.sway_tol()) }
     let walls = if follow { swirl.refine_between(down, lo, hi, n, quality.twist_rings) } else { down }
     let scale: Vec<f64> = []
     for q in walls {
@@ -205,6 +213,9 @@ priv struct Cavity {
     dip: Option<Dip> = .None
     lowered: Vec<(f64, Vec<math.DVec2>)> = []
     leans: Vec<Lean> = []
+    /// With a sway: how it bends, and where the wall has to be thicker for it.
+    bend: Option<Bend> = .None
+    tilts: Vec<Lean> = []
 }
 
 /// How far up and down waves can bring the nearest part of the wall from, in wall thicknesses.
@@ -212,21 +223,27 @@ priv const WAVE_LOOK: f64 = 4.0
 
 /// The largest radius at height `z` that keeps the wall thick enough, in every slice.
 priv fn Cavity.clear(c: Cavity, z: f64) -> f64 {
-    let r = clear_radius(c.wall, z, c.thick)
+    let r = clear_radius(c.wall, z, c.thick * widest(c.tilts, z, 2.0 * c.thick))
     let .Some(d) = c.dip else { return r }
     if z + 2.0 * c.thick <= d.from { return r }
     // Lowering and tilting the wall brings parts of it closer that were further up or down.
-    let near = WAVE_LOOK * c.thick
-    let factor: f64 = 1.0
-    for l in c.leans {
-        if l.lo < z + near && l.hi > z - near { factor = std.f64.max(factor, l.factor) }
-    }
-    let thick = c.thick * factor
+    let thick = c.thick * widest(c.leans, z, WAVE_LOOK * c.thick)
+    // The waves give the wall slopes of all kinds, so allow for the worst a sway can do.
+    if c.bend is .Some(b) { thick = thick * thicker(b.steepest(z, 2.0 * c.thick), 0.0, 1000.0) }
     for slice in c.lowered {
         let (v, line) = slice
         r = std.f64.min(r, clear_radius(line, d.lower(z, v), thick))
     }
     r
+}
+
+/// The largest factor listed within `near` mm of height `z`.
+priv fn widest(leans: [Lean], z: f64, near: f64) -> f64 {
+    let factor: f64 = 1.0
+    for l in leans {
+        if l.lo < z + near && l.hi > z - near { factor = std.f64.max(factor, l.factor) }
+    }
+    factor
 }
 
 /// How wide the cavity is at height `z`: its narrowest radius around, given its widest.

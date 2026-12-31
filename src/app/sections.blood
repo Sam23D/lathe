@@ -3,13 +3,14 @@ namespace lathe
 
 /// The effects, each a collapsible section of the sidebar.
 @derive(Copy, Eq, Show)
-pub enum Section { Hollow, Waves, Swirl, Pattern, Drainage }
+pub enum Section { Hollow, Waves, Sway, Swirl, Pattern, Drainage }
 
 /// The section's key in the view; its controls are under "<key>_body".
 pub fn Section.key(s: Section) -> str {
     match s {
         Section.Hollow => "hollow"
         Section.Waves => "waves"
+        Section.Sway => "sway"
         Section.Swirl => "swirl"
         Section.Pattern => "pattern"
         Section.Drainage => "drain"
@@ -24,6 +25,10 @@ pub fn Num.section(n: Num) -> Section {
         Num.WaveCount => .Waves
         Num.WaveHeight => .Waves
         Num.WaveReach => .Waves
+        Num.SwayDistance => .Sway
+        Num.SwayBends => .Sway
+        Num.SwayTurns => .Sway
+        Num.SwayDirection => .Sway
         Num.Creases => .Swirl
         Num.Twist => .Swirl
         Num.SwirlDepth => .Swirl
@@ -42,6 +47,7 @@ pub fn Profile.effect_on(p: Profile, s: Section) -> bool {
     match s {
         Section.Hollow => p.hollow.enabled
         Section.Waves => p.waves.enabled
+        Section.Sway => p.sway.enabled
         Section.Swirl => p.swirl.enabled
         Section.Pattern => p.pattern.enabled
         Section.Drainage => p.drainage.enabled
@@ -52,6 +58,7 @@ pub fn Profile.set_effect(mut p: Profile, s: Section, on: bool) {
     match s {
         Section.Hollow => p.hollow.enabled = on
         Section.Waves => p.waves.enabled = on
+        Section.Sway => p.sway.enabled = on
         Section.Swirl => p.swirl.enabled = on
         Section.Pattern => p.pattern.enabled = on
         Section.Drainage => p.drainage.enabled = on
@@ -63,6 +70,7 @@ pub fn Profile.set_effect(mut p: Profile, s: Section, on: bool) {
 pub struct Sections {
     pub hollow: bool = false
     pub waves: bool = false
+    pub sway: bool = false
     pub swirl: bool = false
     pub pattern: bool = false
     pub drainage: bool = false
@@ -70,13 +78,14 @@ pub struct Sections {
 
 /// Effects that are on start expanded.
 pub fn Sections.of(p: Profile) -> Sections {
-    Sections { hollow: p.hollow.enabled, waves: p.waves.enabled, swirl: p.swirl.enabled, pattern: p.pattern.enabled, drainage: p.drainage.enabled }
+    Sections { hollow: p.hollow.enabled, waves: p.waves.enabled, sway: p.sway.enabled, swirl: p.swirl.enabled, pattern: p.pattern.enabled, drainage: p.drainage.enabled }
 }
 
 pub fn Sections.shows(x: Sections, s: Section) -> bool {
     match s {
         Section.Hollow => x.hollow
         Section.Waves => x.waves
+        Section.Sway => x.sway
         Section.Swirl => x.swirl
         Section.Pattern => x.pattern
         Section.Drainage => x.drainage
@@ -87,6 +96,7 @@ pub fn Sections.set(mut x: Sections, s: Section, open: bool) {
     match s {
         Section.Hollow => x.hollow = open
         Section.Waves => x.waves = open
+        Section.Sway => x.sway = open
         Section.Swirl => x.swirl = open
         Section.Pattern => x.pattern = open
         Section.Drainage => x.drainage = open

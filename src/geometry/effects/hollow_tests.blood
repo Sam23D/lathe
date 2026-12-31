@@ -44,8 +44,8 @@ priv fn edge_distance(p: math.DVec3, a: math.DVec3, b: math.DVec3) -> f64 {
 }
 
 /// The least distance from the cavity (below a rounded rim) to the outside surface, measured on
-/// the mesh itself. Every cavity vertex over a quarter turn is compared with every outside
-/// triangle near its height.
+/// the mesh itself. Every cavity vertex over a quarter turn (or every fifth all the way round,
+/// when the part sways) is compared with every outside triangle near its height.
 priv fn thinnest(p: Profile) -> f64 {
     let plan = match mesh_plan(p, Quality {}) {
         .Ok(m) => m
@@ -67,11 +67,12 @@ priv fn thinnest(p: Profile) -> f64 {
         if i.to_u64() >= split || j.to_u64() >= split || k.to_u64() >= split { continue }
         // Only what can be nearest to that quarter: skip the far side, except close to the axis.
         let a = m.verts[i.to_u64()]
-        if a.x + a.y > -5.0 { outer.push(t) }
+        if p.sway.enabled || a.x + a.y > -5.0 { outer.push(t) }
     }
     let best = 3.0 * (p.hollow.wall_mm + p.hollow.floor_mm)
     for v in from..m.verts.len() {
-        if (v - from) % plan.n > plan.n / 4 { continue }
+        let column = (v - from) % plan.n
+        if if p.sway.enabled { (v - from) % 5 != 0 } else { column > plan.n / 4 } { continue }
         let q = m.verts[v]
         for t in outer {
             let (i, j, k) = t

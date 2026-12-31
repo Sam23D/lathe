@@ -1,0 +1,211 @@
+/// Sway: the part leans, bends or corkscrews instead of standing straight.
+namespace lathe
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum SwayKind {
+    /// A straight tilt.
+    Lean
+    /// Bends from side to side, like an S.
+    Wave
+    /// Winds around like a corkscrew.
+    Corkscrew
+}
+
+/// Moves every level slice of the finished part sideways, more or less with height. The base
+/// stays where it is, and the top stays level.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Sway {
+    pub enabled: bool = false
+    pub kind: SwayKind = .Wave
+    /// Lean: how far the top moves. Wave: how far to each side. Corkscrew: the winding's radius.
+    pub distance_mm: f64 = 8.0
+    /// Wave: how many times it bends (2 make an S).
+    pub bends: u64 = 2
+    /// Corkscrew: turns from bottom to top; negative ones wind the other way.
+    pub turns: f64 = 1.0
+    pub direction_deg: f64 = 0.0
+}
+
+pub const MIN_SWAY_MM: f64 = 0.5
+pub const MAX_SWAY_MM: f64 = 100.0
+pub const MIN_BENDS: u64 = 1
+pub const MAX_BENDS: u64 = 10
+pub const MAX_SWAY_TURNS: f64 = 5.0
+/// The steepest lean: 1 mm sideways per mm up, 45°.
+priv const MAX_SLOPE: f64 = 1.0
+
+pub fn Sway.active(s: Sway) -> bool { s.enabled }
+
+pub fn Sway.clamped(s: Sway) -> Sway {
+    Sway {
+        distance_mm: clampf(s.distance_mm, MIN_SWAY_MM, MAX_SWAY_MM)
+        bends: std.num.clamp(s.bends, MIN_BENDS, MAX_BENDS)
+        turns: clampf(s.turns, -MAX_SWAY_TURNS, MAX_SWAY_TURNS)
+        direction_deg: clampf(s.direction_deg, 0.0, 360.0)
+        ..s
+    }
+}
+
+/// The sway fitted to a part.
+///
+/// It only slides level slices, each as a whole, so a valid part stays valid. Slopes are limited
+/// to 45° by moving less far than asked where the part is too short.
+@derive(Copy)
+pub struct Bend {
+    pub kind: SwayKind
+    /// How far it really goes (see `Sway.distance_mm`).
+    pub distance: f64
+    /// Angle per mm of height, for bends and turns.
+    priv rate: f64
+    priv direction: f64
+    pub lo: f64
+    pub hi: f64
+}
+
+/// The sway for a part from height `lo` to `hi`; `.None` when it stands straight.
+pub fn Sway.fit(s: Sway, lo: f64, hi: f64) -> Option<Bend> {
+    let tall = hi - lo
+    if !s.active() || tall <= LEVEL_MM { return .None }
+    let rate = match s.kind {
+        SwayKind.Lean => 0.0
+        SwayKind.Wave => std.f64.PI * s.bends.to_f64() / tall
+        SwayKind.Corkscrew => 2.0 * std.f64.PI * s.turns / tall
+    }
+    if s.kind == .Corkscrew && std.f64.abs(s.turns) < 0.001 { return .None }
+    let most = MAX_SLOPE * (if s.kind == .Lean { tall } else { 1.0 / std.f64.abs(rate) })
+    .Some(Bend { kind: s.kind, distance: std.f64.min(s.distance_mm, most), rate, direction: s.direction_deg * std.f64.PI / 180.0, lo, hi })
+}
+
+/// How far the slice at height `z` moves: along the sway's direction, and across it.
+pub fn Bend.at(b: Bend, z: f64) -> math.DVec2 {
+    let h = clampf(z, b.lo, b.hi) - b.lo
+    match b.kind {
+        SwayKind.Lean => math.DVec2.new(b.distance * h / (b.hi - b.lo), 0.0)
+        SwayKind.Wave => math.DVec2.new(b.distance * std.f64.sin(b.rate * h), 0.0)
+        SwayKind.Corkscrew => math.DVec2.new(b.distance * (std.f64.cos(b.rate * h) - 1.0), b.distance * std.f64.sin(b.rate * h))
+    }
+}
+
+/// How steeply the part leans at height `z` (mm sideways per mm up).
+pub fn Bend.slope(b: Bend, z: f64) -> f64 {
+    match b.kind {
+        SwayKind.Lean => b.distance / (b.hi - b.lo)
+        SwayKind.Wave => b.distance * b.rate * std.f64.abs(std.f64.cos(b.rate * (z - b.lo)))
+        SwayKind.Corkscrew => b.distance * std.f64.abs(b.rate)
+    }
+}
+
+/// The steepest lean within `near` mm of height `z`.
+pub fn Bend.steepest(b: Bend, z: f64, near: f64) -> f64 {
+    let most: f64 = 0.0
+    for k in 0..=8u64 { most = std.f64.max(most, b.slope(clampf(z + near * (k.to_f64() / 4.0 - 1.0), b.lo, b.hi))) }
+    most
+}
+
+/// Moves a finished mesh's points.
+pub fn Bend.apply(b: Bend, mut m: Mesh) {
+    let (s, c) = std.f64.sin_cos(b.direction)
+    for i in 0..m.verts.len() {
+        let p = m.verts[i]
+        let d = b.at(p.z)
+        let _ = m.verts.replace(i, math.DVec3.new(p.x + d.x * c - d.y * s, p.y + d.x * s + d.y * c, p.z)) catch { NotFound => p }
+    }
+}
+
+/// Pieces that `tall` mm of wall need to follow the bend to within `tol` mm.
+pub fn Bend.pieces(b: Bend, tall: f64, tol: f64) -> u64 {
+    let curve = b.distance * b.rate * b.rate
+    if curve <= 0.0 { return 1 }
+    std.num.max((tall / std.f64.sqrt(8.0 * tol / curve)).ceil().to_u64(), 1)
+}
+
+/// Adds points so the part follows the bend to within `tol` mm.
+pub fn Bend.refine(b: Bend, pts: [math.DVec2], tol: f64) -> Vec<math.DVec2> {
+    refine_heights(pts, b.lo, (b.hi - b.lo) / b.pieces(b.hi - b.lo, tol).to_f64())
+}
+
+/// How much thicker a wall must be drawn, so that it is as thick as asked once it leans. `flat`
+/// and `steep` are the least and most it slopes there itself (mm sideways per mm up).
+priv fn thicker(lean: f64, flat: f64, steep: f64) -> f64 {
+    // The slope that suffers most.
+    let g = clampf((std.f64.sqrt(lean * lean + 4.0) - lean) / 2.0, flat, steep)
+    std.f64.sqrt((1.0 + (g + lean) * (g + lean)) / (1.0 + g * g))
+}
+
+/// Where a wall has to be thicker, and by how much. `any` when it may slope in other ways than
+/// `wall` shows.
+pub fn Bend.leans(b: Bend, wall: [math.DVec2], any: bool) -> Vec<Lean> {
+    let out: Vec<Lean> = []
+    let before: f64 = -1.0
+    for i in 1..wall.len() {
+        let p = wall[i - 1]
+        let q = wall[i]
+        let lo = std.f64.min(p.y, q.y)
+        let hi = std.f64.max(p.y, q.y)
+        let g = std.f64.min((q.x - p.x) / std.f64.max(hi - lo, LEVEL_MM), 1000.0)
+        let own = std.f64.abs(g)
+        let lean = std.f64.max(b.slope(lo), b.slope(hi))
+        out.push(Lean { lo, hi, factor: if any { thicker(lean, 0.0, 1000.0) } else { thicker(lean, own, own) } })
+        // At a corner, the nearest point can be in any direction between those of its two sides.
+        if i > 1 && !any {
+            let prev = std.f64.abs(before)
+            let least = if before * g < 0.0 { 0.0 } else { std.f64.min(prev, own) }
+            out.push(Lean { lo: p.y, hi: p.y, factor: thicker(b.slope(p.y), least, std.f64.max(prev, own)) })
+        }
+        before = g
+    }
+    out
+}
+
+/// The middle of the part as the Profile tab shows it: (sideways, height), seen from the front of
+/// the sway. Empty when it stands straight.
+pub fn Profile.spine(p: Profile) -> Vec<math.DVec2> {
+    let pts = p.polyline()
+    if pts.len() < 2 { return [] }
+    let (lo, hi) = height_range(pts)
+    let .Some(b) = p.sway.clamped().fit(lo, hi) else { return [] }
+    let out: Vec<math.DVec2> = []
+    for i in 0..=64u64 {
+        let z = lo + (hi - lo) * i.to_f64() / 64.0
+        let d = b.at(z)
+        out.push(math.DVec2.new(if b.kind == .Corkscrew { d.y } else { d.x }, z))
+    }
+    out
+}
+
+/// True when a part would tip over: the middle of its weight isn't above what it stands on.
+pub fn Mesh.tips(m: Mesh) -> bool {
+    let lo = m.verts[0].z
+    for v in m.verts { lo = std.f64.min(lo, v.z) }
+    let weight: f64 = 0.0
+    let at = math.DVec3.ZERO
+    for t in m.tris {
+        let (ia, ib, ic) = t
+        let a = m.verts[ia.to_u64()]
+        let b = m.verts[ib.to_u64()]
+        let c = m.verts[ic.to_u64()]
+        let w = a.dot(b.cross(c))
+        weight += w
+        at = at.add(a.add(b).add(c).scale(w / 4.0))
+    }
+    let mid = at.scale(1.0 / weight)
+    // Over the edge if, looking some way, everything it stands on is behind the middle.
+    let ahead = Vec.filled(TIP_WAYS, -std.f64.MAX)
+    let ways: Vec<(f64, f64)> = []
+    for k in 0..TIP_WAYS { ways.push(std.f64.sin_cos(2.0 * std.f64.PI * k.to_f64() / TIP_WAYS.to_f64())) }
+    for v in m.verts {
+        if v.z > lo + LEVEL_MM { continue }
+        for k in 0..TIP_WAYS {
+            let (s, c) = ways[k]
+            let d = (v.x - mid.x) * c + (v.y - mid.y) * s
+            if d > ahead[k] { let _ = ahead.replace(k, d) catch { NotFound => d } }
+        }
+    }
+    for d in ahead {
+        if d < 0.0 { return true }
+    }
+    false
+}
+
+/// Directions to look in when checking whether a part tips over.
+priv const TIP_WAYS: u64 = 48

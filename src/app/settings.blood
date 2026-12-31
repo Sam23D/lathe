@@ -7,6 +7,7 @@ namespace lathe
 pub enum Num {
     WallThickness, FloorThickness,
     WaveCount, WaveHeight, WaveReach,
+    SwayDistance, SwayBends, SwayTurns, SwayDirection,
     Creases, Twist, SwirlDepth, SwirlFadeBottom, SwirlFadeTop,
     Cells, Ratio, Gap, PatternDepth, EdgeWidth, Corner, PatternFadeBottom, PatternFadeTop, Samples,
     HoleDiameter, HoleCount, RingPos, HoleRotation, ChamferSize,
@@ -38,6 +39,10 @@ pub fn Num.spec(n: Num) -> NumSpec {
         Num.WaveCount => spec("wcount", "Waves", .Count, MIN_WAVES.to_f64(), MAX_WAVES.to_f64(), 1.0)
         Num.WaveHeight => spec("wheight", "Height", .Mm, MIN_WAVE_MM, MAX_WAVE_MM, 0.2)
         Num.WaveReach => spec("wreach", "Reaches down", .Percent, 100.0 * MIN_REACH, 100.0 * MAX_REACH, 1.0)
+        Num.SwayDistance => spec("sdist", "Distance", .Mm, MIN_SWAY_MM, MAX_SWAY_MM, 0.5)
+        Num.SwayBends => spec("sbends", "Bends", .Count, MIN_BENDS.to_f64(), MAX_BENDS.to_f64(), 1.0)
+        Num.SwayTurns => spec("sturns", "Turns", .Ratio, -MAX_SWAY_TURNS, MAX_SWAY_TURNS, 0.25)
+        Num.SwayDirection => spec("sdir", "Direction", .Degrees, 0.0, 360.0, 5.0)
         Num.Creases => spec("creases", "Creases", .Count, MIN_CREASES.to_f64(), MAX_CREASES.to_f64(), 1.0)
         Num.Twist => spec("twist", "Twist", .Degrees, -MAX_TWIST_DEG, MAX_TWIST_DEG, 5.0)
         Num.SwirlDepth => spec("depth", "Depth", .Percent, 0.0, 100.0 * MAX_DEPTH, 1.0)
@@ -68,6 +73,10 @@ pub fn Num.get(n: Num, p: Profile) -> f64 {
         Num.WaveCount => p.waves.count.to_f64()
         Num.WaveHeight => p.waves.height_mm
         Num.WaveReach => p.waves.reach * 100.0
+        Num.SwayDistance => p.sway.distance_mm
+        Num.SwayBends => p.sway.bends.to_f64()
+        Num.SwayTurns => p.sway.turns
+        Num.SwayDirection => p.sway.direction_deg
         Num.Creases => p.swirl.creases.to_f64()
         Num.Twist => p.swirl.twist_deg
         Num.SwirlDepth => p.swirl.depth * 100.0
@@ -98,6 +107,10 @@ pub fn Num.put(n: Num, mut p: Profile, v: f64) {
         Num.WaveCount => p.waves.count = whole(v)
         Num.WaveHeight => p.waves.height_mm = v
         Num.WaveReach => p.waves.reach = v / 100.0
+        Num.SwayDistance => p.sway.distance_mm = v
+        Num.SwayBends => p.sway.bends = whole(v)
+        Num.SwayTurns => p.sway.turns = v
+        Num.SwayDirection => p.sway.direction_deg = v
         Num.Creases => p.swirl.creases = whole(v)
         Num.Twist => p.swirl.twist_deg = v
         Num.SwirlDepth => p.swirl.depth = v / 100.0

@@ -146,6 +146,8 @@ pub struct Plan {
     pub arc_in: u64
     pub arc_out: u64
     pub side_pts: u64
+    /// Pieces each hole's wall is made of, from bottom to top (more when the part sways).
+    pub levels: u64 = 1
 }
 
 /// The hole plan for a floor, or why the holes don't fit.
@@ -265,7 +267,7 @@ pub fn Plan.tris(p: Plan, n: u64) -> u64 {
         centre_zone + outer_zone + wedges
     }
     let holes = p.count + (if p.centre { 1 } else { 0 })
-    let strips: u64 = if p.chamfer > 0.0 { 2 } else { 1 }
+    let strips = p.levels + (if p.chamfer > 0.0 { 1 } else { 0 })
     2 * disc + holes * strips * 2 * m
 }
 
@@ -287,13 +289,16 @@ pub fn add_floor(mut m: Mesh, n: u64, f: Floor, p: Plan) {
     let hi_holes = disc(mut m, f.hi, ring_hi, p, p.hole_r)
     for k in 0..lo_holes.len() {
         let (cx, cy) = hole_centre(p, k)
-        if p.chamfer > 0.0 {
-            let mid = circle(mut m, cx, cy, p.hole_r, p.sides, f.lo + p.chamfer)
-            strip(mut m, lo_holes[k], mid)
-            strip(mut m, mid, hi_holes[k])
-        } else {
-            strip(mut m, lo_holes[k], hi_holes[k])
+        let below = lo_holes[k].clone()
+        let from = f.lo + p.chamfer
+        for l in 0..p.levels {
+            // Above the first piece's bottom, which is the disc's edge unless it is chamfered.
+            if l == 0 && p.chamfer <= 0.0 { continue }
+            let ring = circle(mut m, cx, cy, p.hole_r, p.sides, from + (f.hi - from) * l.to_f64() / p.levels.to_f64())
+            strip(mut m, below, ring)
+            below = ring
         }
+        strip(mut m, below, hi_holes[k])
     }
     // A profile drawn from the floor's top has inside-out raw strips: match them (the final
     // winding fix then turns everything outward together).

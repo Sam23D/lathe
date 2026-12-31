@@ -77,6 +77,15 @@ priv fn redraw(mut w: ui.Scene<Msg>, s: Editor) {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
 }
 
+/// Presses a control in the sidebar, scrolling to it first: only what is in view can be pressed.
+priv fn press(mut w: ui.Scene<Msg>, mut s: Editor, id: ui.Id) {
+    if w.rect_of(id) is .Some(r) {
+        w.input_with(mut s, .Wheel { x: 850.0, y: 300.0, dy: r.y - 300.0 }, draw, on)
+        redraw(mut w, s)
+    }
+    w.input_with(mut s, .Activate { id }, draw, on)
+}
+
 /// Window position of the drawing area: below the toolbar, inside the body padding.
 priv fn stage_origin() -> (f32, f32) { (16.0, 52.0 + 16.0) }
 

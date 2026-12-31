@@ -7,6 +7,8 @@ priv fn effects(e: Editor, mut v: ui.View<Msg>) {
     effect(e, mut v, .Hollow, "Hollow") { mut v => hollow_controls(e, mut v) }
     divider(mut v, "rule_waves")
     effect(e, mut v, .Waves, "Wavy rim") { mut v => wave_controls(e, mut v) }
+    divider(mut v, "rule_sway")
+    effect(e, mut v, .Sway, "Sway") { mut v => sway_controls(e, mut v) }
     divider(mut v, "rule_swirl")
     effect(e, mut v, .Swirl, "Swirl creases") { mut v => swirl_controls(e, mut v) }
     divider(mut v, "rule_pat")
@@ -70,6 +72,25 @@ priv fn wave_controls(e: Editor, mut v: ui.View<Msg>) {
     if e.profile.swirl.enabled {
         switch(mut v, "follow", "Follow swirl twist", w.follow_swirl, Msg.SetWavesFollow { on: !w.follow_swirl })
     }
+}
+
+/// Kind, sizes, and a warning when the part would tip over.
+priv fn sway_controls(e: Editor, mut v: ui.View<Msg>) {
+    let s = e.profile.sway
+    if s.enabled && e.info.problem.is_none() && e.info.tips {
+        v.text("tips", "It would tip over: its weight isn't above its base. Move it less far, or make the base wider", text_st(mut v, 12.0, false, HP_LIGHT_GOLD))
+    }
+    v.row("kind", chip_row()) { mut v =>
+        chip(mut v, "lean", "Lean", s.kind == .Lean, Msg.SetSwayKind { kind: .Lean })
+        chip(mut v, "wave", "Wave", s.kind == .Wave, Msg.SetSwayKind { kind: .Wave })
+        chip(mut v, "corkscrew", "Corkscrew", s.kind == .Corkscrew, Msg.SetSwayKind { kind: .Corkscrew })
+    }
+    // Nothing leans more than 45°: say how far that really is.
+    let limited = s.enabled && e.info.sway_mm > 0.0 && s.distance_mm - e.info.sway_mm > 0.05
+    num_row_noted(e, mut v, .SwayDistance, if limited { " (${fmt_mm(e.info.sway_mm)} fits)" } else { "" })
+    if s.kind == .Wave { num_row(e, mut v, .SwayBends) }
+    if s.kind == .Corkscrew { num_row(e, mut v, .SwayTurns) }
+    num_row(e, mut v, .SwayDirection)
 }
 
 priv fn swirl_controls(e: Editor, mut v: ui.View<Msg>) {

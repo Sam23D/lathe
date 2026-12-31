@@ -98,7 +98,7 @@ test "clicking a value opens a focused box; typing and Enter apply it" {
     let s = fx_editor()
     let w = scene_for(s)
     let row = side_id().child("swirl_body").child("l_twist")
-    w.input_with(mut s, .Activate { id: row.child("edit") }, draw, on)
+    press(mut w, mut s, row.child("edit"))
     assert s.editing is .Some(t) && t.field == .Num { num: .Twist }
     redraw(mut w, s)
     // `on` asked for focus: the box is the focused control.

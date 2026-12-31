@@ -1,8 +1,8 @@
 # Guide
 
 [Home](#home) · [Profile tab](#profile-tab) · [3D Preview tab](#3d-preview-tab) ·
-[Effects](#effects) ([Hollow](#hollow), [Wavy rim](#wavy-rim), [Swirl](#swirl-creases),
-[Pattern](#surface-pattern), [Drainage](#drainage-holes)) · [Saving](#saving) · [Exporting](#exporting) ·
+[Effects](#effects) ([Hollow](#hollow), [Wavy rim](#wavy-rim), [Sway](#sway),
+[Swirl](#swirl-creases), [Pattern](#surface-pattern), [Drainage](#drainage-holes)) · [Saving](#saving) · [Exporting](#exporting) ·
 [Command line](#command-line) · [Examples](#examples)
 
 On Windows, the menus say *File Explorer* and *Recycle Bin* where this guide says Finder and Trash.
@@ -42,11 +42,12 @@ An end on the centre line closes to a point; an end off it gets a flat cap. If t
 solid (it crosses the centre line or itself), it turns red and the status bar says why.
 
 Dashed lines show what effects do: the inside of a hollow part, the bottom of a wavy rim's waves,
-groove depth inside the curve, and pattern depth next to it.
+where a sway takes the middle, groove depth inside the curve, and pattern depth next to it.
 
 The sidebar shows:
 
-- **Solid:** volume, maximum diameter, height and triangle count. **≈** marks estimates, shown while
+- **Solid:** volume, maximum diameter (or, with a sway, the size from above), height and triangle
+  count. **≈** marks estimates, shown while
   you edit very detailed meshes.
 - **Mesh:** steps around (16–512; more is rounder), and the zoom.
 - **Effects:** see [below](#effects).
@@ -102,9 +103,31 @@ never gets taller.
 - Use as many waves as creases to end every ridge in a peak.
 - Waves can be at most half as tall as the distance they fade over. When yours are taller, the
   section shows the height that fits, and that is what you get.
-- Floors and drainage holes stay as they are, and a hollow part's wall keeps its thickness.
+- Floors and drainage holes stay as they are. With **Hollow**, the wall keeps its thickness; a flared
+  inner wall you drew yourself can get thinner under the waves.
 - The part needs a top edge: a curve that ends in a point on the centre line can't have one, and
   export is blocked.
+
+### Sway
+
+The part leans, bends or corkscrews instead of standing straight. The base stays where it is and the
+top stays level. The Profile tab keeps showing the part upright, with a dashed line for its middle.
+
+| Setting | Range |
+|---|---|
+| Kind | *Lean* (a straight tilt), *Wave* (side to side) or *Corkscrew* |
+| Distance | 0.5–100 mm: how far the top moves, how far it bends to each side, or the corkscrew's radius |
+| Bends | *Wave* only: 1–10. Two make an S |
+| Turns | *Corkscrew* only: −5 to 5. Negative ones wind the other way |
+| Direction | 0–360° |
+
+- Nothing leans more than 45°. When the distance would need more, the section shows how far fits,
+  and that is what you get. Walls that already flare lean further than that on one side.
+- A part that would tip over gets a warning, but can still be exported.
+- With **Hollow**, the wall keeps its thickness, so leaning parts use a little more material. An
+  inner wall you drew yourself, like the Planter's, gets thinner as it leans: by about 30% at 45°, or
+  a little more where it also flares.
+- Drainage holes lean with the part.
 
 ### Swirl creases
 
@@ -215,3 +238,4 @@ it into `Documents/Lathe/profiles`.
 | `planter.json` | A hollow planter with drainage holes |
 | `highball.json` | A hollow glass |
 | `bowl-wavy.json` | A ruffled bowl with a wavy rim |
+| `vase-sway.json` | A hollow vase bent into an S |

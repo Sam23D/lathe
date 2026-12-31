@@ -16,6 +16,9 @@ priv fn stage(e: Editor, mut v: ui.View<Msg>) {
         if e.profile.waves.active() {
             v.canvas_static("valley", size) { mut c => paint_valley(e, mut c) }
         }
+        if e.profile.sway.active() {
+            v.canvas_static("spine", size) { mut c => paint_spine(e, mut c) }
+        }
         if e.profile.swirl.active() {
             v.canvas_static("grooves", size) { mut c => paint_grooves(e, mut c) }
         }
@@ -139,6 +142,17 @@ priv fn paint_cavity(e: Editor, mut c: ui.canvas.Ctx) {
 priv fn paint_valley(e: Editor, mut c: ui.canvas.Ctx) {
     let line = e.profile.valley()
     if line.len() > 1 { mirrored_dashes(e, mut c, line, rgba(HP_TEXT, 0.7), 5.0) }
+}
+
+/// Dashed line where a sway takes the middle of the part.
+priv fn paint_spine(e: Editor, mut c: ui.canvas.Ctx) {
+    let line: Vec<math.DVec2> = []
+    for q in e.profile.spine() { line.push(e.to_screen(q.x, q.y)) }
+    let st = stroke(1.5, rgba(HP_TEXT, 0.8))
+    for dash in dashes(line, 9.0) {
+        let (a, b) = dash
+        c.line(cpt(a), cpt(b), st)
+    }
 }
 
 /// Dashed line where the groove bottoms fall (radius × (1 − depth) at each height).

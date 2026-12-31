@@ -80,6 +80,8 @@ pub enum Msg {
     /// Wavy rim settings.
     SetWaveShape { shape: WaveShape }
     SetWavesFollow { on: bool }
+    /// Sway settings.
+    SetSwayKind { kind: SwayKind }
     /// Drainage settings.
     SetHoleLayout { layout: HoleLayout }
     SetChamfer { on: bool }

@@ -1,4 +1,4 @@
-/// What effects share: heights along the part, and fading out towards its ends.
+/// What effects share: heights along the part, fading out towards its ends, and adding rings.
 namespace lathe
 
 /// `x` kept within [lo, hi].
@@ -34,4 +34,31 @@ pub fn height_range(pts: [math.DVec2]) -> (f64, f64) {
         hi = std.f64.max(hi, p.y)
     }
     (lo, hi)
+}
+
+/// Heights closer than this are level (mm).
+priv const LEVEL_MM: f64 = 0.000001
+
+/// Adds points above height `from` so that neighbours are at most `step` mm apart in height.
+pub fn refine_heights(pts: [math.DVec2], from: f64, step: f64) -> Vec<math.DVec2> {
+    let out: Vec<math.DVec2> = [pts[0]]
+    for i in 1..pts.len() {
+        let a = pts[i - 1]
+        let b = pts[i]
+        let rise = b.y - a.y
+        if std.f64.max(a.y, b.y) > from + LEVEL_MM && std.f64.abs(rise) > step {
+            // Only the part of this piece that is above `from`.
+            let cut = clampf((from - a.y) / rise, 0.0, 1.0)
+            let s: f64 = if rise > 0.0 { cut } else { 0.0 }
+            let e: f64 = if rise < 0.0 && b.y < from { cut } else { 1.0 }
+            let n = (std.f64.abs(rise) * (e - s) / step).ceil().to_u64()
+            for j in 0..=n {
+                let t = s + (e - s) * j.to_f64() / std.f64.max(n.to_f64(), 1.0)
+                // Not on top of the piece's own ends.
+                if t * std.f64.abs(rise) > step / 20.0 && (1.0 - t) * std.f64.abs(rise) > step / 20.0 { out.push(a.lerp(b, t)) }
+            }
+        }
+        out.push(b)
+    }
+    out
 }

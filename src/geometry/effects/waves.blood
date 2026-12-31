@@ -38,8 +38,6 @@ priv const STEEPEST: f64 = 0.5
 priv const COLUMNS_PER_WAVE: u64 = 12
 /// Sharing columns with creases or tiles may take steps of up to this many.
 priv const MAX_WAVE_COLUMNS: u64 = 1024
-/// Heights closer than this are level (mm).
-priv const LEVEL_MM: f64 = 0.000001
 
 pub fn Waves.active(w: Waves) -> bool { w.enabled }
 
@@ -183,29 +181,7 @@ pub fn Dip.apply(d: Dip, mut m: Mesh) {
 }
 
 /// Adds points so the fade is smooth: about `pieces` of them from where it starts to the top.
-pub fn Dip.refine(d: Dip, pts: [math.DVec2], pieces: f64) -> Vec<math.DVec2> {
-    let step = (d.top - d.from) / pieces
-    let out: Vec<math.DVec2> = [pts[0]]
-    for i in 1..pts.len() {
-        let a = pts[i - 1]
-        let b = pts[i]
-        let rise = b.y - a.y
-        if std.f64.max(a.y, b.y) > d.from + LEVEL_MM && std.f64.abs(rise) > step {
-            // Only the part of this piece that is above `from`.
-            let cut = clampf((d.from - a.y) / rise, 0.0, 1.0)
-            let s: f64 = if rise > 0.0 { cut } else { 0.0 }
-            let e: f64 = if rise < 0.0 && b.y < d.from { cut } else { 1.0 }
-            let n = (std.f64.abs(rise) * (e - s) / step).ceil().to_u64()
-            for j in 0..=n {
-                let t = s + (e - s) * j.to_f64() / std.f64.max(n.to_f64(), 1.0)
-                // Not on top of the piece's own ends.
-                if t * std.f64.abs(rise) > step / 20.0 && (1.0 - t) * std.f64.abs(rise) > step / 20.0 { out.push(a.lerp(b, t)) }
-            }
-        }
-        out.push(b)
-    }
-    out
-}
+pub fn Dip.refine(d: Dip, pts: [math.DVec2], pieces: f64) -> Vec<math.DVec2> { refine_heights(pts, d.from, (d.top - d.from) / pieces) }
 
 /// Between these heights, a wall must be `factor` times as thick, measured in a slice through the
 /// axis, to be as thick as asked straight through.

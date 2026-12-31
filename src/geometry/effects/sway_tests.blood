@@ -1,0 +1,174 @@
+namespace lathe
+
+/// The sample vase, swaying.
+priv fn swaying(s: Sway) -> Profile { Profile { steps: 48, samples: 12, sway: Sway { enabled: true, ..s }, ..Profile.sample() } }
+
+priv const KINDS: [SwayKind; 3] = [SwayKind.Lean, SwayKind.Wave, SwayKind.Corkscrew]
+
+/// Centre of the finished mesh's outline at height `z` (its widest points each way).
+priv fn centre_at(m: Mesh, z: f64) -> math.DVec2 {
+    let (lx, hx, ly, hy) = (1000.0f64, -1000.0f64, 1000.0f64, -1000.0f64)
+    for v in m.verts {
+        if std.f64.abs(v.z - z) > 0.000001 { continue }
+        lx = std.f64.min(lx, v.x)
+        hx = std.f64.max(hx, v.x)
+        ly = std.f64.min(ly, v.y)
+        hy = std.f64.max(hy, v.y)
+    }
+    math.DVec2.new((lx + hx) / 2.0, (ly + hy) / 2.0)
+}
+
+test "the base stays put, the top stays level and goes where it should" {
+    let lean = mesh_of(swaying(Sway { kind: .Lean, distance_mm: 15.0 }))
+    assert centre_at(lean, 0.0).length() < 0.000001
+    assert centre_at(lean, 100.0).distance(math.DVec2.new(15.0, 0.0)) < 0.000001
+    // Two bends make an S that ends above the base; one ends there after a single bulge.
+    for bends in [1u64, 2] {
+        let m = mesh_of(swaying(Sway { kind: .Wave, bends }))
+        assert centre_at(m, 0.0).length() < 0.000001 && centre_at(m, 100.0).length() < 0.000001
+    }
+    // A quarter turn of radius 8, and the direction turns everything.
+    let quarter = mesh_of(swaying(Sway { kind: .Corkscrew, turns: 0.25 }))
+    assert centre_at(quarter, 100.0).distance(math.DVec2.new(-8.0, 8.0)) < 0.000001
+    let sideways = mesh_of(swaying(Sway { kind: .Lean, distance_mm: 15.0, direction_deg: 90.0 }))
+    assert centre_at(sideways, 100.0).distance(math.DVec2.new(0.0, 15.0)) < 0.000001
+}
+
+test "swaying keeps the part's height, and a solid's volume" {
+    let straight = mesh_of(Profile { steps: 48, samples: 12, ..Profile.sample() }).signed_volume()
+    for kind in KINDS {
+        let p = swaying(Sway { kind })
+        assert sound(p)
+        assert measure(p).height_mm == 100.0
+        // Sliding slices sideways doesn't change how much there is.
+        assert rel_err(mesh_of(p).signed_volume(), straight) < 0.0005
+    }
+}
+
+test "nothing leans more than 45 degrees, however far it is asked to go" {
+    for kind in KINDS {
+        for bends in [1u64, 2, 10] {
+            for turns in [-5.0f64, 0.5, 5.0] {
+                let s = Sway { enabled: true, kind, bends, turns, distance_mm: 100.0 }
+                let .Some(b) = s.fit(0.0, 80.0) else { assert false; return }
+                let z = b.at(0.0)
+                assert z.length() == 0.0
+                for k in 1..=800u64 {
+                    let next = b.at(k.to_f64() / 10.0)
+                    assert next.distance(z) <= 0.1 + 0.0000001
+                    assert next.distance(z) <= 0.1 * b.steepest(k.to_f64() / 10.0, 0.2) + 0.0000001
+                    z = next
+                }
+            }
+        }
+    }
+    // The distance that fits is reported, so the sidebar can show it.
+    assert std.f64.abs(measure(swaying(Sway { kind: .Wave, distance_mm: 60.0 })).sway_mm - 50.0 / std.f64.PI) < 0.000001
+    assert measure(swaying(Sway {})).sway_mm == 8.0
+    assert measure(Profile.sample()).sway_mm == 0.0
+}
+
+/// Checks swaying together with every other effect.
+priv fn sways_well(kind: SwayKind) {
+    let holes = Drainage { enabled: true, diameter_mm: 3.0, ring: 0.5, chamfer: true, chamfer_mm: 0.5 }
+    let checked: u64 = 0
+    for hollow in [Hollow {}, Hollow { enabled: true, rim: .Rounded }, Hollow { enabled: true, follow_creases: true, floor_mm: 12.0 }] {
+        for swirl in [Swirl {}, Swirl { enabled: true, twist_deg: 120.0, depth: 0.12 }] {
+            for pattern in [Pattern {}, Pattern { enabled: true, samples: 6 }] {
+                for waves in [Waves {}, Waves { enabled: true }] {
+                    let p = Profile { hollow, swirl, pattern: pattern.clone(), waves, drainage: if hollow.enabled { holes } else { Drainage {} }, ..swaying(Sway { kind, distance_mm: 12.0 }) }
+                    assert sound(p)
+                    assert std.f64.abs(measure(p).height_mm - 100.0) < 0.01
+                    checked += 1
+                }
+            }
+        }
+    }
+    assert checked == 24
+}
+
+test "leaning parts are closed and face outwards with every other effect" { sways_well(.Lean) }
+
+test "waving parts are closed and face outwards with every other effect" { sways_well(.Wave) }
+
+test "corkscrews are closed and face outwards with every other effect" { sways_well(.Corkscrew) }
+
+test "the default profiles can all sway" {
+    for p in default_profiles() {
+        for kind in KINDS { assert sound(Profile { sway: Sway { enabled: true, kind }, ..p.clone() }) }
+    }
+}
+
+/// Checks the wall as measured on the finished mesh, on walls that stand, flare, step and lean.
+priv fn sways_thick(kind: SwayKind, distance_mm: f64) {
+    let shapes: Vec<Vec<(f64, f64)>> = [
+        [(0.0, 0.0), (30.0, 0.0), (30.0, 60.0)]
+        [(0.0, 0.0), (15.0, 0.0), (45.0, 40.0)]
+        [(0.0, 0.0), (30.0, 0.0), (30.0, 40.0), (12.0, 40.0), (12.0, 60.0)]
+        [(0.0, 0.0), (28.0, 0.0), (14.0, 45.0), (32.0, 70.0)]
+    ]
+    for pts in shapes {
+        let p = Profile { sway: Sway { enabled: true, kind, distance_mm }, ..outline_of(pts, Hollow {}) }
+        assert sound(p)
+        assert thinnest(p) >= 2.0
+    }
+}
+
+test "the wall stays as thick as asked when a part leans" { sways_thick(.Lean, 100.0) }
+
+test "the wall stays as thick as asked through an S" { sways_thick(.Wave, 8.0) }
+
+test "the wall stays as thick as asked at the steepest S" { sways_thick(.Wave, 100.0) }
+
+test "the wall stays as thick as asked in a corkscrew" { sways_thick(.Corkscrew, 100.0) }
+
+test "the wall stays as thick as asked with waves and creases too" {
+    for follow_creases in [false, true] {
+        let swirl = Swirl { enabled: true, creases: 6, depth: 0.12, twist_deg: 60.0 }
+        let p = Profile { swirl, waves: Waves { enabled: true, count: 6 }, hollow: Hollow { enabled: true, follow_creases }, samples: 6, ..swaying(Sway {}) }
+        assert sound(p)
+        assert thinnest(p) >= 2.0 - 0.0001
+    }
+}
+
+test "a part that would tip over says so, and can still be exported" {
+    let steady = measure(swaying(Sway { kind: .Lean, distance_mm: 15.0 }))
+    assert !steady.tips
+    let falling = swaying(Sway { kind: .Lean, distance_mm: 80.0 })
+    assert measure(falling).tips
+    assert measure(falling).problem.is_none()
+    assert export_stl(falling).is_ok()
+    // The base is 28 mm wide in radius, and half the weight is lower than half way up.
+    let edge: f64 = 0.0
+    for d in 50..80u64 {
+        if edge == 0.0 && measure(swaying(Sway { kind: .Lean, distance_mm: d.to_f64() })).tips { edge = d.to_f64() }
+    }
+    assert edge > 56.0 && edge < 75.0
+    // An S or a full turn comes back over its base.
+    assert !measure(swaying(Sway { kind: .Wave })).tips && !measure(swaying(Sway { kind: .Corkscrew })).tips
+}
+
+test "the size from above includes the sway" {
+    let b = measure(swaying(Sway { kind: .Lean, distance_mm: 40.0 }))
+    assert b.across_x > 90.0 && b.across_x < 93.0
+    // Across the sway, it is as wide as it was.
+    assert std.f64.abs(b.across_y - measure(Profile { steps: 48, samples: 12, ..Profile.sample() }).diameter_mm) < 0.05
+}
+
+test "the centre guide follows the sway" {
+    let line = swaying(Sway { kind: .Lean, distance_mm: 20.0 }).spine()
+    assert line[0] == math.DVec2.new(0.0, 0.0)
+    assert line[line.len() - 1].distance(math.DVec2.new(20.0, 100.0)) < 0.000001
+    let s = swaying(Sway {}).spine()
+    assert std.f64.abs(s[16].x - 8.0) < 0.000001 && std.f64.abs(s[48].x + 8.0) < 0.000001
+    assert Profile.sample().spine().is_empty()
+    assert swaying(Sway { kind: .Corkscrew, turns: 0.0 }).spine().is_empty()
+}
+
+test "profiles saved before Sway existed still load, and new ones round-trip" {
+    let old = "{\"name\":\"Old\",\"anchors\":[{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":20,\"y\":50}]}"
+    let p = Profile.parse(old) ?? Profile.sample()
+    assert p.name == "Old" && !p.sway.enabled
+    let q = Profile { sway: Sway { enabled: true, kind: .Corkscrew, turns: -1.5, direction_deg: 45.0 }, ..p }
+    assert Profile.parse(std.json.encode(q)) == .Some(q)
+}
